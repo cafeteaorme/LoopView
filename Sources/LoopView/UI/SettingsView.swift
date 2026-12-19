@@ -435,7 +435,7 @@ public struct SettingsView: View {
                         Button {
                             updateService.openReleasesPage()
                         } label: {
-                            Label("github.com/cafeteaorme/LooooooPictures", systemImage: "arrow.up.forward.square")
+                            Label("github.com/cafeteaorme/LoopView", systemImage: "arrow.up.forward.square")
                                 .font(.system(size: 11.5))
                         }
                         .buttonStyle(.link)
@@ -497,7 +497,7 @@ public struct SettingsView: View {
                     Button {
                         NSWorkspace.shared.open(UpdateService.repositoryURL)
                     } label: {
-                        Label("https://github.com/cafeteaorme/LooooooPictures", systemImage: "link")
+                        Label("https://github.com/cafeteaorme/LoopView", systemImage: "link")
                             .font(.system(size: 12, weight: .medium))
                     }
                     .buttonStyle(.link)

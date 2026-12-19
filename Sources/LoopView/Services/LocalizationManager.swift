@@ -2,7 +2,7 @@ import Combine
 import Foundation
 
 public extension Notification.Name {
-    static let looopLanguageDidChange = Notification.Name("com.ayanamid.loooooopictures.languageDidChange")
+    static let looopLanguageDidChange = Notification.Name("com.ayanamid.loopview.languageDidChange")
 }
 
 /// Manages 10-language live localization loaded from `Resources/Locales/<code >.json`.
@@ -106,8 +106,8 @@ public final class L10n: ObservableObject {
 
     private static func loadLocaleJSON(code: String) -> [String: String]? {
         let bundleNames = [
-            "LooooooPictures_LooooooPicturesCore.bundle",
-            "LooooooPicturesCore.bundle"
+            "LoopView_LoopViewCore.bundle",
+            "LoopViewCore.bundle"
         ]
 
         // 1. Inside packaged .app/Contents/Resources/<bundle> or .app/Contents/Resources/Locales/

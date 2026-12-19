@@ -1,8 +1,8 @@
-# LooooooPictures
+# LoopView
 
 A native macOS (Apple Silicon `arm64`, macOS 14+) image browser, infinite reference canvas, and pixel-accurate comparison studio built with Swift, AppKit, and SwiftUI.
 
-- **Repository**: https://github.com/cafeteaorme/LooooooPictures
+- **Repository**: https://github.com/cafeteaorme/LoopView
 - **License**: GPLv3
 
 ## Key Capabilities
@@ -13,7 +13,7 @@ A native macOS (Apple Silicon `arm64`, macOS 14+) image browser, infinite refere
 - **Inspector & Non-Destructive Tools**: 256-bin RGB + Luminance histogram, live Eyedropper color sampler (sRGB Hex/RGB), EXIF/camera metadata, grayscale value-study preview, Always-on-Top floating window mode, non-destructive Crop & Save As, and JPEG/PNG/HEIC/TIFF batch export with max-edge resize.
 - **Multi-Window Workspaces & Session Persistence**: Open independent workspaces via `Cmd+N` with synced global settings, plus automatic session restoration (last folder/archive, selected file, workspace mode, split ratio, window frame, and canvas autosave draft).
 - **Customizable Shortcuts & Built-in Help Guide**: 28 customizable actions across 5 categories with click-to-record capture, live scope-aware conflict detection, and a 3-tab User Guide & dynamic Shortcuts Cheat Sheet (`?`).
-- **Self-Hosted GitHub Releases Updater**: Automatic or manual check against `cafeteaorme/LooooooPictures` Releases, live download progress, `CryptoKit` SHA256 checksum verification, and safe atomic `/Applications/LooooooPictures.app` replacement with automatic rollback.
+- **Self-Hosted GitHub Releases Updater**: Automatic or manual check against `cafeteaorme/LoopView` Releases, live download progress, `CryptoKit` SHA256 checksum verification, and safe atomic `/Applications/LoopView.app` replacement with automatic rollback.
 - **10-Language Live Localization**: Instant live switching without restarting across `zh-Hans`, `zh-Hant`, `en`, `ja`, `ko`, `es`, `fr`, `de`, `pt`, and `ru` (plus System auto-detect).
 
 ## Build, Test & Package
@@ -27,16 +27,16 @@ python3 scripts/check_i18n.py
 # 2. Run full XCTest suite (v1.0 + v1.1)
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 
-# 3. Build release .app, sign, package .dmg + .sha256, and install to /Applications/LooooooPictures.app
+# 3. Build release .app, sign, package .dmg + .sha256, and install to /Applications/LoopView.app
 bash scripts/package_app.sh
 ```
 
 ## Outputs
 
-- App bundle: `dist/LooooooPictures.app`
-- Distributable DMG: `dist/LooooooPictures-1.1.0-arm64.dmg`
-- Release SHA256 checksum: `dist/LooooooPictures-1.1.0-arm64.dmg.sha256`
-- Installed app: `/Applications/LooooooPictures.app`
+- App bundle: `dist/LoopView.app`
+- Distributable DMG: `dist/LoopView-1.1.0-arm64.dmg`
+- Release SHA256 checksum: `dist/LoopView-1.1.0-arm64.dmg.sha256`
+- Installed app: `/Applications/LoopView.app`
 
 ## Default Keyboard Shortcuts (All 28 Customizable in Settings -> Shortcuts)
 

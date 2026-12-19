@@ -4,15 +4,15 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import XCTest
-@testable import LooooooPicturesCore
+@testable import LoopViewCore
 
-final class LooooooPicturesCoreTests: XCTestCase {
+final class LoopViewCoreTests: XCTestCase {
     private var tempRoot: URL!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
         let base = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LooooooPicturesTests_\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("LoopViewTests_\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         tempRoot = base
     }

@@ -4,15 +4,15 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import XCTest
-@testable import LooooooPicturesCore
+@testable import LoopViewCore
 
-final class LooooooPicturesV11Tests: XCTestCase {
+final class LoopViewV11Tests: XCTestCase {
     private var tempRoot: URL!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
         let base = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LooooooPicturesV11Tests_\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("LoopViewV11Tests_\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         tempRoot = base
     }
@@ -46,7 +46,7 @@ final class LooooooPicturesV11Tests: XCTestCase {
 
     @MainActor
     func testShortcutManagerCustomizationConflictsAndPersistence() throws {
-        let suiteName = "com.ayanamid.loooooopictures.test.\(UUID().uuidString)"
+        let suiteName = "com.ayanamid.loopview.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
@@ -95,8 +95,8 @@ final class LooooooPicturesV11Tests: XCTestCase {
     func testUpdateServiceSemverAssetSelectionAndSHA256() throws {
         // Canonical repo check
         XCTAssertEqual(UpdateService.repositoryOwner, "cafeteaorme")
-        XCTAssertEqual(UpdateService.repositoryName, "LooooooPictures")
-        XCTAssertEqual(UpdateService.expectedBundleIdentifier, "com.ayanamid.loooooopictures")
+        XCTAssertEqual(UpdateService.repositoryName, "LoopView")
+        XCTAssertEqual(UpdateService.expectedBundleIdentifier, "com.ayanamid.loopview")
 
         // Semver comparisons
         XCTAssertTrue(UpdateService.isNewerVersion("1.2.0", than: "1.1.0"))
@@ -111,26 +111,26 @@ final class LooooooPicturesV11Tests: XCTestCase {
 
         // Asset selection prefers arm64.dmg + exact .sha256
         let assets = [
-            ReleaseAsset(name: "LooooooPictures-1.2.0-x86_64.zip", browserDownloadURL: URL(string: "https://example.com/x64.zip")!),
-            ReleaseAsset(name: "LooooooPictures-1.2.0-arm64.zip", browserDownloadURL: URL(string: "https://example.com/arm64.zip")!),
-            ReleaseAsset(name: "LooooooPictures-1.2.0-arm64.dmg", browserDownloadURL: URL(string: "https://example.com/arm64.dmg")!),
-            ReleaseAsset(name: "LooooooPictures-1.2.0-arm64.dmg.sha256", browserDownloadURL: URL(string: "https://example.com/arm64.dmg.sha256")!)
+            ReleaseAsset(name: "LoopView-1.2.0-x86_64.zip", browserDownloadURL: URL(string: "https://example.com/x64.zip")!),
+            ReleaseAsset(name: "LoopView-1.2.0-arm64.zip", browserDownloadURL: URL(string: "https://example.com/arm64.zip")!),
+            ReleaseAsset(name: "LoopView-1.2.0-arm64.dmg", browserDownloadURL: URL(string: "https://example.com/arm64.dmg")!),
+            ReleaseAsset(name: "LoopView-1.2.0-arm64.dmg.sha256", browserDownloadURL: URL(string: "https://example.com/arm64.dmg.sha256")!)
         ]
         let selected = UpdateService.selectBestAsset(from: assets)
-        XCTAssertEqual(selected.download?.name, "LooooooPictures-1.2.0-arm64.dmg")
-        XCTAssertEqual(selected.checksum?.name, "LooooooPictures-1.2.0-arm64.dmg.sha256")
+        XCTAssertEqual(selected.download?.name, "LoopView-1.2.0-arm64.dmg")
+        XCTAssertEqual(selected.checksum?.name, "LoopView-1.2.0-arm64.dmg.sha256")
 
         // SHA256 file hash + shasum text parsing
-        let payloadFile = tempRoot.appendingPathComponent("LooooooPictures-1.2.0-arm64.dmg")
-        try Data("LooooooPictures release payload bytes".utf8).write(to: payloadFile)
+        let payloadFile = tempRoot.appendingPathComponent("LoopView-1.2.0-arm64.dmg")
+        try Data("LoopView release payload bytes".utf8).write(to: payloadFile)
         let computed = try UpdateService.computeSHA256(of: payloadFile)
         XCTAssertEqual(computed.count, 64)
 
         let shaFileText = """
         0000000000000000000000000000000000000000000000000000000000000000  other-file.zip
-        \(computed)  LooooooPictures-1.2.0-arm64.dmg
+        \(computed)  LoopView-1.2.0-arm64.dmg
         """
-        let parsed = UpdateService.parseSHA256(from: shaFileText, expectedFilename: "LooooooPictures-1.2.0-arm64.dmg")
+        let parsed = UpdateService.parseSHA256(from: shaFileText, expectedFilename: "LoopView-1.2.0-arm64.dmg")
         XCTAssertEqual(parsed, computed)
     }
 
@@ -195,7 +195,7 @@ final class LooooooPicturesV11Tests: XCTestCase {
         XCTAssertEqual(reloadedBoard?.items.count, 1)
 
         // Multi-window SettingsStore sync across two independent AppStore windows
-        let suite = "com.ayanamid.loooooopictures.settings.\(UUID().uuidString)"
+        let suite = "com.ayanamid.loopview.settings.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -243,7 +243,7 @@ final class LooooooPicturesV11Tests: XCTestCase {
         let img2 = try writeSamplePNG(named: "shot_02.png")
         let sessionStore = SessionStore(directoryURL: tempRoot.appendingPathComponent("sess2", isDirectory: true))
         let reviewStore = ReviewStore(storageURL: tempRoot.appendingPathComponent("rev2.json"))
-        let suite = "com.ayanamid.loooooopictures.appstore.\(UUID().uuidString)"
+        let suite = "com.ayanamid.loopview.appstore.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 

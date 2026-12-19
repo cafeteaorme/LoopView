@@ -1,5 +1,5 @@
 {
-  "app.name": "LooooooPictures",
+  "app.name": "LoopView",
   "app.tagline": "ネイティブ macOS リファレンスボード・画像ビューア＆選別スタジオ",
   "mode.browser": "ブラウザー",
   "mode.canvas": "キャンバス",
@@ -337,7 +337,7 @@
   "menu.file.newWindow": "新規ウィンドウ",
   "menu.help.guide": "ヘルプ＆トラックパッドガイド",
   "menu.help.checkUpdates": "アップデートを確認…",
-  "menu.help.about": "LooooooPictures について",
+  "menu.help.about": "LoopView について",
   "toolbar.help": "ヘルプ",
   "toolbar.updates": "アップデート",
   "browser.batch.trashRejected": "不採用をゴミ箱へ（%d）",

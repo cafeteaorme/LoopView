@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **LooooooPictures** are documented in this file.
+All notable changes to **LoopView** are documented in this file.
 
 ## [1.1.0] - 2026-12-19
 
@@ -10,7 +10,7 @@ All notable changes to **LooooooPictures** are documented in this file.
 - **Built-in User Guide & Dynamic Shortcuts Cheat Sheet (`HelpGuideView`)**:
   - 3-tab modal covering Magic Trackpad Gestures, Core Workflow, and a live Shortcuts Cheat Sheet synchronized with `ShortcutManager.shared`, accessible via toolbar `?`, Menu Bar Help, or `?` shortcut.
 - **Self-Hosted GitHub Releases Auto-Updater & About (`UpdateService`, `AboutUpdateView`)**:
-  - Canonical `cafeteaorme/LooooooPictures` release checks, semantic version comparator, automatic `arm64` DMG/ZIP + `.sha256` asset selection, live download progress, `CryptoKit` SHA256 verification, safe atomic swap with rollback backup & relaunch, and non-intrusive toolbar update badge.
+  - Canonical `cafeteaorme/LoopView` release checks, semantic version comparator, automatic `arm64` DMG/ZIP + `.sha256` asset selection, live download progress, `CryptoKit` SHA256 verification, safe atomic swap with rollback backup & relaunch, and non-intrusive toolbar update badge.
 - **Upgraded Magic Trackpad & Canvas Ergonomics (`CanvasNSView`)**:
   - 180ms cubic ease-out double-click zoom-fit ↔ restore and animated Fit Scene.
   - 220ms smart two-finger double-tap remove on canvas items (0ms context menu on empty canvas; canvas-only removal with clickable Undo toast).
@@ -20,11 +20,11 @@ All notable changes to **LooooooPictures** are documented in this file.
   - Session persistence (last folder/archive, selected file, workspace mode, split ratio, window frame) and debounced canvas autosave draft (`autosave_board.looop`).
   - Browser `Auto-Advance` toggle, `Move All Approved (N)`, `Trash All Rejected (N)` with confirmation, and clickable Undo pill in the top-center toast.
 - **High-Performance Disk Thumbnail Cache & Prefetch (`ImageLoaderService`)**:
-  - SHA256-keyed ~200 MB LRU disk thumbnail cache (`~/Library/Caches/LooooooPictures/thumbs/`), cancellable full-res decoding, ±3 neighbor prefetcher, and `DispatchSourceMemoryPressure` cleanup.
+  - SHA256-keyed ~200 MB LRU disk thumbnail cache (`~/Library/Caches/LoopView/thumbs/`), cancellable full-res decoding, ±3 neighbor prefetcher, and `DispatchSourceMemoryPressure` cleanup.
 - **10-Language Localization Expansion**:
   - Expanded all 10 locale dictionaries from 218 to **334 keys** (+116 new keys, 100% parity, 0 UI Emoji).
 - **Packaging & Checksums**:
-  - `scripts/package_app.sh` now emits `dist/LooooooPictures-1.1.0-arm64.dmg` + `dist/LooooooPictures-1.1.0-arm64.dmg.sha256`.
+  - `scripts/package_app.sh` emits `dist/LoopView-1.1.0-arm64.dmg` + `dist/LoopView-1.1.0-arm64.dmg.sha256` and installs `/Applications/LoopView.app`.
 
 ### Fixed
 - Eliminated external `open -a` / Finder Open-With ghost window creation in multi-window `WindowGroup`.
@@ -34,6 +34,6 @@ All notable changes to **LooooooPictures** are documented in this file.
 ## [1.0.0] - 2026-12-19
 
 ### Added
-- **Core Architecture (`LooooooPicturesCore`)**: `ImageLoaderService` (EXIF, 256-bin RGB histogram, pixel sampler, grayscale), pure-Swift + `zlib` `ArchiveService` (ZIP/CBZ in-memory), `ReviewStore`, `CanvasBoardStore` (`.looop` + 80-step Undo/Redo), `ImageEditService` (non-destructive crop/rotate/flip + batch export), and 10-language `L10n`.
+- **Core Architecture (`LoopViewCore`)**: `ImageLoaderService` (EXIF, 256-bin RGB histogram, pixel sampler, grayscale), pure-Swift + `zlib` `ArchiveService` (ZIP/CBZ in-memory), `ReviewStore`, `CanvasBoardStore` (`.looop` + 80-step Undo/Redo), `ImageEditService` (non-destructive crop/rotate/flip + batch export), and 10-language `L10n`.
 - **Native AppKit Canvas & Gesture Engine**: `CanvasNSView`, `CompareViewportNSView`, and `SingleImageNSView` with Magic Trackpad & mouse presets, marquee selection, layout/normalization tools, split-curtain compare, grayscale, and live eyedropper HUD.
-- **Dark-Studio macOS Interface (`LooooooPictures`)**: Browser, Canvas, and Compare workspaces, collapsible Inspector, Crop & Batch Export sheets, Settings, Always-on-Top window toggle, and programmatic squircle `AppIcon.icns`.
+- **Dark-Studio macOS Interface (`LoopView`)**: Browser, Canvas, and Compare workspaces, collapsible Inspector, Crop & Batch Export sheets, Settings, Always-on-Top window toggle, and programmatic squircle `AppIcon.icns`.

@@ -1,5 +1,5 @@
 {
-  "app.name": "LooooooPictures",
+  "app.name": "LoopView",
   "app.tagline": "Нативная доска референсов, просмотрщик и студия отбора для macOS",
   "mode.browser": "Обзор",
   "mode.canvas": "Холст",
@@ -337,7 +337,7 @@
   "menu.file.newWindow": "Новое окно",
   "menu.help.guide": "Справка и гид по трекпаду",
   "menu.help.checkUpdates": "Проверить обновления…",
-  "menu.help.about": "О программе LooooooPictures",
+  "menu.help.about": "О программе LoopView",
   "toolbar.help": "Справка",
   "toolbar.updates": "Обновления",
   "browser.batch.trashRejected": "В корзину отклонённые (%d)",

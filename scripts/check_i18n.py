@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-Closed i18n & Zero-UI-Emoji checker for LooooooPictures.
+"""Fail-Closed i18n & Zero-UI-Emoji checker for LoopView.
 
 Verifies:
 1. scanned_swift_files > 0 and scanned_locale_files == 10 (exact 10 expected locales).
@@ -254,8 +254,8 @@ def run_check(root: Path) -> int:
     errors: List[str] = []
     warnings: List[str] = []
 
-    sources_dir = root / "Sources"
-    locales_dir = root / "Sources" / "LooooooPictures" / "Resources" / "Locales"
+    sources_dir = root / "Sources" / "LoopView"
+    locales_dir = root / "Sources" / "LoopView" / "Resources" / "Locales"
 
     # 1. Scan Swift files (Fail-Closed: must be > 0)
     swift_files = sorted(sources_dir.rglob("*.swift")) if sources_dir.exists() else []
@@ -388,7 +388,7 @@ def run_check(root: Path) -> int:
         )
 
     # Summary output
-    print("=== LooooooPictures i18n & Zero-Emoji Verification ===")
+    print("=== LoopView i18n & Zero-Emoji Verification ===")
     print(f"Project root:          {root}")
     print(f"scanned_swift_files:   {len(swift_files)}")
     print(f"scanned_locale_files:  {len(locale_files)} / {len(EXPECTED_LOCALES)}")

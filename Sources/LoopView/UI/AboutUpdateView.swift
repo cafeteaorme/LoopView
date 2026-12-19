@@ -257,7 +257,7 @@ public struct AboutAndUpdateSheet: View {
                     Button {
                         NSWorkspace.shared.open(UpdateService.repositoryURL)
                     } label: {
-                        Label("github.com/cafeteaorme/LooooooPictures", systemImage: "link")
+                        Label("github.com/cafeteaorme/LoopView", systemImage: "link")
                             .font(.system(size: 11.5, weight: .medium))
                     }
                     .buttonStyle(.link)

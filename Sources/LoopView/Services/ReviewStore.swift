@@ -23,7 +23,7 @@ public struct FileOperationRecord: Sendable {
 
 // MARK: - Review Store & Safe File Operations
 
-/// Persists review status, 0–5 star ratings, and color tags to `~/Library/Application Support/LooooooPictures/reviews.json`,
+/// Persists review status, 0–5 star ratings, and color tags to `~/Library/Application Support/LoopView/reviews.json`,
 /// and provides safe Finder recycle, move, copy, undo, and reveal operations.
 public final class ReviewStore: @unchecked Sendable {
     public static let shared = ReviewStore()
@@ -40,7 +40,7 @@ public final class ReviewStore: @unchecked Sendable {
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
             self.storageURL = appSupport
-                .appendingPathComponent("LooooooPictures", isDirectory: true)
+                .appendingPathComponent("LoopView", isDirectory: true)
                 .appendingPathComponent("reviews.json")
         }
         loadFromDisk()
@@ -189,11 +189,15 @@ public final class ReviewStore: @unchecked Sendable {
 
         let record = FileOperationRecord(kind: .trash, pairs: pairs)
         if !pairs.isEmpty {
-            lock.lock()
-            undoStack.append(record)
-            lock.unlock()
+            appendUndoRecord(record)
         }
         return record
+    }
+
+    private func appendUndoRecord(_ record: FileOperationRecord) {
+        lock.lock()
+        undoStack.append(record)
+        lock.unlock()
     }
 
     /// Move files to a target directory with collision-safe unique naming and undo tracking.

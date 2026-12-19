@@ -1,5 +1,5 @@
 {
-  "app.name": "LooooooPictures",
+  "app.name": "LoopView",
   "app.tagline": "Native macOS Reference Board, Image Browser & Studio Reviewer",
   "mode.browser": "Browser",
   "mode.canvas": "Canvas",
@@ -332,12 +332,12 @@
   "help.workflow.compare.title": "Side-by-Side & Split Curtain Compare",
   "help.workflow.compare.desc": "Select two images and press K to inspect subtle differences with synchronized zoom/pan or a draggable vertical split curtain.",
   "help.workflow.archive.title": "Zero-Unpack ZIP & CBZ Browsing",
-  "help.workflow.archive.desc": "Drop ZIP or CBZ archives directly into LooooooPictures to browse, compare, or pin pages to your Canvas straight from memory without extracting to disk.",
+  "help.workflow.archive.desc": "Drop ZIP or CBZ archives directly into LoopView to browse, compare, or pin pages to your Canvas straight from memory without extracting to disk.",
 
   "menu.file.newWindow": "New Window",
   "menu.help.guide": "Help & Trackpad Guide",
   "menu.help.checkUpdates": "Check for Updates…",
-  "menu.help.about": "About LooooooPictures",
+  "menu.help.about": "About LoopView",
   "toolbar.help": "Help Guide",
   "toolbar.updates": "Updates",
   "browser.batch.trashRejected": "Trash Rejected (%d)",

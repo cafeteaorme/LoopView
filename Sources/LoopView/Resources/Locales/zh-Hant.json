@@ -1,5 +1,5 @@
 {
-  "app.name": "LooooooPictures",
+  "app.name": "LoopView",
   "app.tagline": "原生 macOS 參考圖畫布、極速看圖與審片工作台",
   "mode.browser": "瀏覽",
   "mode.canvas": "畫布",
@@ -337,7 +337,7 @@
   "menu.file.newWindow": "新增視窗",
   "menu.help.guide": "說明與手勢指南",
   "menu.help.checkUpdates": "檢查更新…",
-  "menu.help.about": "關於 LooooooPictures",
+  "menu.help.about": "關於 LoopView",
   "toolbar.help": "使用指南",
   "toolbar.updates": "檢查更新",
   "browser.batch.trashRejected": "清理已淘汰（%d）",

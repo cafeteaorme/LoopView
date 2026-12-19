@@ -1,5 +1,5 @@
 {
-  "app.name": "LooooooPictures",
+  "app.name": "LoopView",
   "app.tagline": "네이티브 macOS 레퍼런스 보드, 이미지 브라우저 및 리뷰 스튜디오",
   "mode.browser": "브라우저",
   "mode.canvas": "캔버스",
@@ -337,7 +337,7 @@
   "menu.file.newWindow": "새 창",
   "menu.help.guide": "도움말 및 트랙패드 가이드",
   "menu.help.checkUpdates": "업데이트 확인…",
-  "menu.help.about": "LooooooPictures 정보",
+  "menu.help.about": "LoopView 정보",
   "toolbar.help": "도움말",
   "toolbar.updates": "업데이트",
   "browser.batch.trashRejected": "제외 항목 휴지통으로 (%d)",

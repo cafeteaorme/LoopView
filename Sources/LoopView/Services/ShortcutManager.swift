@@ -14,7 +14,7 @@ public final class ShortcutManager: ObservableObject {
 
     public init(
         userDefaults: UserDefaults = .standard,
-        storageKey: String = "com.ayanamid.loooooopictures.shortcuts.v1"
+        storageKey: String = "com.ayanamid.loopview.shortcuts.v1"
     ) {
         self.userDefaults = userDefaults
         self.storageKey = storageKey

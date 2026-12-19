@@ -4,8 +4,8 @@ import Foundation
 import UniformTypeIdentifiers
 
 public extension Notification.Name {
-    static let looopWindowAppearanceDidChange = Notification.Name("com.ayanamid.loooooopictures.windowAppearanceDidChange")
-    static let looopAlwaysOnTopDidChange = Notification.Name("com.ayanamid.loooooopictures.alwaysOnTopDidChange")
+    static let looopWindowAppearanceDidChange = Notification.Name("com.ayanamid.loopview.windowAppearanceDidChange")
+    static let looopAlwaysOnTopDidChange = Notification.Name("com.ayanamid.loopview.alwaysOnTopDidChange")
 }
 
 /// Central reactive application store. Multi-window ready: each window can hold its own `AppStore()`

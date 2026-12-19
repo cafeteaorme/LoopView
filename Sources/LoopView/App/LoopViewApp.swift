@@ -1,5 +1,5 @@
 import AppKit
-import LooooooPicturesCore
+import LoopViewCore
 import SwiftUI
 
 // MARK: - Focused Window Store Key (Multi-Window Menu Bar Routing)
@@ -38,7 +38,7 @@ private enum WindowStoreAllocator {
 // MARK: - App Delegate
 
 @MainActor
-final class LooooooPicturesAppDelegate: NSObject, NSApplicationDelegate {
+final class LoopViewAppDelegate: NSObject, NSApplicationDelegate {
     private var observers: [NSObjectProtocol] = []
     private var pendingOpenURLs: [URL] = []
     private var didFinishLaunching = false
@@ -225,8 +225,8 @@ private struct WorkspaceWindowHost: View {
 // MARK: - Main App Entry
 
 @main
-struct LooooooPicturesApp: App {
-    @NSApplicationDelegateAdaptor(LooooooPicturesAppDelegate.self) private var appDelegate
+struct LoopViewApp: App {
+    @NSApplicationDelegateAdaptor(LoopViewAppDelegate.self) private var appDelegate
     @StateObject private var l10n = L10n.shared
     @StateObject private var settingsStore = SettingsStore.shared
 
@@ -239,7 +239,7 @@ struct LooooooPicturesApp: App {
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .defaultSize(width: 1380, height: 860)
         .commands {
-            LooooooPicturesCommands(l10n: l10n)
+            LoopViewCommands(l10n: l10n)
         }
 
         Settings {
@@ -261,7 +261,7 @@ struct LooooooPicturesApp: App {
 
 // MARK: - Native Menu Bar Commands (Active-Window Routed)
 
-struct LooooooPicturesCommands: Commands {
+struct LoopViewCommands: Commands {
     @FocusedValue(\.activeAppStore) private var focusedStore
     @ObservedObject var l10n: L10n
     @Environment(\.openWindow) private var openWindow

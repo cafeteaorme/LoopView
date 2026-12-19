@@ -77,7 +77,7 @@ public final class SessionStore: @unchecked Sendable {
         } else {
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-            self.baseDirectoryURL = appSupport.appendingPathComponent("LooooooPictures", isDirectory: true)
+            self.baseDirectoryURL = appSupport.appendingPathComponent("LoopView", isDirectory: true)
         }
         self.sessionFileURL = baseDirectoryURL.appendingPathComponent("session.json")
         self.autosaveBoardURL = baseDirectoryURL.appendingPathComponent("autosave_board.looop")

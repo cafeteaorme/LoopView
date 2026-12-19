@@ -1,5 +1,5 @@
 {
-  "app.name": "LooooooPictures",
+  "app.name": "LoopView",
   "app.tagline": "Quadro de referências, navegador de imagens e estúdio de revisão nativo para macOS",
   "mode.browser": "Navegador",
   "mode.canvas": "Tela",
@@ -337,7 +337,7 @@
   "menu.file.newWindow": "Nova janela",
   "menu.help.guide": "Ajuda e guia do Trackpad",
   "menu.help.checkUpdates": "Buscar atualizações…",
-  "menu.help.about": "Sobre o LooooooPictures",
+  "menu.help.about": "Sobre o LoopView",
   "toolbar.help": "Ajuda",
   "toolbar.updates": "Atualizações",
   "browser.batch.trashRejected": "Enviar rejeitadas ao Lixo (%d)",

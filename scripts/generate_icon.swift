@@ -3,7 +3,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// High-craft native macOS studio app icon generator for LooooooPictures.
+// High-craft native macOS studio app icon generator for LoopView.
 // Renders a dark obsidian/indigo squircle with overlapping aperture/photo frames
 // in luminous cyan and violet (zero text, zero emoji).
 

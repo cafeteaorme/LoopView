@@ -152,11 +152,11 @@ public final class UpdateService: ObservableObject {
     public static let shared = UpdateService()
 
     public nonisolated static let repositoryOwner = "cafeteaorme"
-    public nonisolated static let repositoryName = "LooooooPictures"
-    public nonisolated static let expectedBundleIdentifier = "com.ayanamid.loooooopictures"
-    public nonisolated static let repositoryURL = URL(string: "https://github.com/cafeteaorme/LooooooPictures")!
-    public nonisolated static let releasesPageURL = URL(string: "https://github.com/cafeteaorme/LooooooPictures/releases")!
-    public nonisolated static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/cafeteaorme/LooooooPictures/releases/latest")!
+    public nonisolated static let repositoryName = "LoopView"
+    public nonisolated static let expectedBundleIdentifier = "com.ayanamid.loopview"
+    public nonisolated static let repositoryURL = URL(string: "https://github.com/cafeteaorme/LoopView")!
+    public nonisolated static let releasesPageURL = URL(string: "https://github.com/cafeteaorme/LoopView/releases")!
+    public nonisolated static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/cafeteaorme/LoopView/releases/latest")!
 
     @Published public private(set) var state: UpdateState = .idle
     @Published public private(set) var lastCheckedAt: Date?
@@ -310,7 +310,7 @@ public final class UpdateService: ObservableObject {
                 var request = URLRequest(url: Self.latestReleaseAPIURL)
                 request.timeoutInterval = 15
                 request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-                request.setValue("LooooooPictures/\(currentVer)", forHTTPHeaderField: "User-Agent")
+                request.setValue("LoopView/\(currentVer)", forHTTPHeaderField: "User-Agent")
 
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard let http = response as? HTTPURLResponse else {
@@ -420,7 +420,7 @@ public final class UpdateService: ObservableObject {
 
         let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
         var request = URLRequest(url: asset.browserDownloadURL)
-        request.setValue("LooooooPictures/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("LoopView/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
         let task = session.downloadTask(with: request)
         self.downloadDelegate = delegate
@@ -446,7 +446,7 @@ public final class UpdateService: ObservableObject {
         do {
             var request = URLRequest(url: checksumAsset.browserDownloadURL)
             request.timeoutInterval = 15
-            request.setValue("LooooooPictures/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            request.setValue("LoopView/\(currentVersion)", forHTTPHeaderField: "User-Agent")
             let (data, _) = try await URLSession.shared.data(for: request)
             guard let text = String(data: data, encoding: .utf8),
                   let expectedHash = Self.parseSHA256(from: text, expectedFilename: release.downloadAsset?.name) else {
@@ -514,7 +514,7 @@ public final class UpdateService: ObservableObject {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         return caches
-            .appendingPathComponent("LooooooPictures", isDirectory: true)
+            .appendingPathComponent("LoopView", isDirectory: true)
             .appendingPathComponent("Updates", isDirectory: true)
     }
 
@@ -604,8 +604,8 @@ public final class UpdateService: ObservableObject {
         tempDirToClean: URL?
     ) throws {
         let pid = ProcessInfo.processInfo.processIdentifier
-        let targetApp = "/Applications/LooooooPictures.app"
-        let backupApp = "/Applications/.LooooooPictures.app.rollback"
+        let targetApp = "/Applications/LoopView.app"
+        let backupApp = "/Applications/.LoopView.app.rollback"
         let scriptURL = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("looop_apply_update_\(pid).sh")
 

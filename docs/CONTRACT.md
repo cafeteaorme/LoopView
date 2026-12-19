@@ -1,20 +1,20 @@
-# LooooooPictures Architecture & Public API Contract
+# LoopView Architecture & Public API Contract
 
-This document is the single source of truth for module interfaces, shared models, state store APIs, and canonical localization keys across `LooooooPicturesCore` and `LooooooPictures`.
+This document is the single source of truth for module interfaces, shared models, state store APIs, and canonical localization keys across `LoopViewCore` and `LoopView`.
 
 ## 1. SwiftPM Package & Target Layout
 
 - **Swift tools version**: `5.10`, platform `macOS 14+` (`arm64` native).
-- **Library Target**: `LooooooPicturesCore` (`Sources/LooooooPictures`, excluding `App/`, copying `Resources/Locales`, linking `libz`).
+- **Library Target**: `LoopViewCore` (`Sources/LoopView`, excluding `App/`, copying `Resources/Locales`, linking `libz`).
   - Contains `Models/`, `Services/`, `State/`, `Canvas/`, `UI/`.
-- **Executable Target**: `LooooooPictures` (`Sources/LooooooPictures/App`, depends on `LooooooPicturesCore`).
-  - Contains `App/LooooooPicturesApp.swift` importing `LooooooPicturesCore`.
-- **Test Target**: `LooooooPicturesTests` (`Tests/LooooooPicturesTests`, depends on `LooooooPicturesCore`).
-- **Resource Bundle Name**: `LooooooPictures_LooooooPicturesCore.bundle` (with `Locales/<code >.json`). `L10n` checks `.app/Contents/Resources/<bundle>`, `.app/<bundle>`, `.app/Contents/Resources/Locales/`, and `Bundle.module`.
+- **Executable Target**: `LoopView` (`Sources/LoopView/App`, depends on `LoopViewCore`).
+  - Contains `App/LoopViewApp.swift` importing `LoopViewCore`.
+- **Test Target**: `LoopViewTests` (`Tests/LoopViewTests`, depends on `LoopViewCore`).
+- **Resource Bundle Name**: `LoopView_LoopViewCore.bundle` (with `Locales/<code >.json`). `L10n` checks `.app/Contents/Resources/<bundle>`, `.app/<bundle>`, `.app/Contents/Resources/Locales/`, and `Bundle.module`.
 
 ---
 
-## 2. Core Models (`Sources/LooooooPictures/Models/`)
+## 2. Core Models (`Sources/LoopView/Models/`)
 
 ### `MediaItem.swift`
 - `public enum MediaSource: Hashable, Codable, Sendable`
@@ -82,7 +82,7 @@ This document is the single source of truth for module interfaces, shared models
 
 ---
 
-## 3. Core Services (`Sources/LooooooPictures/Services/`)
+## 3. Core Services (`Sources/LoopView/Services/`)
 
 - **`L10n`** (`LocalizationManager.swift`, `@MainActor ObservableObject`):
   - `L10n.shared`, `selectedLanguage`, `effectiveLocaleCode`, `strings`
@@ -99,7 +99,7 @@ This document is the single source of truth for module interfaces, shared models
   - `matchAction(for event: NSEvent, allowedActions: Set<ShortcutAction>? = nil) -> ShortcutAction?`
   - `matchAction(for combo: KeyCombo, allowedActions: Set<ShortcutAction>? = nil) -> ShortcutAction?`
 - **`UpdateService`** (`UpdateService.swift`, v1.1.0, `@MainActor ObservableObject`):
-  - Canonical repo: `cafeteaorme/LooooooPictures` (`repositoryURL`, `releasesPageURL`, `latestReleaseAPIURL`)
+  - Canonical repo: `cafeteaorme/LoopView` (`repositoryURL`, `releasesPageURL`, `latestReleaseAPIURL`)
   - `@Published var state: UpdateState` (`.idle`, `.checking`, `.upToDate(current:)`, `.available(ReleaseInfo)`, `.downloading(progress:release:)`, `.readyToInstall(downloadedURL:release:sha256Verified:)`, `.installing`, `.failed(String)`)
   - `currentVersion`, `lastCheckedAt`
   - `static func isNewerVersion(_ candidate: String, than current: String) -> Bool`
@@ -113,7 +113,7 @@ This document is the single source of truth for module interfaces, shared models
   - `loadSession()`, `saveSession(_:)`, `clearSession()`, `saveAutosaveBoard(_:)`, `loadAutosaveBoard()`, `clearAutosaveBoard()`
 - **`ImageLoaderService`** (`ImageLoaderService.swift`):
   - `ImageLoaderService.shared`, custom `init(archiveService:diskCacheDirectory:maxDiskCacheBytes:)` for tests
-  - Disk thumbnail cache in `~/Library/Caches/LooooooPictures/thumbs/` (~200 MB LRU cap, SHA256-keyed), cancellable full-res decoding, `prefetchAround(index:in:radius:3)`, `cancelPrefetch()`, automatic memory-pressure cleanup
+  - Disk thumbnail cache in `~/Library/Caches/LoopView/thumbs/` (~200 MB LRU cap, SHA256-keyed), cancellable full-res decoding, `prefetchAround(index:in:radius:3)`, `cancelPrefetch()`, automatic memory-pressure cleanup
   - `loadThumbnail(for source: MediaSource, maxPixelSize: Int = 360) async -> NSImage?`
   - `loadFullImage(for source: MediaSource) async -> NSImage?`
   - `loadCGImage(for source: MediaSource, maxPixelSize: Int? = nil) async -> CGImage?`
@@ -156,7 +156,7 @@ This document is the single source of truth for module interfaces, shared models
 
 ---
 
-## 4. Application State Store (`Sources/LooooooPictures/State/AppStore.swift`)
+## 4. Application State Store (`Sources/LoopView/State/AppStore.swift`)
 
 `@MainActor public final class AppStore: ObservableObject`
 - Multi-window ready: instantiate `AppStore()` per window (sharing `SettingsStore.shared`, `L10n.shared`, `ShortcutManager.shared`, `UpdateService.shared`, `ImageLoaderService.shared`, `ReviewStore.shared`, `SessionStore.shared`), or use `AppStore.shared` for the primary window.
@@ -170,7 +170,7 @@ This document is the single source of truth for module interfaces, shared models
 
 ---
 
-## 5. Expected Canvas Representable Signatures (`Sources/LooooooPictures/Canvas/`)
+## 5. Expected Canvas Representable Signatures (`Sources/LoopView/Canvas/`)
 
 To keep `canvas-ui` and `browser-ui` aligned:
 - `public struct CanvasViewRepresentable: NSViewRepresentable`
@@ -184,7 +184,7 @@ To keep `canvas-ui` and `browser-ui` aligned:
 
 ## 6. Canonical Localization Keys (10 Languages)
 
-All 10 JSON files under `Sources/LooooooPictures/Resources/Locales/` (`zh-Hans.json`, `zh-Hant.json`, `en.json`, `ja.json`, `ko.json`, `es.json`, `fr.json`, `de.json`, `pt.json`, `ru.json`) MUST implement 100% of these keys with zero UI emoji:
+All 10 JSON files under `Sources/LoopView/Resources/Locales/` (`zh-Hans.json`, `zh-Hant.json`, `en.json`, `ja.json`, `ko.json`, `es.json`, `fr.json`, `de.json`, `pt.json`, `ru.json`) MUST implement 100% of these keys with zero UI emoji:
 
 ### App & Workspace Modes
 - `app.name`

@@ -13,7 +13,7 @@ public final class SettingsStore: ObservableObject {
 
     public init(
         userDefaults: UserDefaults = .standard,
-        storageKey: String = "com.ayanamid.loooooopictures.settings.v1",
+        storageKey: String = "com.ayanamid.loopview.settings.v1",
         l10n: L10n? = nil
     ) {
         self.userDefaults = userDefaults

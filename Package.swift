@@ -2,25 +2,25 @@
 import PackageDescription
 
 let package = Package(
-    name: "LooooooPictures",
+    name: "LoopView",
     defaultLocalization: "en",
     platforms: [
         .macOS(.v14)
     ],
     products: [
         .library(
-            name: "LooooooPicturesCore",
-            targets: ["LooooooPicturesCore"]
+            name: "LoopViewCore",
+            targets: ["LoopViewCore"]
         ),
         .executable(
-            name: "LooooooPictures",
-            targets: ["LooooooPictures"]
+            name: "LoopView",
+            targets: ["LoopView"]
         )
     ],
     targets: [
         .target(
-            name: "LooooooPicturesCore",
-            path: "Sources/LooooooPictures",
+            name: "LoopViewCore",
+            path: "Sources/LoopView",
             exclude: ["App"],
             resources: [
                 .copy("Resources/Locales")
@@ -30,14 +30,14 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "LooooooPictures",
-            dependencies: ["LooooooPicturesCore"],
-            path: "Sources/LooooooPictures/App"
+            name: "LoopView",
+            dependencies: ["LoopViewCore"],
+            path: "Sources/LoopView/App"
         ),
         .testTarget(
-            name: "LooooooPicturesTests",
-            dependencies: ["LooooooPicturesCore"],
-            path: "Tests/LooooooPicturesTests"
+            name: "LoopViewTests",
+            dependencies: ["LoopViewCore"],
+            path: "Tests/LoopViewTests"
         )
     ]
 )

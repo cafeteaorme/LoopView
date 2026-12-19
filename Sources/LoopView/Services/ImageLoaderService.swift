@@ -26,7 +26,7 @@ public final class ImageLoaderService: @unchecked Sendable {
 
     public let diskCacheDirectory: URL
     private let maxDiskCacheBytes: Int64
-    private let diskQueue = DispatchQueue(label: "com.ayanamid.loooooopictures.thumbDiskCache", qos: .utility)
+    private let diskQueue = DispatchQueue(label: "com.ayanamid.loopview.thumbDiskCache", qos: .utility)
     private let prefetchLock = NSLock()
     private var prefetchTask: Task<Void, Never>?
     private var diskWritesSincePrune: Int = 0
@@ -46,7 +46,7 @@ public final class ImageLoaderService: @unchecked Sendable {
             let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSTemporaryDirectory())
             self.diskCacheDirectory = caches
-                .appendingPathComponent("LooooooPictures", isDirectory: true)
+                .appendingPathComponent("LoopView", isDirectory: true)
                 .appendingPathComponent("thumbs", isDirectory: true)
         }
 

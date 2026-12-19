@@ -10,8 +10,8 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode.app/Contents/Developer"
   export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
 fi
 
-APP_NAME="LooooooPictures"
-BUNDLE_ID="com.ayanamid.loooooopictures"
+APP_NAME="LoopView"
+BUNDLE_ID="com.ayanamid.loopview"
 VERSION="1.1.0"
 BUILD_NUMBER="2"
 ARCH="arm64"
@@ -151,12 +151,12 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.zip-archive</string>
-                <string>com.ayanamid.loooooopictures.cbz</string>
+                <string>com.ayanamid.loopview.cbz</string>
             </array>
         </dict>
         <dict>
             <key>CFBundleTypeName</key>
-            <string>LooooooPictures Reference Board</string>
+            <string>LoopView Reference Board</string>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>LSHandlerRank</key>
@@ -167,7 +167,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
             </array>
             <key>LSItemContentTypes</key>
             <array>
-                <string>com.ayanamid.loooooopictures.board</string>
+                <string>com.ayanamid.loopview.board</string>
             </array>
         </dict>
     </array>
@@ -175,9 +175,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <array>
         <dict>
             <key>UTTypeIdentifier</key>
-            <string>com.ayanamid.loooooopictures.board</string>
+            <string>com.ayanamid.loopview.board</string>
             <key>UTTypeDescription</key>
-            <string>LooooooPictures Reference Board</string>
+            <string>LoopView Reference Board</string>
             <key>UTTypeConformsTo</key>
             <array>
                 <string>public.json</string>
@@ -193,7 +193,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
         </dict>
         <dict>
             <key>UTTypeIdentifier</key>
-            <string>com.ayanamid.loooooopictures.cbz</string>
+            <string>com.ayanamid.loopview.cbz</string>
             <key>UTTypeDescription</key>
             <string>Comic Book ZIP Archive</string>
             <key>UTTypeConformsTo</key>
