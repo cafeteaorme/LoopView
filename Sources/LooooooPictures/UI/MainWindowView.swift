@@ -1,0 +1,729 @@
+import AppKit
+import SwiftUI
+
+/// Primary application window hosting the studio top bar, active workspace mode, collapsible inspector, and floating toasts.
+public struct MainWindowView: View {
+    @ObservedObject public var store: AppStore
+    @ObservedObject private var l10n: L10n
+    @ObservedObject private var updateService: UpdateService
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.openWindow) private var openWindow
+
+    @State private var keyMonitor: Any?
+    @State private var hostingWindow: NSWindow?
+    @State private var requestedSettingsTab: SettingsTab = .general
+
+    public init(store: AppStore) {
+        self.store = store
+        self._l10n = ObservedObject(wrappedValue: store.l10n)
+        self._updateService = ObservedObject(wrappedValue: store.updateService)
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            topStudioToolbar
+            Divider().overlay(StudioTheme.subtleBorder(scheme))
+
+            HStack(spacing: 0) {
+                ZStack(alignment: .top) {
+                    workspaceContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if let toast = store.toastMessage {
+                        toastBanner(message: toast)
+                            .padding(.top, store.workspaceMode == .canvas ? 14 : 52)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                            .zIndex(50)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if store.showInspector {
+                    Divider().overlay(StudioTheme.subtleBorder(scheme))
+                    InspectorPanelView(store: store)
+                        .frame(width: 284)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+        }
+        .background(StudioTheme.windowBackground(scheme))
+        .background(
+            WindowLifecycleAccessor(
+                store: store,
+                onWindowResolved: { win in
+                    if hostingWindow !== win {
+                        hostingWindow = win
+                    }
+                }
+            )
+            .frame(width: 0, height: 0)
+        )
+        .animation(.easeInOut(duration: 0.18), value: store.showInspector)
+        .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
+        .sheet(isPresented: $store.showSettingsSheet) {
+            SettingsView(store: store, initialTab: requestedSettingsTab)
+                .preferredColorScheme(resolvedColorScheme)
+        }
+        .sheet(isPresented: $store.showHelpGuideSheet) {
+            HelpGuideView(store: store) {
+                requestedSettingsTab = .shortcuts
+                store.showSettingsSheet = true
+            }
+            .preferredColorScheme(resolvedColorScheme)
+        }
+        .sheet(isPresented: $store.showAboutUpdateSheet) {
+            AboutAndUpdateSheet(store: store)
+                .preferredColorScheme(resolvedColorScheme)
+        }
+        .sheet(isPresented: $store.showCropSheet) {
+            if let item = store.activeItem {
+                CropAndSaveSheet(store: store, item: item)
+                    .preferredColorScheme(resolvedColorScheme)
+            }
+        }
+        .sheet(isPresented: $store.showBatchExportSheet) {
+            BatchExportSheet(store: store)
+                .preferredColorScheme(resolvedColorScheme)
+        }
+        .onAppear {
+            installKeyboardMonitor()
+        }
+        .onDisappear {
+            removeKeyboardMonitor()
+        }
+    }
+
+    // MARK: - Top Studio Toolbar
+
+    private var topStudioToolbar: some View {
+        HStack(spacing: 10) {
+            // Left: Open Folder & Open Archive
+            HStack(spacing: 4) {
+                StudioIconButton(
+                    systemImage: "folder.badge.plus",
+                    label: l10n.t("toolbar.openFolder"),
+                    showTitle: true
+                ) {
+                    store.promptOpenFolder()
+                }
+
+                StudioIconButton(
+                    systemImage: "doc.zipper",
+                    label: l10n.t("toolbar.openArchive"),
+                    showTitle: true
+                ) {
+                    store.promptOpenArchive()
+                }
+            }
+
+            Divider()
+                .frame(height: 18)
+                .opacity(0.45)
+
+            // Quick cross-mode actions
+            HStack(spacing: 4) {
+                StudioIconButton(
+                    systemImage: "rectangle.stack.badge.plus",
+                    label: l10n.t("toolbar.sendToCanvas"),
+                    isDisabled: store.selectedItems.isEmpty
+                ) {
+                    store.sendSelectedToCanvas()
+                }
+
+                StudioIconButton(
+                    systemImage: "rectangle.split.2x1",
+                    label: l10n.t("toolbar.compareSelected"),
+                    isDisabled: store.filteredItems.count < 1
+                ) {
+                    store.compareSelectedItems()
+                }
+
+                StudioIconButton(
+                    systemImage: "square.and.arrow.up",
+                    label: l10n.t("toolbar.export"),
+                    isDisabled: store.filteredItems.isEmpty
+                ) {
+                    store.showBatchExportSheet = true
+                }
+            }
+
+            Spacer(minLength: 12)
+
+            // Center: Segmented Workspace Mode Switcher
+            HStack(spacing: 2) {
+                ForEach(AppWorkspaceMode.allCases) { mode in
+                    let isSelected = store.workspaceMode == mode
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.14)) {
+                            store.workspaceMode = mode
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: mode.sfSymbolName)
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text(l10n.t(mode.localizationKey))
+                                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        }
+                        .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                        .padding(.horizontal, 11)
+                        .frame(height: 26)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(
+                                    isSelected
+                                    ? LinearGradient(
+                                        colors: [StudioTheme.accentCyan.opacity(0.9), StudioTheme.accentViolet.opacity(0.9)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                    : LinearGradient(colors: [.clear, .clear], startPoint: .leading, endPoint: .trailing)
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(StudioTheme.cardBackground(scheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1)
+            )
+
+            Spacer(minLength: 12)
+
+            // Right: Update pill (when ready/available) + Studio Tools + Help + Settings
+            HStack(spacing: 4) {
+                updateToolbarBadge
+
+                StudioIconButton(
+                    systemImage: store.settings.alwaysOnTop ? "pin.fill" : "pin",
+                    label: l10n.t("toolbar.alwaysOnTop"),
+                    isActive: store.settings.alwaysOnTop
+                ) {
+                    store.toggleAlwaysOnTop()
+                }
+
+                StudioIconButton(
+                    systemImage: "circle.lefthalf.filled",
+                    label: l10n.t("toolbar.grayscale"),
+                    isActive: store.isGrayscalePreview
+                ) {
+                    store.toggleGrayscale()
+                }
+
+                StudioIconButton(
+                    systemImage: "eyedropper",
+                    label: l10n.t("toolbar.eyedropper"),
+                    isActive: store.isColorPickerActive
+                ) {
+                    store.toggleColorPicker()
+                }
+
+                Divider()
+                    .frame(height: 18)
+                    .opacity(0.45)
+
+                StudioIconButton(
+                    systemImage: "sidebar.right",
+                    label: l10n.t("toolbar.inspector"),
+                    isActive: store.showInspector
+                ) {
+                    store.showInspector.toggle()
+                }
+
+                StudioIconButton(
+                    systemImage: "questionmark.circle",
+                    label: l10n.t("toolbar.help"),
+                    isActive: store.showHelpGuideSheet
+                ) {
+                    store.showHelpGuideSheet = true
+                }
+
+                StudioIconButton(
+                    systemImage: "gearshape",
+                    label: l10n.t("toolbar.settings")
+                ) {
+                    requestedSettingsTab = .general
+                    store.showSettingsSheet = true
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .background(StudioTheme.panelBackground(scheme))
+    }
+
+    @ViewBuilder
+    private var updateToolbarBadge: some View {
+        switch updateService.state {
+        case .readyToInstall(_, let release, _):
+            Button {
+                store.showAboutUpdateSheet = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(l10n.t("update.badge.new", release.version))
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(StudioTheme.approvedGreen)
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(StudioTheme.approvedGreen.opacity(0.16))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(StudioTheme.approvedGreen.opacity(0.45), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .help(l10n.t("toolbar.updates"))
+        case .available(let release):
+            Button {
+                store.showAboutUpdateSheet = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(l10n.t("update.badge.new", release.version))
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(StudioTheme.accentCyan)
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(StudioTheme.accentCyan.opacity(0.15))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(StudioTheme.accentCyan.opacity(0.45), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .help(l10n.t("toolbar.updates"))
+        default:
+            EmptyView()
+        }
+    }
+
+    // MARK: - Active Workspace
+
+    @ViewBuilder
+    private var workspaceContent: some View {
+        switch store.workspaceMode {
+        case .browser:
+            BrowserView(store: store)
+        case .canvas:
+            CanvasWorkspaceView(store: store)
+        case .compare:
+            CompareWorkspaceView(store: store)
+        }
+    }
+
+    // MARK: - Toast Banner (with Clickable Undo Action)
+
+    private func toastBanner(message: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "info.circle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(StudioTheme.accentCyan)
+
+            Text(message)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+
+            if store.toastCanUndo || store.toastUndoAction != nil {
+                Button(store.toastUndoLabel ?? l10n.t("common.undo")) {
+                    store.performToastUndo()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(StudioTheme.accentCyan)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3)
+                .background(
+                    Capsule().fill(StudioTheme.accentCyan.opacity(0.18))
+                )
+                .overlay(
+                    Capsule().strokeBorder(StudioTheme.accentCyan.opacity(0.4), lineWidth: 1)
+                )
+            }
+
+            Button {
+                store.dismissToast()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(l10n.t("common.close"))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(
+            Capsule(style: .continuous)
+                .fill(StudioTheme.elevatedSurface(scheme))
+                .shadow(color: Color.black.opacity(0.32), radius: 12, x: 0, y: 6)
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(StudioTheme.strongBorder(scheme), lineWidth: 1)
+        )
+    }
+
+    private var resolvedColorScheme: ColorScheme? {
+        switch store.settings.appearance {
+        case .dark: return .dark
+        case .light: return .light
+        case .system: return nil
+        }
+    }
+
+    // MARK: - Dynamic ShortcutManager Keyboard Monitor (Per-Window Isolated)
+
+    private func installKeyboardMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak store] event in
+            guard let store else { return event }
+            return handleKeyEvent(event, store: store)
+        }
+    }
+
+    private func removeKeyboardMonitor() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+    }
+
+    private func handleKeyEvent(_ event: NSEvent, store: AppStore) -> NSEvent? {
+        // Only handle key events targeting THIS window (essential for multi-window Cmd+N isolation)
+        if let myWindow = hostingWindow {
+            guard event.window === myWindow else { return event }
+        } else if let keyWin = NSApp.keyWindow, event.window !== keyWin {
+            return event
+        }
+
+        // Never hijack typing in TextFields or open modal sheets
+        if store.showSettingsSheet || store.showCropSheet || store.showBatchExportSheet
+            || store.showHelpGuideSheet || store.showAboutUpdateSheet {
+            return event
+        }
+        let responder = event.window?.firstResponder ?? NSApp.keyWindow?.firstResponder
+        if responder is NSTextView {
+            return event
+        }
+
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+
+        // Escape dismisses Canvas Quick Peek if active
+        if event.keyCode == 53 && mods.isEmpty && store.canvasQuickPeekItemID != nil {
+            store.dismissCanvasQuickPeek()
+            return nil
+        }
+
+        // In Canvas mode, if CanvasNSView is first responder and bare Space is pressed
+        // while Space is bound to Quick Peek, let CanvasNSView distinguish Space+drag pan vs tap Quick Peek.
+        if store.workspaceMode == .canvas,
+           event.keyCode == 49,
+           mods.isEmpty,
+           let resp = responder,
+           String(describing: type(of: resp)) == "CanvasNSView" {
+            return event
+        }
+
+        // Compute allowed ShortcutActions for the current workspace mode
+        var allowed: Set<ShortcutAction> = [
+            .modeBrowser, .modeCanvas, .modeCompare,
+            .toggleInspector, .toggleGrayscale, .toggleColorPicker, .toggleAlwaysOnTop,
+            .showHelpGuide, .newWindow, .checkForUpdates
+        ]
+
+        switch store.workspaceMode {
+        case .browser:
+            allowed.formUnion([
+                .prevImage, .nextImage, .toggleBrowserFullPreview,
+                .markApproved, .markMaybe, .markRejected,
+                .rate0, .rate1, .rate2, .rate3, .rate4, .rate5,
+                .moveToTrash, .sendToCanvas, .compareSelected
+            ])
+        case .canvas:
+            allowed.formUnion([
+                .canvasFitScene, .canvasGridArrange, .canvasNormalizeSize,
+                .canvasRemoveSelected, .canvasQuickPeek
+            ])
+        case .compare:
+            break
+        }
+
+        if let action = store.shortcutManager.matchAction(for: event, allowedActions: allowed) {
+            return dispatchShortcutAction(action, store: store) ? nil : event
+        }
+
+        // Secondary convenience in Browser mode: Up/Down arrows navigate prev/next if unbound
+        if store.workspaceMode == .browser && mods.isEmpty {
+            if event.keyCode == 126 {
+                store.selectPreviousItem()
+                return nil
+            } else if event.keyCode == 125 {
+                store.selectNextItem()
+                return nil
+            }
+        }
+
+        // Secondary convenience in Compare mode: F resets view
+        if store.workspaceMode == .compare && mods.isEmpty,
+           event.charactersIgnoringModifiers?.lowercased() == "f" {
+            store.compareResetViewTrigger += 1
+            return nil
+        }
+
+        return event
+    }
+
+    private func dispatchShortcutAction(_ action: ShortcutAction, store: AppStore) -> Bool {
+        switch action {
+        case .modeBrowser:
+            store.workspaceMode = .browser
+            return true
+        case .modeCanvas:
+            store.workspaceMode = .canvas
+            return true
+        case .modeCompare:
+            store.workspaceMode = .compare
+            return true
+        case .prevImage:
+            store.selectPreviousItem()
+            return true
+        case .nextImage:
+            store.selectNextItem()
+            return true
+        case .toggleBrowserFullPreview:
+            guard store.activeItem != nil else { return false }
+            withAnimation(.easeInOut(duration: 0.16)) {
+                store.isSinglePreviewExpanded.toggle()
+            }
+            return true
+        case .markApproved:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.setReviewStatus(.approved)
+            return true
+        case .markMaybe:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.setReviewStatus(.maybe)
+            return true
+        case .markRejected:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.setReviewStatus(.rejected)
+            return true
+        case .rate0:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.setRating(0); return true
+        case .rate1:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.setRating(1); return true
+        case .rate2:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.setRating(2); return true
+        case .rate3:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.setRating(3); return true
+        case .rate4:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.setRating(4); return true
+        case .rate5:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.setRating(5); return true
+        case .moveToTrash:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.recycleSelectedToTrash()
+            return true
+        case .sendToCanvas:
+            guard !store.selectedItems.isEmpty else { return false }
+            store.sendSelectedToCanvas()
+            return true
+        case .compareSelected:
+            guard !store.filteredItems.isEmpty else { return false }
+            store.compareSelectedItems()
+            return true
+        case .canvasFitScene:
+            store.triggerCanvasFitScene()
+            return true
+        case .canvasGridArrange:
+            guard !store.board.items.isEmpty else { return false }
+            store.arrangeCanvasGrid()
+            return true
+        case .canvasNormalizeSize:
+            guard store.board.items.count >= 2 else { return false }
+            store.normalizeSelectedCanvasItems(.area)
+            return true
+        case .canvasRemoveSelected:
+            guard !store.selectedCanvasItemIDs.isEmpty else { return false }
+            store.removeSelectedCanvasItems()
+            return true
+        case .canvasQuickPeek:
+            guard !store.board.items.isEmpty else { return false }
+            store.toggleCanvasQuickPeek()
+            return true
+        case .toggleInspector:
+            store.showInspector.toggle()
+            return true
+        case .toggleGrayscale:
+            store.toggleGrayscale()
+            return true
+        case .toggleColorPicker:
+            store.toggleColorPicker()
+            return true
+        case .toggleAlwaysOnTop:
+            store.toggleAlwaysOnTop()
+            return true
+        case .showHelpGuide:
+            store.showHelpGuideSheet = true
+            return true
+        case .newWindow:
+            openWindow(id: "workspace")
+            return true
+        case .checkForUpdates:
+            store.showAboutUpdateSheet = true
+            store.updateService.checkForUpdates(silent: false)
+            return true
+        }
+    }
+}
+
+// MARK: - Window Lifecycle & Session Frame Accessor
+
+private struct WindowLifecycleAccessor: NSViewRepresentable {
+    let store: AppStore
+    let onWindowResolved: (NSWindow) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(store: store, onWindowResolved: onWindowResolved)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        DispatchQueue.main.async {
+            if let window = view.window {
+                context.coordinator.attach(to: window)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onWindowResolved = onWindowResolved
+        DispatchQueue.main.async {
+            if let window = nsView.window {
+                context.coordinator.attach(to: window)
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        let store: AppStore
+        var onWindowResolved: (NSWindow) -> Void
+        private weak var attachedWindow: NSWindow?
+        private var observers: [NSObjectProtocol] = []
+        private var frameSaveTask: Task<Void, Never>?
+        private var didRestoreFrame = false
+        private var didClearInitialFocus = false
+
+        init(store: AppStore, onWindowResolved: @escaping (NSWindow) -> Void) {
+            self.store = store
+            self.onWindowResolved = onWindowResolved
+        }
+
+        func attach(to window: NSWindow) {
+            onWindowResolved(window)
+            guard attachedWindow !== window else { return }
+            detach()
+            attachedWindow = window
+
+            // Sync window level on attach
+            window.level = store.settings.alwaysOnTop ? .floating : .normal
+
+            // Prevent macOS SwiftUI from auto-focusing the sidebar search TextField on launch
+            // so single-key shortcuts ('?', 'I', 'G', 'P', 'X', etc.) work immediately.
+            if !didClearInitialFocus {
+                didClearInitialFocus = true
+                DispatchQueue.main.async { [weak window] in
+                    if let win = window, win.firstResponder is NSTextView {
+                        win.makeFirstResponder(nil)
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak window] in
+                    if let win = window, win.firstResponder is NSTextView {
+                        win.makeFirstResponder(nil)
+                    }
+                }
+            }
+
+            // Restore saved frame for primary window when session restore is enabled
+            if store.isPrimaryWindow && !didRestoreFrame && store.settings.restoreLastSession,
+               let savedFrame = store.savedWindowFrame(),
+               savedFrame.width >= 900, savedFrame.height >= 560 {
+                let onAnyScreen = NSScreen.screens.contains { $0.visibleFrame.intersects(savedFrame) }
+                if onAnyScreen {
+                    didRestoreFrame = true
+                    window.setFrame(savedFrame, display: true)
+                }
+            }
+
+            guard store.isPrimaryWindow else { return }
+
+            let nc = NotificationCenter.default
+            observers.append(
+                nc.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    guard let frame = window?.frame else { return }
+                    Task { @MainActor in
+                        self?.scheduleFrameSave(frame)
+                    }
+                }
+            )
+            observers.append(
+                nc.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    guard let frame = window?.frame else { return }
+                    Task { @MainActor in
+                        self?.scheduleFrameSave(frame)
+                    }
+                }
+            )
+        }
+
+        private func scheduleFrameSave(_ frame: CGRect) {
+            frameSaveTask?.cancel()
+            frameSaveTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                guard !Task.isCancelled, let self else { return }
+                self.store.saveWindowFrame(frame)
+            }
+        }
+
+        private func detach() {
+            frameSaveTask?.cancel()
+            for obs in observers {
+                NotificationCenter.default.removeObserver(obs)
+            }
+            observers.removeAll()
+        }
+
+        deinit {
+            for obs in observers {
+                NotificationCenter.default.removeObserver(obs)
+            }
+        }
+    }
+}

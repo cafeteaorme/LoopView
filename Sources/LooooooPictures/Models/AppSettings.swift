@@ -1,0 +1,275 @@
+import Foundation
+
+// MARK: - Workspace Mode
+
+public enum AppWorkspaceMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case browser
+    case canvas
+    case compare
+
+    public var id: String { rawValue }
+
+    public var localizationKey: String {
+        "mode.\(rawValue)"
+    }
+
+    public var sfSymbolName: String {
+        switch self {
+        case .browser: return "square.grid.2x2"
+        case .canvas: return "rectangle.3.group"
+        case .compare: return "rectangle.split.2x1"
+        }
+    }
+}
+
+// MARK: - Compare Layout Mode
+
+public enum CompareLayoutMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case sideBySide
+    case splitCurtain
+
+    public var id: String { rawValue }
+
+    public var localizationKey: String {
+        switch self {
+        case .sideBySide: return "compare.mode.sideBySide"
+        case .splitCurtain: return "compare.mode.splitCurtain"
+        }
+    }
+
+    public var sfSymbolName: String {
+        switch self {
+        case .sideBySide: return "rectangle.split.2x1"
+        case .splitCurtain: return "slider.horizontal.below.rectangle"
+        }
+    }
+}
+
+// MARK: - Gesture Preset
+
+public enum GesturePreset: String, CaseIterable, Identifiable, Codable, Sendable {
+    case macNative
+    case modeAdaptive
+    case classicWheel
+
+    public var id: String { rawValue }
+
+    public var localizationKey: String {
+        "settings.gesture.\(rawValue)"
+    }
+
+    public var descriptionKey: String {
+        "settings.gesture.\(rawValue).desc"
+    }
+}
+
+// MARK: - Appearance
+
+public enum AppAppearance: String, CaseIterable, Identifiable, Codable, Sendable {
+    case dark
+    case light
+    case system
+
+    public var id: String { rawValue }
+
+    public var localizationKey: String {
+        "settings.appearance.\(rawValue)"
+    }
+}
+
+// MARK: - Language (10 Languages + System)
+
+public enum AppLanguage: String, CaseIterable, Identifiable, Codable, Sendable {
+    case system = "system"
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case en = "en"
+    case ja = "ja"
+    case ko = "ko"
+    case es = "es"
+    case fr = "fr"
+    case de = "de"
+    case pt = "pt"
+    case ru = "ru"
+
+    public var id: String { rawValue }
+
+    public var nativeDisplayName: String {
+        switch self {
+        case .system: return "System"
+        case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
+        case .en: return "English"
+        case .ja: return "日本語"
+        case .ko: return "한국어"
+        case .es: return "Español"
+        case .fr: return "Français"
+        case .de: return "Deutsch"
+        case .pt: return "Português"
+        case .ru: return "Русский"
+        }
+    }
+
+    public static let supportedLocaleCodes: [String] = [
+        "zh-Hans", "zh-Hant", "en", "ja", "ko", "es", "fr", "de", "pt", "ru"
+    ]
+}
+
+// MARK: - Favorite Folder
+
+public struct FavoriteFolder: Identifiable, Codable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var path: String
+
+    public init(id: UUID = UUID(), name: String? = nil, path: String) {
+        self.id = id
+        self.path = path
+        self.name = name ?? URL(fileURLWithPath: path).lastPathComponent
+    }
+
+    public var url: URL {
+        URL(fileURLWithPath: path)
+    }
+}
+
+// MARK: - Export Format & Options
+
+public enum ImageExportFormat: String, CaseIterable, Identifiable, Codable, Sendable {
+    case jpeg
+    case png
+    case heic
+    case tiff
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        rawValue.uppercased()
+    }
+
+    public var fileExtension: String {
+        switch self {
+        case .jpeg: return "jpg"
+        case .png: return "png"
+        case .heic: return "heic"
+        case .tiff: return "tiff"
+        }
+    }
+}
+
+public struct BatchExportOptions: Sendable, Equatable {
+    public var format: ImageExportFormat
+    public var quality: Double
+    public var maxEdgePixels: Int?
+    public var outputDirectory: URL
+    public var filenamePrefix: String
+    public var filenameSuffix: String
+
+    public init(
+        format: ImageExportFormat = .jpeg,
+        quality: Double = 0.9,
+        maxEdgePixels: Int? = nil,
+        outputDirectory: URL,
+        filenamePrefix: String = "",
+        filenameSuffix: String = ""
+    ) {
+        self.format = format
+        self.quality = min(max(quality, 0.1), 1.0)
+        self.maxEdgePixels = maxEdgePixels
+        self.outputDirectory = outputDirectory
+        self.filenamePrefix = filenamePrefix
+        self.filenameSuffix = filenameSuffix
+    }
+}
+
+// MARK: - App Settings (v1.1.0 backward-compatible Codable)
+
+public struct AppSettings: Codable, Equatable, Sendable {
+    public var language: AppLanguage
+    public var appearance: AppAppearance
+    public var gesturePreset: GesturePreset
+    public var invertZoom: Bool
+    public var enableTwoFingerRotate: Bool
+    public var alwaysOnTop: Bool
+    public var showCanvasGrid: Bool
+    public var compareSyncZoom: Bool
+    public var thumbnailSize: Double
+    public var favoriteFolders: [FavoriteFolder]
+    public var recentBoardPaths: [String]
+
+    // v1.1.0 Additions
+    public var enableTwoFingerDoubleTapRemove: Bool
+    public var autoAdvanceOnReview: Bool
+    public var autoCheckUpdates: Bool
+    public var autoDownloadUpdates: Bool
+    public var restoreLastSession: Bool
+    public var browserSplitRatio: Double
+
+    public init(
+        language: AppLanguage = .system,
+        appearance: AppAppearance = .dark,
+        gesturePreset: GesturePreset = .macNative,
+        invertZoom: Bool = false,
+        enableTwoFingerRotate: Bool = false,
+        alwaysOnTop: Bool = false,
+        showCanvasGrid: Bool = true,
+        compareSyncZoom: Bool = true,
+        thumbnailSize: Double = 160,
+        favoriteFolders: [FavoriteFolder] = [],
+        recentBoardPaths: [String] = [],
+        enableTwoFingerDoubleTapRemove: Bool = true,
+        autoAdvanceOnReview: Bool = false,
+        autoCheckUpdates: Bool = true,
+        autoDownloadUpdates: Bool = true,
+        restoreLastSession: Bool = true,
+        browserSplitRatio: Double = 0.58
+    ) {
+        self.language = language
+        self.appearance = appearance
+        self.gesturePreset = gesturePreset
+        self.invertZoom = invertZoom
+        self.enableTwoFingerRotate = enableTwoFingerRotate
+        self.alwaysOnTop = alwaysOnTop
+        self.showCanvasGrid = showCanvasGrid
+        self.compareSyncZoom = compareSyncZoom
+        self.thumbnailSize = thumbnailSize
+        self.favoriteFolders = favoriteFolders
+        self.recentBoardPaths = recentBoardPaths
+        self.enableTwoFingerDoubleTapRemove = enableTwoFingerDoubleTapRemove
+        self.autoAdvanceOnReview = autoAdvanceOnReview
+        self.autoCheckUpdates = autoCheckUpdates
+        self.autoDownloadUpdates = autoDownloadUpdates
+        self.restoreLastSession = restoreLastSession
+        self.browserSplitRatio = min(max(browserSplitRatio, 0.25), 0.80)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case language, appearance, gesturePreset, invertZoom, enableTwoFingerRotate
+        case alwaysOnTop, showCanvasGrid, compareSyncZoom, thumbnailSize
+        case favoriteFolders, recentBoardPaths
+        case enableTwoFingerDoubleTapRemove, autoAdvanceOnReview
+        case autoCheckUpdates, autoDownloadUpdates, restoreLastSession, browserSplitRatio
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .system
+        self.appearance = try c.decodeIfPresent(AppAppearance.self, forKey: .appearance) ?? .dark
+        self.gesturePreset = try c.decodeIfPresent(GesturePreset.self, forKey: .gesturePreset) ?? .macNative
+        self.invertZoom = try c.decodeIfPresent(Bool.self, forKey: .invertZoom) ?? false
+        self.enableTwoFingerRotate = try c.decodeIfPresent(Bool.self, forKey: .enableTwoFingerRotate) ?? false
+        self.alwaysOnTop = try c.decodeIfPresent(Bool.self, forKey: .alwaysOnTop) ?? false
+        self.showCanvasGrid = try c.decodeIfPresent(Bool.self, forKey: .showCanvasGrid) ?? true
+        self.compareSyncZoom = try c.decodeIfPresent(Bool.self, forKey: .compareSyncZoom) ?? true
+        self.thumbnailSize = try c.decodeIfPresent(Double.self, forKey: .thumbnailSize) ?? 160
+        self.favoriteFolders = try c.decodeIfPresent([FavoriteFolder].self, forKey: .favoriteFolders) ?? []
+        self.recentBoardPaths = try c.decodeIfPresent([String].self, forKey: .recentBoardPaths) ?? []
+        self.enableTwoFingerDoubleTapRemove = try c.decodeIfPresent(Bool.self, forKey: .enableTwoFingerDoubleTapRemove) ?? true
+        self.autoAdvanceOnReview = try c.decodeIfPresent(Bool.self, forKey: .autoAdvanceOnReview) ?? false
+        self.autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
+        self.autoDownloadUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoDownloadUpdates) ?? true
+        self.restoreLastSession = try c.decodeIfPresent(Bool.self, forKey: .restoreLastSession) ?? true
+        let ratio = try c.decodeIfPresent(Double.self, forKey: .browserSplitRatio) ?? 0.58
+        self.browserSplitRatio = min(max(ratio, 0.25), 0.80)
+    }
+}

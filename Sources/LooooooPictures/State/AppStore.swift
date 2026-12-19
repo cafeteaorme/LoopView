@@ -1,0 +1,1524 @@
+import AppKit
+import Combine
+import Foundation
+import UniformTypeIdentifiers
+
+public extension Notification.Name {
+    static let looopWindowAppearanceDidChange = Notification.Name("com.ayanamid.loooooopictures.windowAppearanceDidChange")
+    static let looopAlwaysOnTopDidChange = Notification.Name("com.ayanamid.loooooopictures.alwaysOnTopDidChange")
+}
+
+/// Central reactive application store. Multi-window ready: each window can hold its own `AppStore()`
+/// while sharing `SettingsStore`, `L10n`, `ShortcutManager`, `UpdateService`, `ImageLoaderService`, `ReviewStore`, and `SessionStore`.
+@MainActor
+public final class AppStore: ObservableObject {
+    public static let shared = AppStore(isPrimaryWindow: true)
+
+    // MARK: - Services
+    public let imageLoader: ImageLoaderService
+    public let archiveService: ArchiveService
+    public let reviewStore: ReviewStore
+    public let boardStore: CanvasBoardStore
+    public let editService: ImageEditService
+    public let l10n: L10n
+    public let settingsStore: SettingsStore
+    public let shortcutManager: ShortcutManager
+    public let updateService: UpdateService
+    public let sessionStore: SessionStore
+    public let isPrimaryWindow: Bool
+
+    // MARK: - Workspace & Browser State
+    @Published public var workspaceMode: AppWorkspaceMode = .browser {
+        didSet {
+            if workspaceMode != oldValue {
+                if workspaceMode != .canvas {
+                    canvasQuickPeekItemID = nil
+                }
+                scheduleSessionSave()
+            }
+        }
+    }
+    @Published public var currentContainerURL: URL? {
+        didSet {
+            if currentContainerURL != oldValue {
+                scheduleSessionSave()
+            }
+        }
+    }
+    @Published public var isArchiveContainer: Bool = false
+    @Published public var allItems: [MediaItem] = []
+    @Published public var filteredItems: [MediaItem] = []
+    @Published public var selectedItemIDs: Set<String> = []
+    @Published public var activeItemID: String? {
+        didSet {
+            if activeItemID != oldValue {
+                refreshActiveInspectorData()
+                prefetchNeighborsForActiveItem()
+                scheduleSessionSave()
+            }
+        }
+    }
+    @Published public var isSinglePreviewExpanded: Bool = false
+    @Published public var isLoadingFolder: Bool = false
+
+    // MARK: - Filters & Sort
+    @Published public var filterStatus: BrowserFilterStatus = .all { didSet { applyFilters() } }
+    @Published public var filterMinRating: Int = 0 { didSet { applyFilters() } }
+    @Published public var filterColorTag: ColorTag = .none { didSet { applyFilters() } }
+    @Published public var searchQuery: String = "" { didSet { applyFilters() } }
+    @Published public var sortOrder: BrowserSortOrder = .nameAsc { didSet { applyFilters() } }
+
+    // MARK: - Inspector, View Flags & Modals
+    @Published public var showInspector: Bool = true
+    @Published public var showSettingsSheet: Bool = false
+    @Published public var showCropSheet: Bool = false
+    @Published public var showBatchExportSheet: Bool = false
+    @Published public var showHelpGuideSheet: Bool = false
+    @Published public var showAboutUpdateSheet: Bool = false
+    @Published public var isGrayscalePreview: Bool = false
+    @Published public var isColorPickerActive: Bool = false
+    @Published public var pickedColor: PickedColor?
+    @Published public var activeMetadata: ImageMetadata?
+    @Published public var activeHistogram: ImageHistogram = .empty
+    @Published public var settings: AppSettings
+    @Published public var toastMessage: String?
+    @Published public var toastCanUndo: Bool = false
+    @Published public var toastUndoLabel: String?
+    public var toastUndoAction: (() -> Void)?
+    @Published public var errorMessage: String?
+
+    // MARK: - Canvas State
+    @Published public var board: CanvasBoardDocument = CanvasBoardDocument()
+    @Published public var currentBoardURL: URL?
+    @Published public var selectedCanvasItemIDs: Set<UUID> = []
+    @Published public var canvasZoomPercent: Int = 100
+    @Published public var canvasFitSceneTrigger: Int = 0
+    @Published public var canvasResetZoomTrigger: Int = 0
+    @Published public var canvasQuickPeekItemID: UUID?
+    @Published public private(set) var canUndoCanvas: Bool = false
+    @Published public private(set) var canRedoCanvas: Bool = false
+
+    // MARK: - Compare State
+    @Published public var compareLeftItem: MediaItem?
+    @Published public var compareRightItem: MediaItem?
+    @Published public var compareLayoutMode: CompareLayoutMode = .sideBySide
+    @Published public var compareCurtainPosition: Double = 0.5
+    @Published public var compareZoomPercent: Int = 100
+    @Published public var compareResetViewTrigger: Int = 0
+
+    // MARK: - Internals
+    private var inspectorTask: Task<Void, Never>?
+    private var toastDismissTask: Task<Void, Never>?
+    private var sessionSaveTask: Task<Void, Never>?
+    private var canvasAutosaveTask: Task<Void, Never>?
+    private var cancellables = Set<AnyCancellable>()
+    private var hasAttemptedSessionRestore: Bool = false
+
+    // MARK: - Computed Helpers
+
+    public var activeItem: MediaItem? {
+        if let id = activeItemID, let found = allItems.first(where: { $0.id == id }) {
+            return found
+        }
+        return filteredItems.first
+    }
+
+    public var selectedItems: [MediaItem] {
+        let lookup = Set(selectedItemIDs)
+        let matches = filteredItems.filter { lookup.contains($0.id) }
+        if !matches.isEmpty { return matches }
+        if let active = activeItem { return [active] }
+        return []
+    }
+
+    public var pickedColorHex: String? {
+        pickedColor?.hexString
+    }
+
+    public var selectedCanvasItems: [CanvasItem] {
+        board.items.filter { selectedCanvasItemIDs.contains($0.id) }
+    }
+
+    public var canvasQuickPeekItem: CanvasItem? {
+        guard let id = canvasQuickPeekItemID else { return nil }
+        return board.items.first(where: { $0.id == id })
+    }
+
+    public var approvedCount: Int {
+        allItems.filter { $0.review.status == .approved }.count
+    }
+
+    public var rejectedCount: Int {
+        allItems.filter { $0.review.status == .rejected }.count
+    }
+
+    public var maybeCount: Int {
+        allItems.filter { $0.review.status == .maybe }.count
+    }
+
+    // MARK: - Init
+
+    public init(
+        imageLoader: ImageLoaderService = .shared,
+        archiveService: ArchiveService = .shared,
+        reviewStore: ReviewStore = .shared,
+        boardStore: CanvasBoardStore? = nil,
+        editService: ImageEditService = .shared,
+        l10n: L10n? = nil,
+        settingsStore: SettingsStore? = nil,
+        shortcutManager: ShortcutManager? = nil,
+        updateService: UpdateService? = nil,
+        sessionStore: SessionStore = .shared,
+        isPrimaryWindow: Bool = false
+    ) {
+        let resolvedL10n = l10n ?? L10n.shared
+        let resolvedSettingsStore = settingsStore ?? SettingsStore.shared
+        let resolvedShortcutManager = shortcutManager ?? ShortcutManager.shared
+        let resolvedUpdateService = updateService ?? UpdateService.shared
+
+        self.imageLoader = imageLoader
+        self.archiveService = archiveService
+        self.reviewStore = reviewStore
+        // Independent undo/redo history per window unless explicitly injected
+        self.boardStore = boardStore ?? (isPrimaryWindow ? CanvasBoardStore.shared : CanvasBoardStore())
+        self.editService = editService
+        self.l10n = resolvedL10n
+        self.settingsStore = resolvedSettingsStore
+        self.shortcutManager = resolvedShortcutManager
+        self.updateService = resolvedUpdateService
+        self.sessionStore = sessionStore
+        self.isPrimaryWindow = isPrimaryWindow
+        self.settings = resolvedSettingsStore.settings
+
+        // Sync global settings across all windows
+        resolvedSettingsStore.$settings
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] updated in
+                guard let self else { return }
+                if self.settings != updated {
+                    self.settings = updated
+                }
+            }
+            .store(in: &cancellables)
+
+        // Forward localization updates so SwiftUI views observing AppStore refresh immediately
+        resolvedL10n.objectWillChange
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+
+        // Forward shortcut changes for live badge refresh
+        resolvedShortcutManager.objectWillChange
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+
+        // Forward update state changes for toolbar/menu badge refresh
+        resolvedUpdateService.objectWillChange
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - Settings Forwarding
+
+    public func updateSettings(_ mutate: (inout AppSettings) -> Void) {
+        settingsStore.update(mutate)
+        settings = settingsStore.settings
+    }
+
+    public func setLanguage(_ language: AppLanguage) {
+        updateSettings { $0.language = language }
+    }
+
+    public func setAppearance(_ appearance: AppAppearance) {
+        updateSettings { $0.appearance = appearance }
+    }
+
+    public func toggleAlwaysOnTop() {
+        updateSettings { $0.alwaysOnTop.toggle() }
+    }
+
+    public func toggleGrayscale() {
+        isGrayscalePreview.toggle()
+    }
+
+    public func toggleColorPicker() {
+        isColorPickerActive.toggle()
+    }
+
+    public func setPickedColor(_ color: PickedColor?) {
+        pickedColor = color
+    }
+
+    // MARK: - Session Persistence & Canvas Autosave
+
+    public func restoreLastSessionIfNeeded(skipIfContentLoaded: Bool = true) {
+        guard !hasAttemptedSessionRestore else { return }
+        hasAttemptedSessionRestore = true
+        guard settings.restoreLastSession else { return }
+        if skipIfContentLoaded && (currentContainerURL != nil || !board.items.isEmpty) {
+            return
+        }
+        guard let snapshot = sessionStore.loadSession() else { return }
+
+        var restoredSomething = false
+        if let path = snapshot.lastContainerPath, FileManager.default.fileExists(atPath: path) {
+            let url = URL(fileURLWithPath: path)
+            if snapshot.isArchiveContainer && MediaItem.isSupportedArchive(url: url) {
+                openArchive(url, selectFilename: snapshot.lastSelectedFilename, switchMode: false)
+                restoredSomething = true
+            } else {
+                var isDir: ObjCBool = false
+                if FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue {
+                    let selectURL = snapshot.lastSelectedFilename.map { url.appendingPathComponent($0) }
+                    openFolder(url, selectFileURL: selectURL)
+                    restoredSomething = true
+                }
+            }
+        }
+
+        if snapshot.hasAutosavedCanvas, let autosaved = sessionStore.loadAutosaveBoard(), !autosaved.items.isEmpty {
+            boardStore.clearHistory()
+            board = autosaved
+            canvasZoomPercent = max(Int((autosaved.viewport.zoom * 100.0).rounded()), 1)
+            syncUndoRedoFlags()
+            restoredSomething = true
+        }
+
+        if restoredSomething {
+            workspaceMode = snapshot.workspaceMode
+            updateSettings { $0.browserSplitRatio = snapshot.browserSplitRatio }
+        }
+    }
+
+    public func saveWindowFrame(_ frame: CGRect) {
+        guard isPrimaryWindow else { return }
+        var snapshot = buildSessionSnapshot()
+        snapshot.windowFrame = WindowFrameRect(frame)
+        sessionStore.saveSession(snapshot)
+    }
+
+    public func savedWindowFrame() -> CGRect? {
+        sessionStore.loadSession()?.windowFrame?.cgRect
+    }
+
+    public func scheduleSessionSave() {
+        guard isPrimaryWindow else { return }
+        sessionSaveTask?.cancel()
+        sessionSaveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            let existingFrame = self.sessionStore.loadSession()?.windowFrame
+            var snapshot = self.buildSessionSnapshot()
+            snapshot.windowFrame = existingFrame
+            self.sessionStore.saveSession(snapshot)
+        }
+    }
+
+    private func buildSessionSnapshot() -> SessionSnapshot {
+        SessionSnapshot(
+            lastContainerPath: currentContainerURL?.standardizedFileURL.path,
+            isArchiveContainer: isArchiveContainer,
+            lastSelectedFilename: activeItem?.name,
+            workspaceMode: workspaceMode,
+            browserSplitRatio: settings.browserSplitRatio,
+            windowFrame: nil,
+            hasAutosavedCanvas: !board.items.isEmpty,
+            savedAt: Date()
+        )
+    }
+
+    private func scheduleCanvasAutosave() {
+        guard isPrimaryWindow else { return }
+        canvasAutosaveTask?.cancel()
+        let boardSnapshot = board
+        let store = sessionStore
+        canvasAutosaveTask = Task {
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard !Task.isCancelled else { return }
+            await Task.detached(priority: .utility) {
+                if boardSnapshot.items.isEmpty {
+                    store.clearAutosaveBoard()
+                } else {
+                    store.saveAutosaveBoard(boardSnapshot)
+                }
+            }.value
+            await MainActor.run { [weak self] in
+                self?.scheduleSessionSave()
+            }
+        }
+    }
+
+    // MARK: - Opening Files, Folders, Archives & Boards
+
+    public func openURLs(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+
+        if let boardURL = urls.first(where: { MediaItem.isBoardFile(url: $0) }) {
+            openBoard(from: boardURL)
+            return
+        }
+
+        if let archiveURL = urls.first(where: { MediaItem.isSupportedArchive(url: $0) }) {
+            openArchive(archiveURL)
+            return
+        }
+
+        var isDir: ObjCBool = false
+        if urls.count == 1,
+           FileManager.default.fileExists(atPath: urls[0].path, isDirectory: &isDir),
+           isDir.boolValue {
+            openFolder(urls[0])
+            return
+        }
+
+        let imageURLs = urls.filter { MediaItem.isSupportedImage(url: $0) }
+        if !imageURLs.isEmpty {
+            if workspaceMode == .canvas {
+                addURLsToCanvas(imageURLs)
+            } else {
+                let firstImage = imageURLs[0]
+                let parentFolder = firstImage.deletingLastPathComponent()
+                openFolder(parentFolder, selectFileURL: firstImage)
+            }
+            return
+        }
+
+        for url in urls {
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                openFolder(url)
+                return
+            }
+        }
+    }
+
+    public func openFolder(_ folderURL: URL, selectFileURL: URL? = nil) {
+        isLoadingFolder = true
+        currentContainerURL = folderURL
+        isArchiveContainer = false
+        errorMessage = nil
+
+        let reviewSnapshot = reviewStore
+        Task.detached(priority: .userInitiated) {
+            let fm = FileManager.default
+            let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .isHiddenKey]
+            let rawURLs = (try? fm.contentsOfDirectory(
+                at: folderURL,
+                includingPropertiesForKeys: keys,
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            )) ?? []
+
+            var loaded: [MediaItem] = []
+            loaded.reserveCapacity(rawURLs.count)
+
+            for fileURL in rawURLs where MediaItem.isSupportedImage(url: fileURL) {
+                let values = try? fileURL.resourceValues(forKeys: Set(keys))
+                let size = Int64(values?.fileSize ?? 0)
+                let modDate = values?.contentModificationDate
+                let source = MediaSource.file(fileURL)
+                let review = reviewSnapshot.metadata(for: source)
+                loaded.append(
+                    MediaItem(
+                        source: source,
+                        fileSize: size,
+                        modifiedDate: modDate,
+                        review: review
+                    )
+                )
+            }
+
+            let finalLoaded = loaded
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.allItems = finalLoaded
+                self.isLoadingFolder = false
+                self.applyFilters()
+
+                if let targetURL = selectFileURL {
+                    let targetKey = MediaSource.file(targetURL).canonicalKey
+                    if self.filteredItems.contains(where: { $0.id == targetKey }) {
+                        self.selectedItemIDs = [targetKey]
+                        self.activeItemID = targetKey
+                    } else if let first = self.filteredItems.first {
+                        self.selectedItemIDs = [first.id]
+                        self.activeItemID = first.id
+                    }
+                } else if let first = self.filteredItems.first {
+                    self.selectedItemIDs = [first.id]
+                    self.activeItemID = first.id
+                } else {
+                    self.selectedItemIDs = []
+                    self.activeItemID = nil
+                }
+
+                if self.compareLeftItem == nil, self.filteredItems.count >= 1 {
+                    self.compareLeftItem = self.filteredItems[0]
+                }
+                if self.compareRightItem == nil, self.filteredItems.count >= 2 {
+                    self.compareRightItem = self.filteredItems[1]
+                }
+            }
+        }
+    }
+
+    public func openArchive(_ archiveURL: URL, selectFilename: String? = nil, switchMode: Bool = true) {
+        isLoadingFolder = true
+        currentContainerURL = archiveURL
+        isArchiveContainer = true
+        errorMessage = nil
+
+        let archive = archiveService
+        let reviewSnapshot = reviewStore
+        Task.detached(priority: .userInitiated) {
+            do {
+                let entries = try archive.listImageEntries(in: archiveURL)
+                let items: [MediaItem] = entries.map { entry in
+                    let source = MediaSource.archiveEntry(archiveURL: archiveURL, entryPath: entry.path)
+                    let review = reviewSnapshot.metadata(for: source)
+                    return MediaItem(
+                        source: source,
+                        name: entry.name,
+                        fileSize: Int64(entry.uncompressedSize),
+                        modifiedDate: entry.modifiedDate,
+                        review: review
+                    )
+                }
+
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.allItems = items
+                    self.isLoadingFolder = false
+                    if switchMode {
+                        self.workspaceMode = .browser
+                    }
+                    self.applyFilters()
+                    if let targetName = selectFilename,
+                       let match = self.filteredItems.first(where: { $0.name == targetName }) {
+                        self.selectedItemIDs = [match.id]
+                        self.activeItemID = match.id
+                    } else if let first = self.filteredItems.first {
+                        self.selectedItemIDs = [first.id]
+                        self.activeItemID = first.id
+                    } else {
+                        self.selectedItemIDs = []
+                        self.activeItemID = nil
+                    }
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.isLoadingFolder = false
+                    self.errorMessage = error.localizedDescription
+                    self.showToast(self.l10n.t("toast.errorGeneric", error.localizedDescription))
+                }
+            }
+        }
+    }
+
+    public func openBoard(from url: URL) {
+        do {
+            let loaded = try boardStore.load(from: url)
+            boardStore.clearHistory()
+            board = loaded
+            currentBoardURL = url
+            selectedCanvasItemIDs = []
+            canvasQuickPeekItemID = nil
+            canvasZoomPercent = Int((loaded.viewport.zoom * 100.0).rounded())
+            syncUndoRedoFlags()
+            workspaceMode = .canvas
+            recordRecentBoard(url)
+            scheduleCanvasAutosave()
+            showToast(l10n.t("toast.boardLoaded"))
+        } catch {
+            errorMessage = error.localizedDescription
+            showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+        }
+    }
+
+    public func saveBoard(to url: URL? = nil, embedImages: Bool = false) {
+        guard let targetURL = url ?? currentBoardURL else {
+            promptSaveBoard()
+            return
+        }
+        do {
+            var doc = board
+            doc.name = targetURL.deletingPathExtension().lastPathComponent
+            try boardStore.save(board: doc, to: targetURL, embedImages: embedImages)
+            board = doc
+            currentBoardURL = targetURL
+            recordRecentBoard(targetURL)
+            showToast(l10n.t("toast.boardSaved"))
+        } catch {
+            errorMessage = error.localizedDescription
+            showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+        }
+    }
+
+    public func newEmptyBoard() {
+        boardStore.clearHistory()
+        board = CanvasBoardDocument()
+        currentBoardURL = nil
+        selectedCanvasItemIDs = []
+        canvasQuickPeekItemID = nil
+        canvasZoomPercent = 100
+        syncUndoRedoFlags()
+        workspaceMode = .canvas
+        scheduleCanvasAutosave()
+    }
+
+    private func recordRecentBoard(_ url: URL) {
+        let path = url.standardizedFileURL.path
+        updateSettings { s in
+            s.recentBoardPaths.removeAll { $0 == path }
+            s.recentBoardPaths.insert(path, at: 0)
+            if s.recentBoardPaths.count > 10 {
+                s.recentBoardPaths = Array(s.recentBoardPaths.prefix(10))
+            }
+        }
+    }
+
+    // MARK: - Native Open / Save Panels
+
+    public func promptOpenFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = l10n.t("toolbar.openFolder")
+        if panel.runModal() == .OK, let url = panel.url {
+            openFolder(url)
+        }
+    }
+
+    public func promptOpenArchive() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        var types: [UTType] = [.zip]
+        if let cbz = UTType(filenameExtension: "cbz") {
+            types.append(cbz)
+        }
+        panel.allowedContentTypes = types
+        panel.prompt = l10n.t("toolbar.openArchive")
+        if panel.runModal() == .OK, let url = panel.url {
+            openArchive(url)
+        }
+    }
+
+    public func promptOpenBoard() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        if let looopType = UTType(filenameExtension: MediaItem.boardFileExtension) {
+            panel.allowedContentTypes = [looopType, .json]
+        }
+        panel.prompt = l10n.t("canvas.toolbar.openBoard")
+        if panel.runModal() == .OK, let url = panel.url {
+            openBoard(from: url)
+        }
+    }
+
+    public func promptSaveBoard(embedImages: Bool = false) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(board.name).\(MediaItem.boardFileExtension)"
+        if let looopType = UTType(filenameExtension: MediaItem.boardFileExtension) {
+            panel.allowedContentTypes = [looopType]
+        }
+        panel.prompt = l10n.t("canvas.toolbar.saveBoard")
+        if panel.runModal() == .OK, let url = panel.url {
+            saveBoard(to: url, embedImages: embedImages)
+        }
+    }
+
+    public func promptAddImagesToCanvas() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.image]
+        panel.prompt = l10n.t("canvas.toolbar.addImages")
+        if panel.runModal() == .OK {
+            addURLsToCanvas(panel.urls)
+        }
+    }
+
+    public func promptAddFavoriteFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = l10n.t("browser.favorites.add")
+        if panel.runModal() == .OK, let url = panel.url {
+            addFavoriteFolder(url)
+        }
+    }
+
+    public func promptMoveAllApproved() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = l10n.t("browser.favorites.add")
+        if panel.runModal() == .OK, let url = panel.url {
+            moveAllApproved(to: url)
+        }
+    }
+
+    // MARK: - Browser Selection, Filtering & Sorting
+
+    public func resetFilters() {
+        filterStatus = .all
+        filterMinRating = 0
+        filterColorTag = .none
+        searchQuery = ""
+    }
+
+    public func applyFilters() {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        var result = allItems.filter { item in
+            switch filterStatus {
+            case .all: break
+            case .approved: if item.review.status != .approved { return false }
+            case .maybe: if item.review.status != .maybe { return false }
+            case .rejected: if item.review.status != .rejected { return false }
+            case .unreviewed: if item.review.status != .none { return false }
+            }
+
+            if filterMinRating > 0 && item.review.rating < filterMinRating {
+                return false
+            }
+
+            if filterColorTag != .none && item.review.colorTag != filterColorTag {
+                return false
+            }
+
+            if !query.isEmpty && !item.name.lowercased().contains(query) {
+                return false
+            }
+
+            return true
+        }
+
+        switch sortOrder {
+        case .nameAsc:
+            result.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .nameDesc:
+            result.sort { $0.name.localizedStandardCompare($1.name) == .orderedDescending }
+        case .dateDesc:
+            result.sort { ($0.modifiedDate ?? .distantPast) > ($1.modifiedDate ?? .distantPast) }
+        case .dateAsc:
+            result.sort { ($0.modifiedDate ?? .distantPast) < ($1.modifiedDate ?? .distantPast) }
+        case .sizeDesc:
+            result.sort { $0.fileSize > $1.fileSize }
+        case .ratingDesc:
+            result.sort {
+                if $0.review.rating != $1.review.rating {
+                    return $0.review.rating > $1.review.rating
+                }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+        }
+
+        filteredItems = result
+
+        if let activeID = activeItemID, !result.contains(where: { $0.id == activeID }) {
+            activeItemID = result.first?.id
+        }
+    }
+
+    public func selectItem(_ item: MediaItem, extending: Bool = false) {
+        if extending {
+            if selectedItemIDs.contains(item.id) && selectedItemIDs.count > 1 {
+                selectedItemIDs.remove(item.id)
+            } else {
+                selectedItemIDs.insert(item.id)
+            }
+        } else {
+            selectedItemIDs = [item.id]
+        }
+        activeItemID = item.id
+    }
+
+    public func selectNextItem() {
+        guard !filteredItems.isEmpty else { return }
+        guard let currentID = activeItemID,
+              let idx = filteredItems.firstIndex(where: { $0.id == currentID }) else {
+            selectItem(filteredItems[0])
+            return
+        }
+        let nextIdx = min(idx + 1, filteredItems.count - 1)
+        selectItem(filteredItems[nextIdx])
+    }
+
+    public func selectPreviousItem() {
+        guard !filteredItems.isEmpty else { return }
+        guard let currentID = activeItemID,
+              let idx = filteredItems.firstIndex(where: { $0.id == currentID }) else {
+            selectItem(filteredItems[0])
+            return
+        }
+        let prevIdx = max(idx - 1, 0)
+        selectItem(filteredItems[prevIdx])
+    }
+
+    public func selectAllFiltered() {
+        selectedItemIDs = Set(filteredItems.map(\.id))
+        if activeItemID == nil {
+            activeItemID = filteredItems.first?.id
+        }
+    }
+
+    public func clearSelection() {
+        selectedItemIDs.removeAll()
+    }
+
+    // MARK: - Review & File Operations (with Auto-Advance & Batch Actions)
+
+    private func targetItemIDs(from ids: Set<String>?) -> Set<String> {
+        if let ids, !ids.isEmpty { return ids }
+        if !selectedItemIDs.isEmpty { return selectedItemIDs }
+        if let active = activeItemID { return [active] }
+        return []
+    }
+
+    public func setReviewStatus(_ status: ReviewStatus, for ids: Set<String>? = nil) {
+        let targets = targetItemIDs(from: ids)
+        guard !targets.isEmpty else { return }
+        let shouldAdvance = settings.autoAdvanceOnReview && workspaceMode == .browser && targets.count == 1 && ids == nil
+        let previousIndex = activeItemID.flatMap { id in filteredItems.firstIndex(where: { $0.id == id }) }
+
+        for i in allItems.indices where targets.contains(allItems[i].id) {
+            allItems[i].review = reviewStore.setStatus(status, for: allItems[i].id)
+        }
+        applyFilters()
+
+        if shouldAdvance {
+            advanceAfterReview(previousIndex: previousIndex, previousID: targets.first)
+        }
+    }
+
+    public func setRating(_ rating: Int, for ids: Set<String>? = nil) {
+        let targets = targetItemIDs(from: ids)
+        guard !targets.isEmpty else { return }
+        let shouldAdvance = settings.autoAdvanceOnReview && workspaceMode == .browser && targets.count == 1 && ids == nil
+        let previousIndex = activeItemID.flatMap { id in filteredItems.firstIndex(where: { $0.id == id }) }
+
+        for i in allItems.indices where targets.contains(allItems[i].id) {
+            allItems[i].review = reviewStore.setRating(rating, for: allItems[i].id)
+        }
+        applyFilters()
+
+        if shouldAdvance {
+            advanceAfterReview(previousIndex: previousIndex, previousID: targets.first)
+        }
+    }
+
+    private func advanceAfterReview(previousIndex: Int?, previousID: String?) {
+        guard !filteredItems.isEmpty else { return }
+        if let prevID = previousID,
+           let currentIdx = filteredItems.firstIndex(where: { $0.id == prevID }) {
+            let nextIdx = min(currentIdx + 1, filteredItems.count - 1)
+            selectItem(filteredItems[nextIdx])
+        } else if let prevIdx = previousIndex {
+            // Item dropped out of current filter — land on the item that slid into its slot
+            let nextIdx = min(prevIdx, filteredItems.count - 1)
+            selectItem(filteredItems[nextIdx])
+        }
+    }
+
+    public func setColorTag(_ tag: ColorTag, for ids: Set<String>? = nil) {
+        let targets = targetItemIDs(from: ids)
+        guard !targets.isEmpty else { return }
+        for i in allItems.indices where targets.contains(allItems[i].id) {
+            allItems[i].review = reviewStore.setColorTag(tag, for: allItems[i].id)
+        }
+        applyFilters()
+    }
+
+    public func recycleSelectedToTrash() {
+        let items = selectedItems
+        guard !items.isEmpty else { return }
+        recycleItemsToTrash(items)
+    }
+
+    /// Moves all items marked `.rejected` in the current folder to macOS Trash with Undo support.
+    public func trashAllRejected() {
+        let rejected = allItems.filter { $0.review.status == .rejected }
+        guard !rejected.isEmpty else { return }
+        recycleItemsToTrash(rejected)
+    }
+
+    private func recycleItemsToTrash(_ items: [MediaItem]) {
+        let fileURLs = items.compactMap { $0.source.fileURL }
+        if fileURLs.isEmpty {
+            showToast(l10n.t("toast.archiveReadOnly"))
+            return
+        }
+
+        let removedIDs = Set(items.filter { $0.source.fileURL != nil }.map(\.id))
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let record = try await self.reviewStore.recycleToTrash(urls: fileURLs)
+                guard !record.pairs.isEmpty else { return }
+                let oldIndex = self.filteredItems.firstIndex(where: { $0.id == self.activeItemID }) ?? 0
+                self.allItems.removeAll { removedIDs.contains($0.id) }
+                self.selectedItemIDs.subtract(removedIDs)
+                self.applyFilters()
+                if !self.filteredItems.isEmpty {
+                    let nextIdx = min(oldIndex, self.filteredItems.count - 1)
+                    let next = self.filteredItems[nextIdx]
+                    self.selectedItemIDs = [next.id]
+                    self.activeItemID = next.id
+                } else {
+                    self.activeItemID = nil
+                }
+                self.showToast(
+                    self.l10n.t("toast.movedToTrash", record.pairs.count),
+                    canUndo: true,
+                    undoLabel: self.l10n.t("common.undo"),
+                    undoAction: { [weak self] in self?.undoLastFileOperation() }
+                )
+            } catch {
+                self.showToast(self.l10n.t("toast.errorGeneric", error.localizedDescription))
+            }
+        }
+    }
+
+    /// Moves all items marked `.approved` in the current folder to `folderURL` with Undo support.
+    public func moveAllApproved(to folderURL: URL) {
+        let approved = allItems.filter { $0.review.status == .approved }
+        guard !approved.isEmpty else { return }
+        moveItems(approved, to: folderURL, folderName: folderURL.lastPathComponent)
+    }
+
+    public func moveSelected(to folder: FavoriteFolder) {
+        let items = selectedItems
+        guard !items.isEmpty else { return }
+        moveItems(items, to: folder.url, folderName: folder.name)
+    }
+
+    private func moveItems(_ items: [MediaItem], to folderURL: URL, folderName: String) {
+        let fileURLs = items.compactMap { $0.source.fileURL }
+        if fileURLs.isEmpty {
+            showToast(l10n.t("toast.archiveReadOnly"))
+            return
+        }
+        let movedIDs = Set(items.filter { $0.source.fileURL != nil }.map(\.id))
+        do {
+            let record = try reviewStore.moveFiles(urls: fileURLs, to: folderURL)
+            allItems.removeAll { movedIDs.contains($0.id) }
+            selectedItemIDs.subtract(movedIDs)
+            applyFilters()
+            if let first = filteredItems.first, activeItemID == nil {
+                activeItemID = first.id
+                selectedItemIDs = [first.id]
+            }
+            showToast(
+                l10n.t("toast.movedToFolder", record.pairs.count, folderName),
+                canUndo: true,
+                undoLabel: l10n.t("common.undo"),
+                undoAction: { [weak self] in self?.undoLastFileOperation() }
+            )
+        } catch {
+            showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+        }
+    }
+
+    public func copySelected(to folder: FavoriteFolder) {
+        let items = selectedItems
+        guard !items.isEmpty else { return }
+        let fileURLs = items.compactMap { $0.source.fileURL }
+        if fileURLs.isEmpty {
+            showToast(l10n.t("toast.archiveReadOnly"))
+            return
+        }
+        do {
+            let record = try reviewStore.copyFiles(urls: fileURLs, to: folder.url)
+            showToast(
+                l10n.t("toast.copiedToFolder", record.pairs.count, folder.name),
+                canUndo: true,
+                undoLabel: l10n.t("common.undo"),
+                undoAction: { [weak self] in self?.undoLastFileOperation() }
+            )
+        } catch {
+            showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+        }
+    }
+
+    public func undoLastFileOperation() {
+        do {
+            guard try reviewStore.undoLastFileOperation() != nil else { return }
+            if let folder = currentContainerURL, !isArchiveContainer {
+                openFolder(folder)
+            }
+            showToast(l10n.t("toast.undone"))
+        } catch {
+            showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+        }
+    }
+
+    public func revealInFinder(_ item: MediaItem) {
+        reviewStore.revealInFinder(source: item.source)
+    }
+
+    public func revealSourceInFinder(_ source: MediaSource) {
+        reviewStore.revealInFinder(source: source)
+    }
+
+    public func addFavoriteFolder(_ url: URL) {
+        let standardized = url.standardizedFileURL.path
+        guard !settings.favoriteFolders.contains(where: { $0.path == standardized }) else { return }
+        updateSettings { s in
+            s.favoriteFolders.append(FavoriteFolder(path: standardized))
+        }
+    }
+
+    public func removeFavoriteFolder(_ folder: FavoriteFolder) {
+        updateSettings { s in
+            s.favoriteFolders.removeAll { $0.id == folder.id }
+        }
+    }
+
+    // MARK: - Canvas Board Operations (Never Touches Disk!)
+
+    public func sendSelectedToCanvas() {
+        let items = selectedItems
+        guard !items.isEmpty else { return }
+        addMediaItemsToCanvas(items)
+        workspaceMode = .canvas
+        showToast(l10n.t("toast.sentToCanvas", items.count))
+    }
+
+    public func addURLsToCanvas(_ urls: [URL], at worldPoint: CGPoint? = nil) {
+        var collected: [MediaItem] = []
+        let fm = FileManager.default
+
+        for url in urls {
+            if MediaItem.isBoardFile(url: url) {
+                openBoard(from: url)
+                return
+            }
+            if MediaItem.isSupportedArchive(url: url) {
+                if let entries = try? archiveService.listImageEntries(in: url) {
+                    for entry in entries {
+                        let source = MediaSource.archiveEntry(archiveURL: url, entryPath: entry.path)
+                        collected.append(MediaItem(source: source, name: entry.name, fileSize: Int64(entry.uncompressedSize)))
+                    }
+                }
+                continue
+            }
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                let files = (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                for file in files.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending })
+                where MediaItem.isSupportedImage(url: file) {
+                    collected.append(MediaItem(source: .file(file)))
+                }
+            } else if MediaItem.isSupportedImage(url: url) {
+                collected.append(MediaItem(source: .file(url)))
+            }
+        }
+
+        if !collected.isEmpty {
+            addMediaItemsToCanvas(collected, at: worldPoint)
+        }
+    }
+
+    public func addMediaItemsToCanvas(_ items: [MediaItem], at worldPoint: CGPoint? = nil) {
+        guard !items.isEmpty else { return }
+        Task {
+            var resolvedSizes: [(MediaItem, CGSize)] = []
+            for item in items {
+                if let known = item.pixelSize, known.width > 0, known.height > 0 {
+                    resolvedSizes.append((item, known))
+                } else if let meta = await imageLoader.extractMetadata(for: item.source),
+                          meta.pixelWidth > 0, meta.pixelHeight > 0 {
+                    resolvedSizes.append((item, CGSize(width: meta.pixelWidth, height: meta.pixelHeight)))
+                } else {
+                    resolvedSizes.append((item, CGSize(width: 800, height: 600)))
+                }
+            }
+
+            commitCanvasMutation { doc in
+                let maxZ = doc.items.map(\.zIndex).max() ?? 0
+                let basePoint: CGPoint
+                if let wp = worldPoint {
+                    basePoint = wp
+                } else if let bounds = doc.boundingRect {
+                    basePoint = CGPoint(x: bounds.maxX + 40, y: bounds.minY)
+                } else {
+                    basePoint = CGPoint(x: 40, y: 40)
+                }
+
+                let targetDisplayHeight: Double = 360.0
+                var cursorX = Double(basePoint.x)
+                var cursorY = Double(basePoint.y)
+                let maxRowWidth: Double = 1800.0
+                let rowStartX = cursorX
+                var rowMaxH: Double = 0
+                var addedIDs: Set<UUID> = []
+
+                for (offset, pair) in resolvedSizes.enumerated() {
+                    let (media, natSize) = pair
+                    let aspect = Double(natSize.width) / max(Double(natSize.height), 1.0)
+                    let displayH = targetDisplayHeight
+                    let displayW = max(min(displayH * aspect, 720.0), 120.0)
+                    let adjustedH = displayW / max(aspect, 0.05)
+
+                    if offset > 0 && (cursorX - rowStartX + displayW) > maxRowWidth {
+                        cursorX = rowStartX
+                        cursorY += rowMaxH + 28
+                        rowMaxH = 0
+                    }
+
+                    let canvasItem = CanvasItem(
+                        source: media.source,
+                        displayName: media.name,
+                        x: cursorX,
+                        y: cursorY,
+                        width: displayW,
+                        height: adjustedH,
+                        naturalWidth: Double(natSize.width),
+                        naturalHeight: Double(natSize.height),
+                        zIndex: maxZ + offset + 1
+                    )
+                    doc.items.append(canvasItem)
+                    addedIDs.insert(canvasItem.id)
+
+                    cursorX += displayW + 24
+                    rowMaxH = max(rowMaxH, adjustedH)
+                }
+
+                self.selectedCanvasItemIDs = addedIDs
+            }
+        }
+    }
+
+    public func commitCanvasMutation(recordUndo: Bool = true, _ mutate: (inout CanvasBoardDocument) -> Void) {
+        if recordUndo {
+            boardStore.recordSnapshot(board)
+        }
+        var updated = board
+        mutate(&updated)
+        updated.updatedAt = Date()
+        board = updated
+        syncUndoRedoFlags()
+        scheduleCanvasAutosave()
+    }
+
+    public func updateCanvasViewport(_ viewport: CanvasViewportState) {
+        board.viewport = viewport
+        canvasZoomPercent = max(Int((viewport.zoom * 100.0).rounded()), 1)
+    }
+
+    /// Removes selected items from the canvas board ONLY (with Undo toast). Never modifies or deletes files on disk.
+    public func removeSelectedCanvasItems() {
+        removeCanvasItems(ids: selectedCanvasItemIDs)
+    }
+
+    /// Removes specific item IDs from the canvas board ONLY (used by two-finger double-tap remove & Delete key).
+    public func removeCanvasItems(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        let removedCount = board.items.filter { ids.contains($0.id) }.count
+        guard removedCount > 0 else { return }
+
+        commitCanvasMutation { doc in
+            doc.items.removeAll { ids.contains($0.id) }
+        }
+        selectedCanvasItemIDs.subtract(ids)
+        if let peekID = canvasQuickPeekItemID, ids.contains(peekID) {
+            canvasQuickPeekItemID = nil
+        }
+
+        showToast(
+            l10n.t("canvas.removedFromCanvas", removedCount),
+            canUndo: true,
+            undoLabel: l10n.t("common.undo"),
+            undoAction: { [weak self] in self?.undoCanvas() }
+        )
+    }
+
+    public func toggleCanvasQuickPeek() {
+        if canvasQuickPeekItemID != nil {
+            canvasQuickPeekItemID = nil
+            return
+        }
+        if let topSelected = board.items
+            .filter({ selectedCanvasItemIDs.contains($0.id) })
+            .max(by: { $0.zIndex < $1.zIndex }) {
+            canvasQuickPeekItemID = topSelected.id
+        } else if let topAny = board.items.max(by: { $0.zIndex < $1.zIndex }) {
+            canvasQuickPeekItemID = topAny.id
+        }
+    }
+
+    public func dismissCanvasQuickPeek() {
+        canvasQuickPeekItemID = nil
+    }
+
+    public func undoCanvas() {
+        if let previous = boardStore.undo(current: board) {
+            board = previous
+            let validIDs = Set(previous.items.map(\.id))
+            selectedCanvasItemIDs = selectedCanvasItemIDs.intersection(validIDs)
+            if let peekID = canvasQuickPeekItemID, !validIDs.contains(peekID) {
+                canvasQuickPeekItemID = nil
+            }
+            syncUndoRedoFlags()
+            scheduleCanvasAutosave()
+        }
+    }
+
+    public func redoCanvas() {
+        if let next = boardStore.redo(current: board) {
+            board = next
+            let validIDs = Set(next.items.map(\.id))
+            selectedCanvasItemIDs = selectedCanvasItemIDs.intersection(validIDs)
+            syncUndoRedoFlags()
+            scheduleCanvasAutosave()
+        }
+    }
+
+    private func syncUndoRedoFlags() {
+        canUndoCanvas = boardStore.canUndo
+        canRedoCanvas = boardStore.canRedo
+    }
+
+    private func targetCanvasIndices(in doc: CanvasBoardDocument) -> [Int] {
+        if !selectedCanvasItemIDs.isEmpty {
+            return doc.items.indices.filter { selectedCanvasItemIDs.contains(doc.items[$0].id) }
+        }
+        return Array(doc.items.indices)
+    }
+
+    public func arrangeCanvasGrid(spacing: Double = 24) {
+        commitCanvasMutation { doc in
+            let indices = targetCanvasIndices(in: doc)
+            guard !indices.isEmpty else { return }
+
+            let columns = max(Int(ceil(sqrt(Double(indices.count)))), 1)
+            let startX = indices.map { doc.items[$0].x }.min() ?? 40
+            let startY = indices.map { doc.items[$0].y }.min() ?? 40
+
+            var rowY = startY
+            var idxCursor = 0
+            while idxCursor < indices.count {
+                let rowSlice = Array(indices[idxCursor..<min(idxCursor + columns, indices.count)])
+                var colX = startX
+                var maxH: Double = 0
+                for itemIdx in rowSlice {
+                    doc.items[itemIdx].x = colX
+                    doc.items[itemIdx].y = rowY
+                    colX += doc.items[itemIdx].width + spacing
+                    maxH = max(maxH, doc.items[itemIdx].height)
+                }
+                rowY += maxH + spacing
+                idxCursor += columns
+            }
+        }
+    }
+
+    public func alignSelectedCanvasItems(_ axis: CanvasAlignAxis) {
+        commitCanvasMutation { doc in
+            let indices = targetCanvasIndices(in: doc)
+            guard indices.count >= 2 else { return }
+
+            switch axis {
+            case .left:
+                let minX = indices.map { doc.items[$0].x }.min() ?? 0
+                for i in indices { doc.items[i].x = minX }
+            case .centerHorizontal:
+                let minX = indices.map { doc.items[$0].x }.min() ?? 0
+                let maxX = indices.map { doc.items[$0].x + doc.items[$0].width }.max() ?? 0
+                let midX = (minX + maxX) * 0.5
+                for i in indices { doc.items[i].x = midX - doc.items[i].width * 0.5 }
+            case .right:
+                let maxX = indices.map { doc.items[$0].x + doc.items[$0].width }.max() ?? 0
+                for i in indices { doc.items[i].x = maxX - doc.items[i].width }
+            case .top:
+                let minY = indices.map { doc.items[$0].y }.min() ?? 0
+                for i in indices { doc.items[i].y = minY }
+            case .centerVertical:
+                let minY = indices.map { doc.items[$0].y }.min() ?? 0
+                let maxY = indices.map { doc.items[$0].y + doc.items[$0].height }.max() ?? 0
+                let midY = (minY + maxY) * 0.5
+                for i in indices { doc.items[i].y = midY - doc.items[i].height * 0.5 }
+            case .bottom:
+                let maxY = indices.map { doc.items[$0].y + doc.items[$0].height }.max() ?? 0
+                for i in indices { doc.items[i].y = maxY - doc.items[i].height }
+            }
+        }
+    }
+
+    public func normalizeSelectedCanvasItems(_ mode: CanvasNormalizeMode) {
+        commitCanvasMutation { doc in
+            let indices = targetCanvasIndices(in: doc)
+            guard !indices.isEmpty else { return }
+
+            switch mode {
+            case .width:
+                let avgW = indices.map { doc.items[$0].width }.reduce(0, +) / Double(indices.count)
+                for i in indices {
+                    let aspect = doc.items[i].aspectRatio
+                    doc.items[i].width = avgW
+                    doc.items[i].height = max(avgW / max(aspect, 0.05), 20)
+                }
+            case .height:
+                let avgH = indices.map { doc.items[$0].height }.reduce(0, +) / Double(indices.count)
+                for i in indices {
+                    let aspect = doc.items[i].aspectRatio
+                    doc.items[i].height = avgH
+                    doc.items[i].width = max(avgH * aspect, 20)
+                }
+            case .area:
+                let avgArea = indices.map { doc.items[$0].width * doc.items[$0].height }.reduce(0, +) / Double(indices.count)
+                for i in indices {
+                    let aspect = max(doc.items[i].aspectRatio, 0.05)
+                    let newH = sqrt(avgArea / aspect)
+                    let newW = newH * aspect
+                    doc.items[i].width = max(newW, 20)
+                    doc.items[i].height = max(newH, 20)
+                }
+            }
+        }
+    }
+
+    public func packCanvasOptimal(spacing: Double = 20) {
+        commitCanvasMutation { doc in
+            let indices = targetCanvasIndices(in: doc)
+            guard !indices.isEmpty else { return }
+
+            let totalArea = indices.reduce(0.0) { $0 + doc.items[$1].width * doc.items[$1].height }
+            let targetRowWidth = max(sqrt(totalArea * 1.5), indices.map { doc.items[$0].width }.max() ?? 600)
+            let startX = indices.map { doc.items[$0].x }.min() ?? 40
+            let startY = indices.map { doc.items[$0].y }.min() ?? 40
+
+            let sorted = indices.sorted { doc.items[$0].height > doc.items[$1].height }
+            var cursorX = startX
+            var cursorY = startY
+            var shelfHeight: Double = 0
+
+            for i in sorted {
+                let w = doc.items[i].width
+                let h = doc.items[i].height
+                if cursorX > startX && (cursorX - startX + w) > targetRowWidth {
+                    cursorX = startX
+                    cursorY += shelfHeight + spacing
+                    shelfHeight = 0
+                }
+                doc.items[i].x = cursorX
+                doc.items[i].y = cursorY
+                cursorX += w + spacing
+                shelfHeight = max(shelfHeight, h)
+            }
+        }
+    }
+
+    public func flipSelectedCanvasItems(horizontal: Bool) {
+        guard !selectedCanvasItemIDs.isEmpty else { return }
+        commitCanvasMutation { doc in
+            for i in doc.items.indices where selectedCanvasItemIDs.contains(doc.items[i].id) {
+                if horizontal {
+                    doc.items[i].flipHorizontal.toggle()
+                } else {
+                    doc.items[i].flipVertical.toggle()
+                }
+            }
+        }
+    }
+
+    public func rotateSelectedCanvasItems(byDegrees delta: Double) {
+        guard !selectedCanvasItemIDs.isEmpty else { return }
+        commitCanvasMutation { doc in
+            for i in doc.items.indices where selectedCanvasItemIDs.contains(doc.items[i].id) {
+                let next = (doc.items[i].rotationDegrees + delta).truncatingRemainder(dividingBy: 360)
+                doc.items[i].rotationDegrees = next
+            }
+        }
+    }
+
+    public func resetSelectedCanvasItemsTransform() {
+        guard !selectedCanvasItemIDs.isEmpty else { return }
+        commitCanvasMutation { doc in
+            for i in doc.items.indices where selectedCanvasItemIDs.contains(doc.items[i].id) {
+                doc.items[i].rotationDegrees = 0
+                doc.items[i].flipHorizontal = false
+                doc.items[i].flipVertical = false
+                let aspect = doc.items[i].aspectRatio
+                doc.items[i].height = max(doc.items[i].width / max(aspect, 0.05), 20)
+            }
+        }
+    }
+
+    public func bringSelectedCanvasItemsToFront() {
+        guard !selectedCanvasItemIDs.isEmpty else { return }
+        commitCanvasMutation { doc in
+            var nextZ = (doc.items.map(\.zIndex).max() ?? 0) + 1
+            for i in doc.items.indices where selectedCanvasItemIDs.contains(doc.items[i].id) {
+                doc.items[i].zIndex = nextZ
+                nextZ += 1
+            }
+        }
+    }
+
+    public func triggerCanvasFitScene() {
+        canvasFitSceneTrigger += 1
+    }
+
+    // MARK: - Compare Operations
+
+    public func compareSelectedItems() {
+        let items = selectedItems
+        if items.count >= 2 {
+            compareLeftItem = items[0]
+            compareRightItem = items[1]
+        } else if items.count == 1 {
+            compareLeftItem = items[0]
+            if let idx = filteredItems.firstIndex(where: { $0.id == items[0].id }),
+               idx + 1 < filteredItems.count {
+                compareRightItem = filteredItems[idx + 1]
+            } else if let other = filteredItems.first(where: { $0.id != items[0].id }) {
+                compareRightItem = other
+            }
+        }
+        workspaceMode = .compare
+    }
+
+    public func setCompareLeft(_ item: MediaItem) {
+        compareLeftItem = item
+        if workspaceMode != .compare {
+            workspaceMode = .compare
+        }
+    }
+
+    public func setCompareRight(_ item: MediaItem) {
+        compareRightItem = item
+        if workspaceMode != .compare {
+            workspaceMode = .compare
+        }
+    }
+
+    public func swapCompareItems() {
+        swap(&compareLeftItem, &compareRightItem)
+    }
+
+    // MARK: - Non-Destructive Quick Edit
+
+    public func saveTransformedCopy(
+        of item: MediaItem,
+        rotateDegrees: Int = 0,
+        flipH: Bool = false,
+        flipV: Bool = false,
+        cropRect: CGRect? = nil,
+        to destinationURL: URL? = nil
+    ) {
+        let targetURL = destinationURL ?? editService.suggestedEditedCopyURL(for: item)
+        Task {
+            do {
+                let saved = try await editService.saveTransformedCopy(
+                    source: item.source,
+                    rotateDegrees: rotateDegrees,
+                    flipHorizontal: flipH,
+                    flipVertical: flipV,
+                    normalizedCropRect: cropRect,
+                    destinationURL: targetURL
+                )
+                showToast(l10n.t("toast.savedCopy", saved.lastPathComponent))
+                if let folder = currentContainerURL,
+                   !isArchiveContainer,
+                   saved.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
+                    openFolder(folder, selectFileURL: saved)
+                }
+            } catch {
+                showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+            }
+        }
+    }
+
+    // MARK: - Inspector Async Refresh, Prefetch & Toasts
+
+    private func prefetchNeighborsForActiveItem() {
+        guard let id = activeItemID,
+              let idx = filteredItems.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        imageLoader.prefetchAround(index: idx, in: filteredItems, radius: 3)
+    }
+
+    private func refreshActiveInspectorData() {
+        inspectorTask?.cancel()
+        guard let item = activeItem else {
+            activeMetadata = nil
+            activeHistogram = .empty
+            return
+        }
+
+        let source = item.source
+        let loader = imageLoader
+        inspectorTask = Task {
+            async let meta = loader.extractMetadata(for: source)
+            async let hist = loader.computeHistogram(for: source)
+            let (resolvedMeta, resolvedHist) = await (meta, hist)
+            guard !Task.isCancelled else { return }
+            self.activeMetadata = resolvedMeta
+            self.activeHistogram = resolvedHist
+            if let meta = resolvedMeta, meta.pixelWidth > 0, meta.pixelHeight > 0 {
+                let size = CGSize(width: meta.pixelWidth, height: meta.pixelHeight)
+                if let idx = self.allItems.firstIndex(where: { $0.id == item.id }) {
+                    self.allItems[idx].pixelSize = size
+                }
+                if let idx = self.filteredItems.firstIndex(where: { $0.id == item.id }) {
+                    self.filteredItems[idx].pixelSize = size
+                }
+            }
+        }
+    }
+
+    public func showToast(
+        _ message: String,
+        canUndo: Bool = false,
+        undoLabel: String? = nil,
+        undoAction: (() -> Void)? = nil
+    ) {
+        toastDismissTask?.cancel()
+        toastMessage = message
+        toastCanUndo = canUndo || undoAction != nil
+        toastUndoLabel = undoLabel ?? (toastCanUndo ? l10n.t("common.undo") : nil)
+        toastUndoAction = undoAction
+        toastDismissTask = Task {
+            try? await Task.sleep(nanoseconds: 4_800_000_000)
+            guard !Task.isCancelled else { return }
+            self.toastMessage = nil
+            self.toastCanUndo = false
+            self.toastUndoLabel = nil
+            self.toastUndoAction = nil
+        }
+    }
+
+    public func performToastUndo() {
+        let action = toastUndoAction
+        let fallbackFileUndo = toastCanUndo && action == nil
+        dismissToast()
+        if let action {
+            action()
+        } else if fallbackFileUndo {
+            undoLastFileOperation()
+        }
+    }
+
+    public func dismissToast() {
+        toastDismissTask?.cancel()
+        toastMessage = nil
+        toastCanUndo = false
+        toastUndoLabel = nil
+        toastUndoAction = nil
+    }
+}

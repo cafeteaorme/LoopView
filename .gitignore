@@ -1,0 +1,17 @@
+# SwiftPM & Xcode
+.build/
+.swiftpm/
+*.xcodeproj/
+*.xcworkspace/
+*.xcuserstate
+DerivedData/
+
+# Build & Release Artifacts
+dist/
+
+# macOS Finder & Editor
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
+*~

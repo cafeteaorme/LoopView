@@ -1,0 +1,555 @@
+# LooooooPictures Architecture & Public API Contract
+
+This document is the single source of truth for module interfaces, shared models, state store APIs, and canonical localization keys across `LooooooPicturesCore` and `LooooooPictures`.
+
+## 1. SwiftPM Package & Target Layout
+
+- **Swift tools version**: `5.10`, platform `macOS 14+` (`arm64` native).
+- **Library Target**: `LooooooPicturesCore` (`Sources/LooooooPictures`, excluding `App/`, copying `Resources/Locales`, linking `libz`).
+  - Contains `Models/`, `Services/`, `State/`, `Canvas/`, `UI/`.
+- **Executable Target**: `LooooooPictures` (`Sources/LooooooPictures/App`, depends on `LooooooPicturesCore`).
+  - Contains `App/LooooooPicturesApp.swift` importing `LooooooPicturesCore`.
+- **Test Target**: `LooooooPicturesTests` (`Tests/LooooooPicturesTests`, depends on `LooooooPicturesCore`).
+- **Resource Bundle Name**: `LooooooPictures_LooooooPicturesCore.bundle` (with `Locales/<code >.json`). `L10n` checks `.app/Contents/Resources/<bundle>`, `.app/<bundle>`, `.app/Contents/Resources/Locales/`, and `Bundle.module`.
+
+---
+
+## 2. Core Models (`Sources/LooooooPictures/Models/`)
+
+### `MediaItem.swift`
+- `public enum MediaSource: Hashable, Codable, Sendable`
+  - `.file(URL)`
+  - `.archiveEntry(archiveURL: URL, entryPath: String)`
+  - Properties: `displayName`, `fileExtension`, `canonicalKey`, `fileURL`, `archiveContainerURL`, `isArchiveEntry`
+- `public enum ReviewStatus: String, CaseIterable, Codable, Sendable, Identifiable`
+  - `.none`, `.approved`, `.maybe`, `.rejected`
+  - Properties: `sfSymbolName`, `localizationKey`
+- `public enum ColorTag: String, CaseIterable, Codable, Sendable, Identifiable`
+  - `.none`, `.red`, `.orange`, `.yellow`, `.green`, `.blue`, `.purple`
+  - Properties: `localizationKey`, `hexColor`, `nsColor`
+- `public struct ReviewMetadata: Codable, Hashable, Sendable`
+  - `status: ReviewStatus`, `rating: Int` (`0...5`), `colorTag: ColorTag`, `updatedAt: Date`, `isEmpty: Bool`
+- `public struct ImageHistogram: Hashable, Sendable`
+  - `red: [Int]`, `green: [Int]`, `blue: [Int]`, `luminance: [Int]` (256 bins each), `maxCount: Int`, `isEmpty: Bool`, `static let empty`
+- `public struct ImageMetadata: Hashable, Sendable`
+  - `pixelWidth`, `pixelHeight`, `fileSize`, `format`, `colorSpace`, `bitDepth`, `dpi`, `cameraMake`, `cameraModel`, `lensModel`, `iso`, `aperture`, `shutterSpeed`, `focalLength`, `dateTaken`
+  - Computed: `megapixels`, `dimensionsText`, `formattedFileSize`, `formattedCamera`
+- `public struct MediaItem: Identifiable, Hashable, Sendable`
+  - `id: String` (`source.canonicalKey`), `source: MediaSource`, `name: String`, `fileExtension: String`, `fileSize: Int64`, `modifiedDate: Date?`, `pixelSize: CGSize?`, `review: ReviewMetadata`
+  - Static helpers: `supportedImageExtensions`, `supportedArchiveExtensions`, `boardFileExtension`, `isSupportedImage(url:)`, `isSupportedImage(path:)`, `isSupportedArchive(url:)`, `isBoardFile(url:)`
+- `public struct PickedColor: Equatable, Hashable, Sendable`
+  - `r`, `g`, `b`, `a` (`0...255`), `hexString` (`#RRGGBB`), `rgbString` (`RGB(r, g, b)`), `nsColor`
+- `public enum BrowserFilterStatus`: `.all`, `.approved`, `.maybe`, `.rejected`, `.unreviewed`
+- `public enum BrowserSortOrder`: `.nameAsc`, `.nameDesc`, `.dateDesc`, `.dateAsc`, `.sizeDesc`, `.ratingDesc`
+
+### `CanvasBoard.swift`
+- `public struct CanvasItem: Identifiable, Codable, Hashable, Sendable`
+  - `id: UUID`, `source: MediaSource`, `displayName: String`
+  - `x`, `y`, `width`, `height`, `naturalWidth`, `naturalHeight: Double`
+  - `rotationDegrees: Double`, `flipHorizontal: Bool`, `flipVertical: Bool`, `zIndex: Int`, `opacity: Double`, `isLocked: Bool`
+  - `embeddedImageBase64: String?`, `bookmarkDataBase64: String?`
+  - Computed: `position: CGPoint`, `size: CGSize`, `frame: CGRect`, `center: CGPoint`, `aspectRatio: Double`
+- `public struct CanvasViewportState: Codable, Hashable, Sendable`
+  - `offsetX: Double`, `offsetY: Double`, `zoom: Double`, `offset: CGPoint`
+- `public struct CanvasBoardDocument: Codable, Equatable, Sendable`
+  - `schemaVersion: Int`, `id: UUID`, `name: String`, `createdAt: Date`, `updatedAt: Date`, `viewport: CanvasViewportState`, `items: [CanvasItem]`, `boundingRect: CGRect?`
+- `public enum CanvasAlignAxis`: `.left`, `.centerHorizontal`, `.right`, `.top`, `.centerVertical`, `.bottom`
+- `public enum CanvasNormalizeMode`: `.width`, `.height`, `.area`
+
+### `AppSettings.swift`
+- `public enum AppWorkspaceMode`: `.browser`, `.canvas`, `.compare`
+- `public enum CompareLayoutMode`: `.sideBySide`, `.splitCurtain`
+- `public enum GesturePreset`: `.macNative`, `.modeAdaptive`, `.classicWheel`
+- `public enum AppAppearance`: `.dark`, `.light`, `.system`
+- `public enum AppLanguage`: `.system`, `.zhHans`, `.zhHant`, `.en`, `.ja`, `.ko`, `.es`, `.fr`, `.de`, `.pt`, `.ru` (`supportedLocaleCodes`, `nativeDisplayName`)
+- `public struct FavoriteFolder: Identifiable, Codable, Hashable, Sendable` (`id`, `name`, `path`, `url`)
+- `public enum ImageExportFormat`: `.jpeg`, `.png`, `.heic`, `.tiff`
+- `public struct BatchExportOptions`: `format`, `quality`, `maxEdgePixels`, `outputDirectory`, `filenamePrefix`, `filenameSuffix`
+- `public struct AppSettings` (v1.1.0 backward-compatible Codable): `language`, `appearance`, `gesturePreset`, `invertZoom`, `enableTwoFingerRotate`, `alwaysOnTop`, `showCanvasGrid`, `compareSyncZoom`, `thumbnailSize`, `favoriteFolders`, `recentBoardPaths`, `enableTwoFingerDoubleTapRemove` (`true`), `autoAdvanceOnReview` (`false`), `autoCheckUpdates` (`true`), `autoDownloadUpdates` (`true`), `restoreLastSession` (`true`), `browserSplitRatio` (`0.58`)
+
+### `ShortcutModels.swift` (v1.1.0)
+- `public enum ShortcutCategory`: `.navigation`, `.browserReview`, `.canvas`, `.viewTools`, `.fileWindow`
+- `public enum ShortcutScope`: `.global`, `.browser`, `.canvas` (`conflicts(with:)`)
+- `public enum ShortcutAction` (28 actions):
+  - Navigation: `modeBrowser`, `modeCanvas`, `modeCompare`, `prevImage`, `nextImage`, `toggleBrowserFullPreview`
+  - Browser/Review: `markApproved`, `markMaybe`, `markRejected`, `rate0`..`rate5`, `moveToTrash`, `sendToCanvas`, `compareSelected`
+  - Canvas: `canvasFitScene`, `canvasGridArrange`, `canvasNormalizeSize`, `canvasRemoveSelected`, `canvasQuickPeek`
+  - View/Tools: `toggleInspector`, `toggleGrayscale`, `toggleColorPicker`, `toggleAlwaysOnTop`
+  - File/Window: `showHelpGuide`, `newWindow`, `checkForUpdates`
+  - Properties: `category`, `scope`, `localizationKey`, `defaultCombo`, `static func actions(in:)`
+- `public struct KeyModifierFlags: OptionSet, Codable, Hashable, Sendable`: `.command`, `.shift`, `.option`, `.control`, `init(nsFlags:)`, `nsModifierFlags`, `displayGlyphs`
+- `public struct KeyCombo: Codable, Equatable, Hashable, Sendable`: `key`, `modifiers`, `init?(event:)`, `displayKeyGlyph`, `displayString`, `matches(event:)`
+
+---
+
+## 3. Core Services (`Sources/LooooooPictures/Services/`)
+
+- **`L10n`** (`LocalizationManager.swift`, `@MainActor ObservableObject`):
+  - `L10n.shared`, `selectedLanguage`, `effectiveLocaleCode`, `strings`
+  - `setLanguage(_:)`, `t(_ key: String) -> String`, `t(_ key: String, _ args: CVarArg...) -> String`
+  - `loadDictionary(for code: String) -> [String: String]?`
+  - `static func resolveSystemLocaleCode(preferredLanguages:) -> String`
+  - Posts `Notification.Name.looopLanguageDidChange` on change.
+- **`SettingsStore`** (`SettingsStore.swift`, v1.1.0, `@MainActor ObservableObject`):
+  - `SettingsStore.shared`, `@Published var settings: AppSettings`, `update(_:)` — syncs settings across multiple windows.
+- **`ShortcutManager`** (`ShortcutManager.swift`, v1.1.0, `@MainActor ObservableObject`):
+  - `ShortcutManager.shared`, custom `init(userDefaults:storageKey:)` for tests
+  - `@Published var overrides: [ShortcutAction: KeyCombo]`
+  - `combo(for:)`, `isCustomized(_:)`, `setCombo(_:for:)`, `conflicts(for:excluding:)`, `resetAction(_:)`, `resetAll()`
+  - `matchAction(for event: NSEvent, allowedActions: Set<ShortcutAction>? = nil) -> ShortcutAction?`
+  - `matchAction(for combo: KeyCombo, allowedActions: Set<ShortcutAction>? = nil) -> ShortcutAction?`
+- **`UpdateService`** (`UpdateService.swift`, v1.1.0, `@MainActor ObservableObject`):
+  - Canonical repo: `cafeteaorme/LooooooPictures` (`repositoryURL`, `releasesPageURL`, `latestReleaseAPIURL`)
+  - `@Published var state: UpdateState` (`.idle`, `.checking`, `.upToDate(current:)`, `.available(ReleaseInfo)`, `.downloading(progress:release:)`, `.readyToInstall(downloadedURL:release:sha256Verified:)`, `.installing`, `.failed(String)`)
+  - `currentVersion`, `lastCheckedAt`
+  - `static func isNewerVersion(_ candidate: String, than current: String) -> Bool`
+  - `static func selectBestAsset(from:) -> (download: ReleaseAsset?, checksum: ReleaseAsset?)`
+  - `static func parseSHA256(from:expectedFilename:) -> String?`
+  - `static func computeSHA256(of:) throws -> String`
+  - `checkForUpdates(silent: Bool = false)`, `downloadUpdate(_:)`, `cancelDownload()`, `installAndRelaunch()`, `revealDownloadedInFinder()`, `openReleasesPage()`
+- **`SessionStore`** (`SessionStore.swift`, v1.1.0):
+  - `SessionStore.shared`, custom `init(directoryURL:)` for tests
+  - `WindowFrameRect`, `SessionSnapshot`
+  - `loadSession()`, `saveSession(_:)`, `clearSession()`, `saveAutosaveBoard(_:)`, `loadAutosaveBoard()`, `clearAutosaveBoard()`
+- **`ImageLoaderService`** (`ImageLoaderService.swift`):
+  - `ImageLoaderService.shared`, custom `init(archiveService:diskCacheDirectory:maxDiskCacheBytes:)` for tests
+  - Disk thumbnail cache in `~/Library/Caches/LooooooPictures/thumbs/` (~200 MB LRU cap, SHA256-keyed), cancellable full-res decoding, `prefetchAround(index:in:radius:3)`, `cancelPrefetch()`, automatic memory-pressure cleanup
+  - `loadThumbnail(for source: MediaSource, maxPixelSize: Int = 360) async -> NSImage?`
+  - `loadFullImage(for source: MediaSource) async -> NSImage?`
+  - `loadCGImage(for source: MediaSource, maxPixelSize: Int? = nil) async -> CGImage?`
+  - `loadImageData(for source: MediaSource) async -> Data?`
+  - `extractMetadata(for source: MediaSource) async -> ImageMetadata?`
+  - `computeHistogram(for image: CGImage) -> ImageHistogram`
+  - `computeHistogram(for source: MediaSource) async -> ImageHistogram`
+  - `sampleColor(in image: CGImage, atNormalizedPoint point: CGPoint) -> PickedColor?`
+  - `sampleColor(in image: CGImage, atPixelX x: Int, y: Int) -> PickedColor?`
+  - `makeGrayscaleImage(from image: CGImage) -> CGImage?`
+  - `computeDiskCacheKey(for:maxPixelSize:)`, `diskCacheByteSize()`, `pruneDiskCacheIfNeeded()`, `clearMemoryCaches()`, `clearDiskCache()`, `clearCaches()`
+- **`ArchiveService`** (`ArchiveService.swift`):
+  - `ArchiveService.shared`
+  - `listImageEntries(in archiveURL: URL) throws -> [ArchiveEntryInfo]`
+  - `extractEntry(path: String, from archiveURL: URL) throws -> Data`
+  - `invalidateCache(for archiveURL: URL? = nil)`
+- **`ReviewStore`** (`ReviewStore.swift`):
+  - `ReviewStore.shared`, custom `init(storageURL: URL?)` for isolated tests
+  - `metadata(for:)`, `setStatus(_:for:)`, `setRating(_:for:)`, `setColorTag(_:for:)`, `setMetadata(_:for:)`, `allRecords()`, `clearAll()`
+  - `recycleToTrash(urls:) async throws -> FileOperationRecord`
+  - `moveFiles(urls:to:) throws -> FileOperationRecord`
+  - `copyFiles(urls:to:) throws -> FileOperationRecord`
+  - `undoLastFileOperation() throws -> FileOperationRecord?`
+  - `revealInFinder(source:)`
+- **`CanvasBoardStore`** (`CanvasBoardStore.swift`):
+  - `CanvasBoardStore.shared`
+  - `save(board: CanvasBoardDocument, to url: URL, embedImages: Bool = false) throws`
+  - `load(from url: URL) throws -> CanvasBoardDocument`
+  - `recordSnapshot(_ board: CanvasBoardDocument)`
+  - `undo(current: CanvasBoardDocument) -> CanvasBoardDocument?`
+  - `redo(current: CanvasBoardDocument) -> CanvasBoardDocument?`
+  - `canUndo`, `canRedo`, `clearHistory()`
+- **`ImageEditService`** (`ImageEditService.swift`):
+  - `ImageEditService.shared`
+  - `transform(image: CGImage, rotateDegrees: Int, flipHorizontal: Bool, flipVertical: Bool, normalizedCropRect: CGRect?) -> CGImage?`
+  - `resizeIfNeeded(image: CGImage, maxEdgePixels: Int?) -> CGImage`
+  - `saveImage(_ image: CGImage, to url: URL, format: ImageExportFormat, quality: Double) throws`
+  - `saveTransformedCopy(source: MediaSource, rotateDegrees: Int, flipHorizontal: Bool, flipVertical: Bool, normalizedCropRect: CGRect?, format: ImageExportFormat?, quality: Double, destinationURL: URL) async throws -> URL`
+  - `batchExport(items: [MediaItem], options: BatchExportOptions, progress: (@Sendable (Int, Int) -> Void)?) async throws -> [URL]`
+
+---
+
+## 4. Application State Store (`Sources/LooooooPictures/State/AppStore.swift`)
+
+`@MainActor public final class AppStore: ObservableObject`
+- Multi-window ready: instantiate `AppStore()` per window (sharing `SettingsStore.shared`, `L10n.shared`, `ShortcutManager.shared`, `UpdateService.shared`, `ImageLoaderService.shared`, `ReviewStore.shared`, `SessionStore.shared`), or use `AppStore.shared` for the primary window.
+- Holds `workspaceMode`, `currentContainerURL`, `isArchiveContainer`, `allItems`, `filteredItems`, `selectedItemIDs`, `activeItemID`, `activeItem`, `selectedItems`, `isSinglePreviewExpanded`, `approvedCount`, `rejectedCount`, `maybeCount`.
+- Holds filter/sort state: `filterStatus`, `filterMinRating`, `filterColorTag`, `searchQuery`, `sortOrder`.
+- Holds tool/UI state: `showInspector`, `showSettingsSheet`, `showCropSheet`, `showBatchExportSheet`, `showHelpGuideSheet`, `showAboutUpdateSheet`, `isGrayscalePreview`, `isColorPickerActive`, `pickedColor`, `pickedColorHex`, `activeMetadata`, `activeHistogram`, `settings`, `toastMessage`, `toastCanUndo`, `toastUndoLabel`, `toastUndoAction`, `isLoadingFolder`, `errorMessage`.
+- Holds canvas state: `board`, `currentBoardURL`, `selectedCanvasItemIDs`, `canvasZoomPercent`, `canvasFitSceneTrigger`, `canvasResetZoomTrigger`, `canvasQuickPeekItemID`, `canvasQuickPeekItem`, `canUndoCanvas`, `canRedoCanvas`.
+- Holds compare state: `compareLeftItem`, `compareRightItem`, `compareLayoutMode`, `compareCurtainPosition`, `compareZoomPercent`, `compareResetViewTrigger`.
+- Services exposed: `imageLoader`, `archiveService`, `reviewStore`, `boardStore`, `editService`, `l10n`, `settingsStore`, `shortcutManager`, `updateService`, `sessionStore`.
+- Key methods: `openURLs(_:)`, `openFolder(_:selectFileURL:)`, `openArchive(_:selectFilename:switchMode:)`, `openBoard(from:)`, `saveBoard(to:embedImages:)`, `newEmptyBoard()`, `restoreLastSessionIfNeeded(skipIfContentLoaded:)`, `saveWindowFrame(_:)`, `savedWindowFrame()`, `promptOpenFolder()`, `promptOpenArchive()`, `promptOpenBoard()`, `promptSaveBoard()`, `promptAddImagesToCanvas()`, `promptMoveAllApproved()`, `selectItem(_:extending:)`, `selectNextItem()`, `selectPreviousItem()`, `setReviewStatus(_:for:)` (respects `autoAdvanceOnReview`), `setRating(_:for:)` (respects `autoAdvanceOnReview`), `setColorTag(_:for:)`, `recycleSelectedToTrash()`, `trashAllRejected()`, `moveAllApproved(to:)`, `moveSelected(to:)`, `copySelected(to:)`, `undoLastFileOperation()`, `revealInFinder(_:)`, `revealSourceInFinder(_:)`, `addFavoriteFolder(_:)`, `removeFavoriteFolder(_:)`, `sendSelectedToCanvas()`, `addMediaItemsToCanvas(_:at:)`, `addURLsToCanvas(_:at:)`, `commitCanvasMutation(recordUndo:_:)`, `updateCanvasViewport(_:)`, `removeSelectedCanvasItems()`, `removeCanvasItems(ids:)` (with clickable Undo toast!), `toggleCanvasQuickPeek()`, `dismissCanvasQuickPeek()`, `undoCanvas()`, `redoCanvas()`, `arrangeCanvasGrid(spacing:)`, `alignSelectedCanvasItems(_:)`, `normalizeSelectedCanvasItems(_:)`, `packCanvasOptimal(spacing:)`, `flipSelectedCanvasItems(horizontal:)`, `rotateSelectedCanvasItems(byDegrees:)`, `resetSelectedCanvasItemsTransform()`, `bringSelectedCanvasItemsToFront()`, `triggerCanvasFitScene()`, `compareSelectedItems()`, `setCompareLeft(_:)`, `setCompareRight(_:)`, `swapCompareItems()`, `saveTransformedCopy(of:rotateDegrees:flipH:flipV:cropRect:to:)`, `updateSettings(_:)`, `setLanguage(_:)`, `setAppearance(_:)`, `toggleAlwaysOnTop()`, `toggleGrayscale()`, `toggleColorPicker()`, `setPickedColor(_:)`, `showToast(_:canUndo:undoLabel:undoAction:)`, `performToastUndo()`.
+
+---
+
+## 5. Expected Canvas Representable Signatures (`Sources/LooooooPictures/Canvas/`)
+
+To keep `canvas-ui` and `browser-ui` aligned:
+- `public struct CanvasViewRepresentable: NSViewRepresentable`
+  - `public init(store: AppStore)`
+- `public struct CompareViewRepresentable: NSViewRepresentable`
+  - `public init(store: AppStore)`
+- `public struct SingleImageViewRepresentable: NSViewRepresentable`
+  - `public init(store: AppStore, item: MediaItem?)`
+
+---
+
+## 6. Canonical Localization Keys (10 Languages)
+
+All 10 JSON files under `Sources/LooooooPictures/Resources/Locales/` (`zh-Hans.json`, `zh-Hant.json`, `en.json`, `ja.json`, `ko.json`, `es.json`, `fr.json`, `de.json`, `pt.json`, `ru.json`) MUST implement 100% of these keys with zero UI emoji:
+
+### App & Workspace Modes
+- `app.name`
+- `app.tagline`
+- `mode.browser`
+- `mode.canvas`
+- `mode.compare`
+
+### Toolbar
+- `toolbar.openFolder`
+- `toolbar.openArchive`
+- `toolbar.sendToCanvas`
+- `toolbar.compareSelected`
+- `toolbar.alwaysOnTop`
+- `toolbar.grayscale`
+- `toolbar.eyedropper`
+- `toolbar.inspector`
+- `toolbar.settings`
+- `toolbar.export`
+
+### Native Menus
+- `menu.file`
+- `menu.file.openFolder`
+- `menu.file.openArchive`
+- `menu.file.newBoard`
+- `menu.file.openBoard`
+- `menu.file.saveBoard`
+- `menu.file.saveBoardAs`
+- `menu.file.batchExport`
+- `menu.view`
+- `menu.view.toggleInspector`
+- `menu.view.toggleGrayscale`
+- `menu.view.toggleEyedropper`
+- `menu.view.toggleAlwaysOnTop`
+- `menu.view.toggleGrid`
+- `menu.view.fitScene`
+- `menu.review`
+- `menu.review.approve`
+- `menu.review.reject`
+- `menu.review.maybe`
+- `menu.review.clearStatus`
+- `menu.review.rate`
+- `menu.review.moveToTrash`
+
+### Browser
+- `browser.source.title`
+- `browser.source.none`
+- `browser.source.archiveBadge`
+- `browser.source.itemCount` (format `%d`)
+- `browser.source.filteredCount` (format `%d`, `%d`)
+- `browser.filter.title`
+- `browser.filter.searchPlaceholder`
+- `browser.filter.minRating`
+- `browser.filter.colorTag`
+- `browser.filter.reset`
+- `browser.favorites.title`
+- `browser.favorites.add`
+- `browser.favorites.empty`
+- `browser.favorites.moveHint`
+- `browser.favorites.remove`
+- `browser.empty.title`
+- `browser.empty.subtitle`
+- `browser.empty.noMatches`
+- `browser.preview.toggleSplit`
+- `browser.preview.selectHint`
+- `browser.context.sendToCanvas`
+- `browser.context.setCompareLeft`
+- `browser.context.setCompareRight`
+- `browser.context.revealInFinder`
+- `browser.context.moveToTrash`
+- `browser.context.cropSaveAs`
+- `browser.context.batchExport`
+
+### Filters, Sort, Review & Tags
+- `filter.status.all`
+- `filter.status.approved`
+- `filter.status.maybe`
+- `filter.status.rejected`
+- `filter.status.unreviewed`
+- `sort.label`
+- `sort.nameAsc`
+- `sort.nameDesc`
+- `sort.dateDesc`
+- `sort.dateAsc`
+- `sort.sizeDesc`
+- `sort.ratingDesc`
+- `review.status.none`
+- `review.status.approved`
+- `review.status.maybe`
+- `review.status.rejected`
+- `review.tag.none`
+- `review.tag.red`
+- `review.tag.orange`
+- `review.tag.yellow`
+- `review.tag.green`
+- `review.tag.blue`
+- `review.tag.purple`
+
+### Canvas Mode & Context Menu
+- `canvas.empty.title`
+- `canvas.empty.subtitle`
+- `canvas.toolbar.addImages`
+- `canvas.toolbar.arrangeGrid`
+- `canvas.toolbar.packOptimal`
+- `canvas.toolbar.normalizeHeight`
+- `canvas.toolbar.normalizeWidth`
+- `canvas.toolbar.normalizeSize`
+- `canvas.toolbar.fitScene`
+- `canvas.toolbar.saveBoard`
+- `canvas.toolbar.openBoard`
+- `canvas.toolbar.removeSelected`
+- `canvas.toolbar.undo`
+- `canvas.toolbar.redo`
+- `canvas.menu.arrangeGrid`
+- `canvas.menu.packOptimal`
+- `canvas.menu.alignLeft`
+- `canvas.menu.alignCenter`
+- `canvas.menu.alignTop`
+- `canvas.menu.normalizeWidth`
+- `canvas.menu.normalizeHeight`
+- `canvas.menu.normalizeSize`
+- `canvas.menu.flipHorizontal`
+- `canvas.menu.flipVertical`
+- `canvas.menu.rotateCW`
+- `canvas.menu.rotateCCW`
+- `canvas.menu.resetTransform`
+- `canvas.menu.bringToFront`
+- `canvas.menu.removeFromCanvas`
+- `canvas.menu.revealInFinder`
+
+### Compare Mode
+- `compare.mode.sideBySide`
+- `compare.mode.splitCurtain`
+- `compare.syncZoom`
+- `compare.swap`
+- `compare.resetView`
+- `compare.leftBadge`
+- `compare.rightBadge`
+- `compare.empty.title`
+- `compare.empty.subtitle`
+- `compare.filmstrip.setLeft`
+- `compare.filmstrip.setRight`
+- `compare.noSlotImage`
+
+### Inspector
+- `inspector.title`
+- `inspector.noSelection`
+- `inspector.section.file`
+- `inspector.section.exif`
+- `inspector.section.histogram`
+- `inspector.section.colorPicker`
+- `inspector.section.review`
+- `inspector.section.quickEdit`
+- `inspector.field.name`
+- `inspector.field.dimensions`
+- `inspector.field.megapixels`
+- `inspector.field.size`
+- `inspector.field.format`
+- `inspector.field.colorSpace`
+- `inspector.field.camera`
+- `inspector.field.lens`
+- `inspector.field.iso`
+- `inspector.field.aperture`
+- `inspector.field.shutter`
+- `inspector.field.focalLength`
+- `inspector.colorPicker.hint`
+- `inspector.colorPicker.copyHex`
+- `inspector.colorPicker.copyRGB`
+- `inspector.edit.rotateLeft`
+- `inspector.edit.rotateRight`
+- `inspector.edit.flipH`
+- `inspector.edit.flipV`
+- `inspector.edit.cropSaveAs`
+- `inspector.edit.batchExport`
+- `inspector.edit.revealInFinder`
+
+### Crop & Batch Export Sheets
+- `crop.title`
+- `crop.aspect.free`
+- `crop.aspect.square`
+- `crop.aspect.fourThree`
+- `crop.aspect.sixteenNine`
+- `crop.reset`
+- `crop.saveAs`
+- `crop.note`
+- `export.title`
+- `export.scope`
+- `export.scope.selected` (format `%d`)
+- `export.scope.approved` (format `%d`)
+- `export.scope.allFiltered` (format `%d`)
+- `export.format`
+- `export.quality`
+- `export.resize`
+- `export.resize.original`
+- `export.destination`
+- `export.chooseFolder`
+- `export.start`
+- `export.progress` (format `%d`, `%d`)
+- `export.done` (format `%d`)
+
+### Settings
+- `settings.title`
+- `settings.section.language`
+- `settings.language.label`
+- `settings.language.system`
+- `settings.language.hint`
+- `settings.section.appearance`
+- `settings.appearance.dark`
+- `settings.appearance.light`
+- `settings.appearance.system`
+- `settings.section.gestures`
+- `settings.gesture.preset`
+- `settings.gesture.macNative`
+- `settings.gesture.macNative.desc`
+- `settings.gesture.modeAdaptive`
+- `settings.gesture.modeAdaptive.desc`
+- `settings.gesture.classicWheel`
+- `settings.gesture.classicWheel.desc`
+- `settings.gesture.invertZoom`
+- `settings.gesture.twoFingerRotate`
+- `settings.section.favorites`
+- `settings.favorites.empty`
+
+### Common & Toasts
+- `common.cancel`
+- `common.done`
+- `common.close`
+- `common.undo`
+- `common.copy`
+- `common.copied`
+- `toast.movedToTrash` (format `%d`)
+- `toast.movedToFolder` (format `%d`, `%@`)
+- `toast.copiedToFolder` (format `%d`, `%@`)
+- `toast.undone`
+- `toast.boardSaved`
+- `toast.boardLoaded`
+- `toast.savedCopy` (format `%@`)
+- `toast.sentToCanvas` (format `%d`)
+- `toast.archiveReadOnly`
+- `toast.errorGeneric` (format `%@`)
+- `toast.sessionRestored`
+
+### v1.1.0 Shortcuts, Help Guide, Updates, Batch Review & Quick Peek
+
+#### Shortcut Categories & Actions (33 keys)
+- `shortcut.category.navigation`
+- `shortcut.category.browserReview`
+- `shortcut.category.canvas`
+- `shortcut.category.viewTools`
+- `shortcut.category.fileWindow`
+- `shortcut.action.modeBrowser`
+- `shortcut.action.modeCanvas`
+- `shortcut.action.modeCompare`
+- `shortcut.action.prevImage`
+- `shortcut.action.nextImage`
+- `shortcut.action.toggleBrowserFullPreview`
+- `shortcut.action.markApproved`
+- `shortcut.action.markMaybe`
+- `shortcut.action.markRejected`
+- `shortcut.action.rate0`
+- `shortcut.action.rate1`
+- `shortcut.action.rate2`
+- `shortcut.action.rate3`
+- `shortcut.action.rate4`
+- `shortcut.action.rate5`
+- `shortcut.action.moveToTrash`
+- `shortcut.action.sendToCanvas`
+- `shortcut.action.compareSelected`
+- `shortcut.action.canvasFitScene`
+- `shortcut.action.canvasGridArrange`
+- `shortcut.action.canvasNormalizeSize`
+- `shortcut.action.canvasRemoveSelected`
+- `shortcut.action.canvasQuickPeek`
+- `shortcut.action.toggleInspector`
+- `shortcut.action.toggleGrayscale`
+- `shortcut.action.toggleColorPicker`
+- `shortcut.action.toggleAlwaysOnTop`
+- `shortcut.action.showHelpGuide`
+- `shortcut.action.newWindow`
+- `shortcut.action.checkForUpdates`
+
+#### Settings Tabs, Shortcuts Editor & Workflow Preferences
+- `settings.tab.general`
+- `settings.tab.gestures`
+- `settings.tab.shortcuts`
+- `settings.tab.updates`
+- `settings.shortcuts.hint`
+- `settings.shortcuts.recording`
+- `settings.shortcuts.clickToRecord`
+- `settings.shortcuts.resetOne`
+- `settings.shortcuts.resetAll`
+- `settings.shortcuts.conflict` (format `%@`)
+- `settings.gesture.twoFingerDoubleTapRemove`
+- `settings.gesture.twoFingerDoubleTapRemove.desc`
+- `settings.section.workflow`
+- `settings.workflow.autoAdvance`
+- `settings.workflow.autoAdvance.desc`
+- `settings.workflow.restoreSession`
+- `settings.workflow.restoreSession.desc`
+- `settings.section.updates`
+- `settings.updates.autoCheck`
+- `settings.updates.autoDownload`
+- `settings.updates.currentVersion` (format `%@`)
+- `settings.updates.checkNow`
+
+#### GitHub Releases Updater & About
+- `update.title`
+- `update.repoLabel`
+- `update.checkNow`
+- `update.checking`
+- `update.upToDate` (format `%@`)
+- `update.available` (format `%@`)
+- `update.releaseNotes`
+- `update.download`
+- `update.downloading` (format `%d`)
+- `update.cancelDownload`
+- `update.readyToInstall`
+- `update.sha256Verified`
+- `update.sha256Unverified`
+- `update.installAndRelaunch`
+- `update.installing`
+- `update.revealInFinder`
+- `update.openGitHub`
+- `update.failed` (format `%@`)
+- `update.badge.new` (format `%@`)
+
+#### Help & Trackpad Gestures Guide
+- `help.title`
+- `help.subtitle`
+- `help.tab.trackpad`
+- `help.tab.shortcuts`
+- `help.tab.workflow`
+- `help.trackpad.pan.title`
+- `help.trackpad.pan.desc`
+- `help.trackpad.zoom.title`
+- `help.trackpad.zoom.desc`
+- `help.trackpad.swipe.title`
+- `help.trackpad.swipe.desc`
+- `help.trackpad.rotate.title`
+- `help.trackpad.rotate.desc`
+- `help.trackpad.doubleTapRemove.title`
+- `help.trackpad.doubleTapRemove.desc`
+- `help.trackpad.quickPeek.title`
+- `help.trackpad.quickPeek.desc`
+- `help.workflow.review.title`
+- `help.workflow.review.desc`
+- `help.workflow.canvas.title`
+- `help.workflow.canvas.desc`
+- `help.workflow.compare.title`
+- `help.workflow.compare.desc`
+- `help.workflow.archive.title`
+- `help.workflow.archive.desc`
+
+#### Menus, Toolbar, Batch Review & Canvas Quick Peek
+- `menu.file.newWindow`
+- `menu.help.guide`
+- `menu.help.checkUpdates`
+- `menu.help.about`
+- `toolbar.help`
+- `toolbar.updates`
+- `browser.batch.trashRejected` (format `%d`)
+- `browser.batch.moveApproved` (format `%d`)
+- `browser.batch.confirmTrashRejectedTitle`
+- `browser.batch.confirmTrashRejectedMessage` (format `%d`)
+- `canvas.quickPeek.hint`
+- `canvas.quickPeek.close`
+- `canvas.removedFromCanvas` (format `%d`)
+- `canvas.toolbar.quickPeek`
