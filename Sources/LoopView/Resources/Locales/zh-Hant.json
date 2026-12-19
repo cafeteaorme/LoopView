@@ -320,7 +320,7 @@
   "help.trackpad.swipe.title": "雙指左右輕掃切換圖片",
   "help.trackpad.swipe.desc": "在瀏覽模式符合視窗比例時，雙指左右輕掃即可輕鬆切換上一張／下一張圖片。",
   "help.trackpad.rotate.title": "畫布雙指旋轉參考圖",
-  "help.trackpad.rotate.desc": "於設定中啟用雙指旋轉後，可在畫布上用雙指旋轉所選圖片以自由調整角度。",
+  "help.trackpad.rotate.desc": "游標懸停於畫布圖片上（無須先點擊選取）即可雙指旋轉，並自動磁吸對齊 0°/90°/180°/270°；按住 Option 鍵可暫時取消吸附。",
   "help.trackpad.doubleTapRemove.title": "畫布雙指點兩下移出",
   "help.trackpad.doubleTapRemove.desc": "在畫布圖片上雙指點兩下即可迅速將其移出畫布——絕不動到磁碟原檔，並可從提示列一鍵還原。",
   "help.trackpad.quickPeek.title": "畫布空白鍵快速高畫質預覽",
@@ -370,5 +370,15 @@
   "canvas.menu.addFolder": "匯入資料夾至畫布…",
   "canvas.menu.clearCanvas": "清空畫布",
   "canvas.cleared": "已清空畫布中的 %d 個項目",
-  "inspector.canvasSelectionHint": "在畫布中選取一張圖片即可檢視詳細資訊與色階分佈。"
+  "inspector.canvasSelectionHint": "在畫布中選取一張圖片即可檢視詳細資訊與色階分佈。",
+
+  "settings.section.feedback": "音效與動態效果",
+  "settings.feedback.soundEffects": "工作室互動音效",
+  "settings.feedback.soundEffects.desc": "於審片標記、畫布操作、角度吸附與還原時播放細膩柔和的聲學回饋。",
+  "settings.feedback.soundVolume": "音效音量",
+  "settings.feedback.soundPreview": "試聽",
+  "settings.feedback.animations": "介面與畫布動畫",
+  "settings.feedback.animations.desc": "啟用流暢轉場、縮放緩動與彈性回饋（自動遵循 macOS「減少動態效果」設定）。",
+  "settings.gesture.twoFingerRotate.desc": "在畫布圖片上雙指旋轉即可流暢調整角度，並於 0° / 90° / 180° / 270° 自動磁吸對齊。",
+  "canvas.snap.angle": "%d°"
 }

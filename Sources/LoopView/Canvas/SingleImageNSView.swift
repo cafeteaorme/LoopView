@@ -23,8 +23,17 @@ public final class SingleImageNSView: NSView {
     private var zoomMultiplier: CGFloat = 1.0
     /// Pan offset in view points from viewport center.
     private var pan: CGPoint = .zero
+    /// Temporary two-finger preview rotation (resets on next/prev image or Fit reset).
+    private var previewRotationDegrees: Double = 0.0
+    private var rawPreviewRotationDegrees: Double = 0.0
+    private var lastRotateSnappedCardinal: Int?
+    private var isRotatingPreview: Bool = false
+    private var activeRotateHUDDegrees: Double?
+    private var activeRotateHUDIsSnapped: Bool = false
 
     private var isPanning: Bool = false
+    private var panStartPoint: CGPoint = .zero
+    private var panDidExceedThreshold: Bool = false
     private var lastDragPoint: CGPoint = .zero
     private var hoverPoint: CGPoint?
     private var trackingAreaRef: NSTrackingArea?
@@ -37,6 +46,7 @@ public final class SingleImageNSView: NSView {
 
     private let minZoomMult: CGFloat = 0.5
     private let maxZoomMult: CGFloat = 32.0
+    private let dragHysteresisPt: CGFloat = 4.0
 
     // MARK: - Init
 
@@ -110,6 +120,12 @@ public final class SingleImageNSView: NSView {
             currentItemID = item?.id
             zoomMultiplier = 1.0
             pan = .zero
+            previewRotationDegrees = 0.0
+            rawPreviewRotationDegrees = 0.0
+            lastRotateSnappedCardinal = nil
+            isRotatingPreview = false
+            activeRotateHUDDegrees = nil
+            activeRotateHUDIsSnapped = false
             loadImage(for: item)
         }
 
@@ -208,6 +224,12 @@ public final class SingleImageNSView: NSView {
     private func resetToFit() {
         zoomMultiplier = 1.0
         pan = .zero
+        previewRotationDegrees = 0.0
+        rawPreviewRotationDegrees = 0.0
+        lastRotateSnappedCardinal = nil
+        isRotatingPreview = false
+        activeRotateHUDDegrees = nil
+        activeRotateHUDIsSnapped = false
         needsDisplay = true
     }
 
@@ -266,10 +288,21 @@ public final class SingleImageNSView: NSView {
     private func sampleColor(at viewPoint: CGPoint) {
         guard let store, store.isColorPickerActive, let cg = cgImage else { return }
         let drawRect = imageDrawRect(for: cg)
-        guard drawRect.contains(viewPoint), drawRect.width > 0, drawRect.height > 0 else { return }
+        guard drawRect.width > 0, drawRect.height > 0 else { return }
+
+        // Inverse-rotate cursor relative to drawRect center when preview is rotated
+        let dx = viewPoint.x - drawRect.midX
+        let dy = viewPoint.y - drawRect.midY
+        let rad = CGFloat(-previewRotationDegrees * .pi / 180.0)
+        let cosA = cos(rad)
+        let sinA = sin(rad)
+        let localX = dx * cosA - dy * sinA
+        let localY = dx * sinA + dy * cosA
+        guard abs(localX) <= drawRect.width * 0.5, abs(localY) <= drawRect.height * 0.5 else { return }
+
         let normPt = CGPoint(
-            x: (viewPoint.x - drawRect.minX) / drawRect.width,
-            y: (viewPoint.y - drawRect.minY) / drawRect.height
+            x: (localX + drawRect.width * 0.5) / drawRect.width,
+            y: (localY + drawRect.height * 0.5) / drawRect.height
         )
         if let picked = store.imageLoader.sampleColor(in: cg, atNormalizedPoint: normPt) {
             store.setPickedColor(picked)
@@ -296,8 +329,18 @@ public final class SingleImageNSView: NSView {
             let drawRect = imageDrawRect(for: renderImg)
             let quality: CGInterpolationQuality = zoomMultiplier >= 3.5 ? .none : .high
 
-            // Subtle shadow framing image
+            // Subtle shadow framing image (rotated with preview)
             ctx.saveGState()
+            ctx.translateBy(x: drawRect.midX, y: drawRect.midY)
+            if previewRotationDegrees != 0 {
+                ctx.rotate(by: CGFloat(previewRotationDegrees * .pi / 180.0))
+            }
+            let localShadowRect = CGRect(
+                x: -drawRect.width * 0.5,
+                y: -drawRect.height * 0.5,
+                width: drawRect.width,
+                height: drawRect.height
+            )
             ctx.setShadow(
                 offset: CGSize(width: 0, height: 6),
                 blur: 18,
@@ -308,15 +351,32 @@ public final class SingleImageNSView: NSView {
                     ? NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.14, alpha: 1.0).cgColor
                     : NSColor.white.cgColor
             )
-            ctx.fill(drawRect)
+            ctx.fill(localShadowRect)
             ctx.restoreGState()
 
             CanvasDrawingHelpers.drawFlippedCGImage(
                 renderImg,
                 in: drawRect,
                 context: ctx,
+                rotationDegrees: previewRotationDegrees,
                 interpolation: quality
             )
+
+            // Live rotation HUD badge during two-finger rotate
+            if let deg = activeRotateHUDDegrees {
+                let badge = CanvasDrawingHelpers.formatRotationBadge(deg, isSnapped: activeRotateHUDIsSnapped)
+                let accent = activeRotateHUDIsSnapped
+                    ? NSColor(calibratedRed: 0.25, green: 0.85, blue: 0.98, alpha: 1.0)
+                    : NSColor.controlAccentColor
+                let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold)
+                let badgeW = (badge as NSString).size(withAttributes: [.font: font]).width + 34
+                CanvasDrawingHelpers.drawStudioBadge(
+                    text: badge,
+                    at: CGPoint(x: max((bounds.width - badgeW) * 0.5, 16), y: 16),
+                    accentColor: accent,
+                    isDark: isDark
+                )
+            }
 
             // Subtle zoom pill when zoomed in
             if !isFitted {
@@ -429,6 +489,44 @@ public final class SingleImageNSView: NSView {
         applyZoom(factor: exp(event.magnification * sign), at: cursor)
     }
 
+    public override func rotate(with event: NSEvent) {
+        guard store?.settings.enableTwoFingerRotate == true, cgImage != nil else { return }
+
+        if event.phase == .began || !isRotatingPreview {
+            isRotatingPreview = true
+            rawPreviewRotationDegrees = previewRotationDegrees
+            let (_, initSnap) = CanvasDrawingHelpers.magneticSnapRotation(previewRotationDegrees, threshold: 3.0)
+            lastRotateSnappedCardinal = initSnap
+        }
+
+        let deltaCW = -Double(event.rotation)
+        if abs(deltaCW) > 0.0001 {
+            rawPreviewRotationDegrees += deltaCW
+            let bypass = event.modifierFlags.contains(.option)
+            let (snappedDeg, cardinal) = CanvasDrawingHelpers.magneticSnapRotation(
+                rawPreviewRotationDegrees,
+                threshold: 3.0,
+                bypass: bypass
+            )
+            if let card = cardinal, card != lastRotateSnappedCardinal {
+                SoundEffectService.shared.play(.snap)
+            }
+            lastRotateSnappedCardinal = cardinal
+            previewRotationDegrees = snappedDeg
+            activeRotateHUDDegrees = snappedDeg
+            activeRotateHUDIsSnapped = (cardinal != nil)
+            needsDisplay = true
+        }
+
+        if event.phase == .ended || event.phase == .cancelled {
+            isRotatingPreview = false
+            activeRotateHUDDegrees = nil
+            activeRotateHUDIsSnapped = false
+            lastRotateSnappedCardinal = nil
+            needsDisplay = true
+        }
+    }
+
     public override func swipe(with event: NSEvent) {
         guard isFitted else { return }
         if event.deltaX < 0 {
@@ -469,13 +567,18 @@ public final class SingleImageNSView: NSView {
             return
         }
 
-        if event.clickCount == 2 {
-            toggle100PercentOrFit(at: pt)
+        // Multi-click safety: even counts toggle 100%/Fit; odd >= 3 safely absorbed
+        if event.clickCount >= 2 {
+            if event.clickCount % 2 == 0 {
+                toggle100PercentOrFit(at: pt)
+            }
             return
         }
 
         if !isFitted {
             isPanning = true
+            panStartPoint = pt
+            panDidExceedThreshold = false
             lastDragPoint = pt
             updateCursor()
         }
@@ -492,6 +595,16 @@ public final class SingleImageNSView: NSView {
         }
 
         guard isPanning else { return }
+        if !panDidExceedThreshold {
+            guard hypot(pt.x - panStartPoint.x, pt.y - panStartPoint.y) >= dragHysteresisPt else { return }
+            panDidExceedThreshold = true
+            pan.x += pt.x - panStartPoint.x
+            pan.y += pt.y - panStartPoint.y
+            lastDragPoint = pt
+            clampPan()
+            needsDisplay = true
+            return
+        }
         pan.x += pt.x - lastDragPoint.x
         pan.y += pt.y - lastDragPoint.y
         lastDragPoint = pt
@@ -501,6 +614,7 @@ public final class SingleImageNSView: NSView {
 
     public override func mouseUp(with event: NSEvent) {
         isPanning = false
+        panDidExceedThreshold = false
         updateCursor()
     }
 

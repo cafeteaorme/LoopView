@@ -320,7 +320,7 @@
   "help.trackpad.swipe.title": "Deslize horizontal para navegar",
   "help.trackpad.swipe.desc": "Com a imagem ajustada à janela no Navegador, deslize dois dedos para a esquerda ou direita para trocar de imagem.",
   "help.trackpad.rotate.title": "Rotação com dois dedos na tela",
-  "help.trackpad.rotate.desc": "Gire dois dedos sobre uma imagem selecionada na tela para rotacioná-la livremente quando ativado nos Ajustes.",
+  "help.trackpad.rotate.desc": "Gire dois dedos sobre qualquer imagem na tela (sem precisar clicar antes) com encaixe magnético a cada 90°; segure Option para ignorar o encaixe.",
   "help.trackpad.doubleTapRemove.title": "Toque duplo com dois dedos para remover",
   "help.trackpad.doubleTapRemove.desc": "Toque duas vezes com dois dedos em uma imagem da tela para removê-la do quadro sem alterar o arquivo original, com Desfazer em um clique.",
   "help.trackpad.quickPeek.title": "Espiada rápida em alta resolução",
@@ -370,5 +370,15 @@
   "canvas.menu.addFolder": "Importar pasta para a tela…",
   "canvas.menu.clearCanvas": "Limpar tela",
   "canvas.cleared": "%d item(ns) limpo(s) da tela",
-  "inspector.canvasSelectionHint": "Selecione uma imagem na tela para inspecionar seus detalhes."
+  "inspector.canvasSelectionHint": "Selecione uma imagem na tela para inspecionar seus detalhes.",
+
+  "settings.section.feedback": "Áudio e movimento",
+  "settings.feedback.soundEffects": "Efeitos sonoros de estúdio",
+  "settings.feedback.soundEffects.desc": "Reproduz retorno acústico sutil em marcações de revisão, ações na tela, encaixe de ângulo e desfazer.",
+  "settings.feedback.soundVolume": "Volume dos efeitos",
+  "settings.feedback.soundPreview": "Ouvir",
+  "settings.feedback.animations": "Animações de interface e tela",
+  "settings.feedback.animations.desc": "Ativa transições suaves, suavização de zoom e resposta elástica (respeita Reduzir Movimento do macOS).",
+  "settings.gesture.twoFingerRotate.desc": "Gire dois dedos sobre qualquer imagem na tela para rotacionar com encaixe magnético em 0° / 90° / 180° / 270°.",
+  "canvas.snap.angle": "%d°"
 }

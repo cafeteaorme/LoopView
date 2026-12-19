@@ -2,28 +2,32 @@
 
 All notable changes to **LoopView** are documented in this file.
 
+## [1.3.0] - 2026-12-19
+
+### Added
+- **Two-Finger Hover-to-Rotate & ±3° Magnetic Snap (`CanvasNSView`, `SingleImageNSView`, `SettingsStore`)**:
+  - Enabled `enableTwoFingerRotate` by default (with one-time `looop.migrated.twoFingerRotateDefault.v13` migration for existing installs while respecting subsequent manual toggle-off).
+  - Rotating directly over any hovered canvas item automatically targets & selects it without pre-clicking, snaps magnetically within ±3° of `0° / 90° / 180° / 270°` (`Option` bypasses snap) with live degree HUD badge and subtle `.snap` acoustic tick, and commits a single Undo step.
+  - Added temporary two-finger preview rotation with 90° magnetic snap to `SingleImageNSView` (resets on prev/next image or Fit).
+- **Zero-Dependency Procedural Studio Audio Engine (`SoundEffectService`)**:
+  - Synthesizes 9 warm 44.1kHz 16-bit mono PCM WAV studio cues in memory (`.canvasRemove`, `.canvasAdd`, `.canvasClear`, `.approve`, `.maybe`, `.reject`, `.undo`, `.snap`, `.trash`) with 45ms per-effect cooldown and live volume/toggle controls (`Settings -> General`: Sound Effects toggle, Volume slider, Test Sound preview).
+- **120fps Non-Blocking Canvas & UI Motion System (`CanvasNSView`, `AppStore`, `UI/**`)**:
+  - Smooth 220ms cubic ease-out delete lift/fade (`exitingItems`), 200ms spring-in add/undo-restore (`enteringAnimations`), 220ms arrange/pack/align/normalize/rotate-90° geometry morph (`itemMorphs`), 110ms hover mini pill fade, and subtle Browser thumbnail hover lift.
+  - Added master `enableUIAnimations` toggle (`Settings -> General`) combined with macOS Reduce Motion (`store.animationsEnabled`) so all Canvas & SwiftUI transitions switch cleanly to 0ms instant updates when disabled.
+- **10-Language Localization Expansion**:
+  - Expanded all 10 locale dictionaries from 356 to **365 keys** (+9 v1.3.0 keys + updated hover-to-rotate/90° snap guide copy, 100% parity, 0 UI Emoji).
+
+### Fixed
+- **Rapid-Click & Concurrency Hardening**:
+  - Added 4pt drag hysteresis across `CanvasNSView`, `SingleImageNSView`, and `CompareViewportNSView` so double-click finger tremor never drags items or clears `zoomRestoreState`.
+  - Hardened multi-click handling (`clickCount >= 2` even/odd separation + mid-flight original viewport preservation), 140ms post-remove right-tap cooldown, and `viewportCommitGeneration` stale async viewport cancellation.
+  - Fixed Browser grid false fullscreen on rapid A -> B -> C clicking via strict per-item identity + `NSEvent.doubleClickInterval` tracking and 8pt marquee hysteresis.
+  - Added `containerLoadToken` task cancellation in `openFolder` / `openArchive` and 300ms rapid-click deduplication in `addMediaItemsToCanvas`.
+
 ## [1.2.0] - 2026-12-19
 
 ### Added
-- **3-Mode Zero-Overlap Thumbnail Layouts (`BrowserLayoutMode`, `BrowserGridViews`)**:
-  - **Justified** (default — equal-height adaptive rows preserving exact natural aspect ratios), **Uniform Grid** (equal-width uncropped `.fit` cards), and **Masonry** (waterfall columns) backed by fast header-only `ImageLoaderService.probePixelSize(for:)` (EXIF orientation-aware, zero pixel decode).
-- **True Multi-Selection & Floating Batch Bar (`BrowserSelectionMode`, `BrowserView`, `LoopViewApp`)**:
-  - Zero-delay single-click selection (`replace`, `Cmd`-toggle, `Shift`-range from `selectionAnchorID`), rubber-band Marquee drag selection, `Cmd+A` Select All (Browser & Canvas), hidden-selection pruning on filter change, and floating Multi-Selection Batch Bar (`N Selected`, Send to Canvas, Compare, Review, Trash, Clear).
-- **Browser Collapsible Canvas Drop Dock & Drag-to-Canvas (`BrowserView`, `MainWindowView`)**:
-  - Bottom collapsible Canvas staging dock with live count badge, mini-thumbnail strip, glowing drop target (accepting dragged thumbnails & Finder URLs without leaving Browser), `+ Add Selected`, `Clear`, and `Open Canvas ->`, plus direct drop target on the top `Canvas` mode tab.
-- **Recent Opened History & Canvas Utilities (`AppStore`, `BrowserView`, `CanvasNSView`, `CanvasWorkspaceView`)**:
-  - Sidebar `Recent Opened` section tracking up to 8 MRU folders/archives (`recentContainerPaths`) and `.looop` boards (`recentBoardPaths`) with 1-click reopen & right-click remove.
-  - Canvas `Add Folder` import (`promptAddFolderToCanvas`) and undoable `Clear Canvas` (`clearCanvas()`) with clickable Undo toast.
-- **10-Language Localization Expansion**:
-  - Expanded all 10 locale dictionaries from 334 to **356 keys** (+22 v1.2.0 keys, 100% parity, 0 UI Emoji).
-
-### Fixed
-- **Thumbnail Overlap**: Refactored `AsyncThumbnailImage` with strict bounds clipping (`Color.clear.overlay(...).clipped()`) so mixed wide/tall aspect ratios never bleed across cells.
-- **Open Folder in Canvas Mode**: Selecting a folder via `Open Folder` while in Canvas mode now imports its images directly onto the Canvas with auto-fit & toast feedback; opening a folder in Browser/Compare switches cleanly to Browser.
-- **Inspector Live Sync in Canvas Mode**: Switched Inspector & Crop sheet to `store.inspectedMediaItem` so clicking any Canvas item live-updates RGB Histogram, File Info, EXIF, and Review actions.
-- **Compare Mode Stale Slots**: Opening a different folder or archive now cleanly resets `compareLeftItem` / `compareRightItem` and viewport pan/zoom.
-- **Crop Sheet Aspect Lock**: Corner handles in `CropAndSaveSheet` now strictly preserve `1:1`, `4:3`, and `16:9` aspect ratios during drag.
-- **Cursor Stack Safety**: Replaced `NSCursor.push()/pop()` in Browser splitter with safe `.set()` + `.onDisappear` / `mouseExited` resets.
+- 3-mode zero-overlap Browser layouts (`Justified`, `Uniform Grid`, `Masonry`) with fast header-only EXIF-aware `probePixelSize`, true Shift-range/Cmd-toggle/Marquee/`Cmd+A` multi-selection + floating batch bar, collapsible Canvas Drop Dock, Recent Opened sidebar history, Canvas `Add Folder` & undoable `Clear Canvas`, live Canvas Inspector sync, aspect-locked Crop handles, and 356-key 10-language localization.
 
 ## [1.1.0] - 2026-12-19
 

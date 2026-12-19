@@ -320,7 +320,7 @@
   "help.trackpad.swipe.title": "Горизонтальный смах между снимками",
   "help.trackpad.swipe.desc": "Когда изображение вписано в окно Обзора, смахните двумя пальцами влево или вправо для быстрого перелистывания.",
   "help.trackpad.rotate.title": "Поворот двумя пальцами на холсте",
-  "help.trackpad.rotate.desc": "Вращайте два пальца над выбранным изображением на холсте, чтобы свободно повернуть его (при включённой опции в Настройках).",
+  "help.trackpad.rotate.desc": "Вращайте два пальца над любым изображением на холсте (без предварительного клика) с магнитной привязкой каждые 90°; удерживайте Option для отключения привязки.",
   "help.trackpad.doubleTapRemove.title": "Двойное касание двумя пальцами для удаления",
   "help.trackpad.doubleTapRemove.desc": "Дважды коснитесь двумя пальцами изображения на холсте, чтобы мгновенно убрать его с доски — файл на диске не затрагивается, отмена в один клик.",
   "help.trackpad.quickPeek.title": "Быстрый просмотр в полном разрешении",
@@ -370,5 +370,15 @@
   "canvas.menu.addFolder": "Импортировать папку на холст…",
   "canvas.menu.clearCanvas": "Очистить холст",
   "canvas.cleared": "Холст очищен (%d)",
-  "inspector.canvasSelectionHint": "Выберите изображение на холсте, чтобы просмотреть сведения."
+  "inspector.canvasSelectionHint": "Выберите изображение на холсте, чтобы просмотреть сведения.",
+
+  "settings.section.feedback": "Звук и анимация",
+  "settings.feedback.soundEffects": "Студийные звуковые эффекты",
+  "settings.feedback.soundEffects.desc": "Мягкий акустический отклик при оценке, действиях на холсте, привязке углов и отмене.",
+  "settings.feedback.soundVolume": "Громкость звуков",
+  "settings.feedback.soundPreview": "Проверить",
+  "settings.feedback.animations": "Анимации интерфейса и холста",
+  "settings.feedback.animations.desc": "Плавные переходы, сглаживание масштаба и упругий отклик (учитывает «Уменьшение движения» в macOS).",
+  "settings.gesture.twoFingerRotate.desc": "Вращайте два пальца над любым изображением на холсте с мягкой магнитной привязкой к 0° / 90° / 180° / 270°.",
+  "canvas.snap.angle": "%d°"
 }

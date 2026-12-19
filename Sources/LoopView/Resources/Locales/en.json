@@ -320,7 +320,7 @@
   "help.trackpad.swipe.title": "Horizontal Swipe Navigation",
   "help.trackpad.swipe.desc": "When viewing an image fitted to the window in Browser mode, swipe left or right with two fingers to flip between images effortlessly.",
   "help.trackpad.rotate.title": "Two-Finger Canvas Rotate",
-  "help.trackpad.rotate.desc": "Twist two fingers over a selected canvas image to rotate it freely when two-finger rotation is enabled in Settings.",
+  "help.trackpad.rotate.desc": "Twist two fingers over any canvas image (no pre-click required) to rotate freely with 90° magnetic snapping; hold Option to bypass snapping.",
   "help.trackpad.doubleTapRemove.title": "Two-Finger Double-Tap Remove",
   "help.trackpad.doubleTapRemove.desc": "Double-tap with two fingers on any canvas image to remove it from the board instantly—never deletes the file on disk, with one-click Undo.",
   "help.trackpad.quickPeek.title": "Quick Peek High-Res Preview",
@@ -370,5 +370,15 @@
   "canvas.menu.addFolder": "Import Folder to Canvas…",
   "canvas.menu.clearCanvas": "Clear Canvas",
   "canvas.cleared": "Cleared %d item(s) from Canvas",
-  "inspector.canvasSelectionHint": "Select an image on the Canvas to inspect its details."
+  "inspector.canvasSelectionHint": "Select an image on the Canvas to inspect its details.",
+
+  "settings.section.feedback": "Audio & Motion",
+  "settings.feedback.soundEffects": "Studio Sound Effects",
+  "settings.feedback.soundEffects.desc": "Play subtle acoustic feedback for review marks, canvas actions, angle snapping, and undo.",
+  "settings.feedback.soundVolume": "Sound Volume",
+  "settings.feedback.soundPreview": "Preview",
+  "settings.feedback.animations": "UI & Canvas Animations",
+  "settings.feedback.animations.desc": "Enable smooth transitions, zoom-fit easing, and spring feedback (automatically respects macOS Reduce Motion).",
+  "settings.gesture.twoFingerRotate.desc": "Twist two fingers over any canvas image to rotate smoothly with magnetic 0° / 90° / 180° / 270° snapping.",
+  "canvas.snap.angle": "%d°"
 }

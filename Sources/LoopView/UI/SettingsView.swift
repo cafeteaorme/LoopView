@@ -69,7 +69,7 @@ public struct SettingsView: View {
                         let isSelected = selectedTab == tab
                         Button {
                             recordingAction = nil
-                            withAnimation(.easeInOut(duration: 0.14)) {
+                            withAnimation(store.animationsEnabled ? .easeInOut(duration: 0.14) : nil) {
                                 selectedTab = tab
                             }
                         } label: {
@@ -206,6 +206,61 @@ public struct SettingsView: View {
                 .labelsHidden()
             }
 
+            Section(l10n.t("settings.section.feedback")) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Toggle(
+                        l10n.t("settings.feedback.soundEffects"),
+                        isOn: Binding(
+                            get: { store.settings.enableSoundEffects },
+                            set: { val in store.updateSettings { $0.enableSoundEffects = val } }
+                        )
+                    )
+                    Text(l10n.t("settings.feedback.soundEffects.desc"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 10) {
+                    Text(l10n.t("settings.feedback.soundVolume"))
+                        .font(.system(size: 12.5))
+                    Slider(
+                        value: Binding(
+                            get: { store.settings.soundEffectsVolume },
+                            set: { val in store.updateSettings { $0.soundEffectsVolume = min(max(val, 0.0), 1.0) } }
+                        ),
+                        in: 0.0...1.0
+                    )
+                    Text("\(Int((store.settings.soundEffectsVolume * 100).rounded()))%")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 38, alignment: .trailing)
+
+                    Button {
+                        SoundEffectService.shared.play(.approve, forcePreview: true)
+                    } label: {
+                        Label(l10n.t("settings.feedback.soundPreview"), systemImage: "speaker.wave.2.fill")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .disabled(!store.settings.enableSoundEffects)
+                .opacity(store.settings.enableSoundEffects ? 1.0 : 0.48)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Toggle(
+                        l10n.t("settings.feedback.animations"),
+                        isOn: Binding(
+                            get: { store.settings.enableUIAnimations },
+                            set: { val in store.updateSettings { $0.enableUIAnimations = val } }
+                        )
+                    )
+                    Text(l10n.t("settings.feedback.animations.desc"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section {
                 if store.settings.favoriteFolders.isEmpty {
                     Text(l10n.t("settings.favorites.empty"))
@@ -280,13 +335,18 @@ public struct SettingsView: View {
                     )
                 )
 
-                Toggle(
-                    l10n.t("settings.gesture.twoFingerRotate"),
-                    isOn: Binding(
-                        get: { store.settings.enableTwoFingerRotate },
-                        set: { val in store.updateSettings { $0.enableTwoFingerRotate = val } }
+                VStack(alignment: .leading, spacing: 3) {
+                    Toggle(
+                        l10n.t("settings.gesture.twoFingerRotate"),
+                        isOn: Binding(
+                            get: { store.settings.enableTwoFingerRotate },
+                            set: { val in store.updateSettings { $0.enableTwoFingerRotate = val } }
+                        )
                     )
-                )
+                    Text(l10n.t("settings.gesture.twoFingerRotate.desc"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Toggle(

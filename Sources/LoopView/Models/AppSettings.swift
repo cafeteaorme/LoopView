@@ -204,7 +204,7 @@ public enum BrowserLayoutMode: String, Codable, CaseIterable, Identifiable, Send
     }
 }
 
-// MARK: - App Settings (v1.2.0 backward-compatible Codable)
+// MARK: - App Settings (v1.3.0 backward-compatible Codable)
 
 public struct AppSettings: Codable, Equatable, Sendable {
     public var language: AppLanguage
@@ -232,12 +232,17 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var showBrowserCanvasDock: Bool
     public var recentContainerPaths: [String]
 
+    // v1.3.0 Additions
+    public var enableSoundEffects: Bool
+    public var soundEffectsVolume: Double
+    public var enableUIAnimations: Bool
+
     public init(
         language: AppLanguage = .system,
         appearance: AppAppearance = .dark,
         gesturePreset: GesturePreset = .macNative,
         invertZoom: Bool = false,
-        enableTwoFingerRotate: Bool = false,
+        enableTwoFingerRotate: Bool = true,
         alwaysOnTop: Bool = false,
         showCanvasGrid: Bool = true,
         compareSyncZoom: Bool = true,
@@ -252,7 +257,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         browserSplitRatio: Double = 0.58,
         browserLayoutMode: BrowserLayoutMode = .justified,
         showBrowserCanvasDock: Bool = true,
-        recentContainerPaths: [String] = []
+        recentContainerPaths: [String] = [],
+        enableSoundEffects: Bool = true,
+        soundEffectsVolume: Double = 0.65,
+        enableUIAnimations: Bool = true
     ) {
         self.language = language
         self.appearance = appearance
@@ -274,6 +282,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.browserLayoutMode = browserLayoutMode
         self.showBrowserCanvasDock = showBrowserCanvasDock
         self.recentContainerPaths = recentContainerPaths
+        self.enableSoundEffects = enableSoundEffects
+        self.soundEffectsVolume = min(max(soundEffectsVolume, 0.0), 1.0)
+        self.enableUIAnimations = enableUIAnimations
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -283,6 +294,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case enableTwoFingerDoubleTapRemove, autoAdvanceOnReview
         case autoCheckUpdates, autoDownloadUpdates, restoreLastSession, browserSplitRatio
         case browserLayoutMode, showBrowserCanvasDock, recentContainerPaths
+        case enableSoundEffects, soundEffectsVolume, enableUIAnimations
     }
 
     public init(from decoder: Decoder) throws {
@@ -291,7 +303,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.appearance = try c.decodeIfPresent(AppAppearance.self, forKey: .appearance) ?? .dark
         self.gesturePreset = try c.decodeIfPresent(GesturePreset.self, forKey: .gesturePreset) ?? .macNative
         self.invertZoom = try c.decodeIfPresent(Bool.self, forKey: .invertZoom) ?? false
-        self.enableTwoFingerRotate = try c.decodeIfPresent(Bool.self, forKey: .enableTwoFingerRotate) ?? false
+        self.enableTwoFingerRotate = try c.decodeIfPresent(Bool.self, forKey: .enableTwoFingerRotate) ?? true
         self.alwaysOnTop = try c.decodeIfPresent(Bool.self, forKey: .alwaysOnTop) ?? false
         self.showCanvasGrid = try c.decodeIfPresent(Bool.self, forKey: .showCanvasGrid) ?? true
         self.compareSyncZoom = try c.decodeIfPresent(Bool.self, forKey: .compareSyncZoom) ?? true
@@ -308,5 +320,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.browserLayoutMode = try c.decodeIfPresent(BrowserLayoutMode.self, forKey: .browserLayoutMode) ?? .justified
         self.showBrowserCanvasDock = try c.decodeIfPresent(Bool.self, forKey: .showBrowserCanvasDock) ?? true
         self.recentContainerPaths = try c.decodeIfPresent([String].self, forKey: .recentContainerPaths) ?? []
+        self.enableSoundEffects = try c.decodeIfPresent(Bool.self, forKey: .enableSoundEffects) ?? true
+        let vol = try c.decodeIfPresent(Double.self, forKey: .soundEffectsVolume) ?? 0.65
+        self.soundEffectsVolume = min(max(vol, 0.0), 1.0)
+        self.enableUIAnimations = try c.decodeIfPresent(Bool.self, forKey: .enableUIAnimations) ?? true
     }
 }

@@ -273,4 +273,47 @@ internal enum CanvasDrawingHelpers {
         out.isTemplate = false
         return out
     }
+
+    // MARK: - Rotation Magnetic Snap & Formatting
+
+    /// Normalizes any angle in degrees into `[0, 360)`.
+    static func normalizedAngle360(_ degrees: Double) -> Double {
+        let mod = degrees.truncatingRemainder(dividingBy: 360.0)
+        return mod < 0 ? mod + 360.0 : mod
+    }
+
+    /// Computes shortest signed angular difference in degrees from `from` to `to` within `[-180, 180]`.
+    static func shortestAngleDelta(from: Double, to: Double) -> Double {
+        var delta = (to - from).truncatingRemainder(dividingBy: 360.0)
+        if delta > 180.0 { delta -= 360.0 }
+        if delta < -180.0 { delta += 360.0 }
+        return delta
+    }
+
+    /// Applies ±threshold° magnetic snap to `0°, 90°, 180°, 270°` unless `bypass` is true.
+    static func magneticSnapRotation(
+        _ rawDegrees: Double,
+        threshold: Double = 3.0,
+        bypass: Bool = false
+    ) -> (degrees: Double, snappedCardinal: Int?) {
+        let norm = normalizedAngle360(rawDegrees)
+        guard !bypass else { return (norm, nil) }
+        for cardinal in [0, 90, 180, 270] {
+            let diff = shortestAngleDelta(from: Double(cardinal), to: norm)
+            if abs(diff) <= threshold {
+                return (Double(cardinal), cardinal)
+            }
+        }
+        return (norm, nil)
+    }
+
+    /// Formats a clean rotation degree HUD string (e.g. `90°` when snapped, `14.5°` otherwise).
+    static func formatRotationBadge(_ degrees: Double, isSnapped: Bool) -> String {
+        let norm = normalizedAngle360(degrees)
+        let display = norm >= 359.95 ? 0.0 : norm
+        if isSnapped || abs(display - display.rounded()) < 0.05 {
+            return String(format: "%.0f\u{00B0}", display.rounded())
+        }
+        return String(format: "%.1f\u{00B0}", display)
+    }
 }

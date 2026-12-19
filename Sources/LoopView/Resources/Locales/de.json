@@ -320,7 +320,7 @@
   "help.trackpad.swipe.title": "Horizontales Wischen zum Blättern",
   "help.trackpad.swipe.desc": "Wenn ein Bild im Browser an das Fenster angepasst ist, wische mit zwei Fingern nach links oder rechts zum nächsten Bild.",
   "help.trackpad.rotate.title": "Zwei-Finger-Drehung auf der Leinwand",
-  "help.trackpad.rotate.desc": "Drehe zwei Finger über einem ausgewählten Leinwandbild, um es frei zu rotieren, sofern in den Einstellungen aktiviert.",
+  "help.trackpad.rotate.desc": "Drehe zwei Finger über einem beliebigen Leinwandbild (ohne Vorklick) mit magnetischem 90°-Einrasten; halte Option gedrückt, um das Einrasten zu umgehen.",
   "help.trackpad.doubleTapRemove.title": "Zwei-Finger-Doppeltipp zum Entfernen",
   "help.trackpad.doubleTapRemove.desc": "Doppeltippe mit zwei Fingern auf ein Leinwandbild, um es sofort vom Board zu nehmen – die Datei bleibt sicher und Widerrufen ist ein Klick entfernt.",
   "help.trackpad.quickPeek.title": "Schnellvorschau in voller Auflösung",
@@ -370,5 +370,15 @@
   "canvas.menu.addFolder": "Ordner auf Leinwand importieren…",
   "canvas.menu.clearCanvas": "Leinwand leeren",
   "canvas.cleared": "%d Objekt(e) von der Leinwand geleert",
-  "inspector.canvasSelectionHint": "Wähle ein Bild auf der Leinwand aus, um seine Details anzuzeigen."
+  "inspector.canvasSelectionHint": "Wähle ein Bild auf der Leinwand aus, um seine Details anzuzeigen.",
+
+  "settings.section.feedback": "Audio & Bewegung",
+  "settings.feedback.soundEffects": "Studio-Soundeffekte",
+  "settings.feedback.soundEffects.desc": "Spielt dezentes akustisches Feedback bei Bewertungen, Leinwand-Aktionen, Winkel-Einrasten und Widerrufen.",
+  "settings.feedback.soundVolume": "Effektlautstärke",
+  "settings.feedback.soundPreview": "Vorschau",
+  "settings.feedback.animations": "Oberflächen- & Leinwand-Animationen",
+  "settings.feedback.animations.desc": "Aktiviert geschmeidige Übergänge, Zoom-Easing und Feder-Feedback (beachtet macOS „Bewegung reduzieren“).",
+  "settings.gesture.twoFingerRotate.desc": "Drehe zwei Finger über einem Leinwandbild für flüssige Rotation mit magnetischem Einrasten bei 0° / 90° / 180° / 270°.",
+  "canvas.snap.angle": "%d°"
 }

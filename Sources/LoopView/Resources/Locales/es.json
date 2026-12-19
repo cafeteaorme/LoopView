@@ -320,7 +320,7 @@
   "help.trackpad.swipe.title": "Deslizamiento horizontal para cambiar imagen",
   "help.trackpad.swipe.desc": "Cuando la imagen está ajustada a la ventana en el Explorador, desliza dos dedos a izquierda o derecha para pasar de foto.",
   "help.trackpad.rotate.title": "Rotación con dos dedos en el lienzo",
-  "help.trackpad.rotate.desc": "Gira dos dedos sobre una imagen seleccionada del lienzo para rotarla libremente cuando esta opción está activa en Ajustes.",
+  "help.trackpad.rotate.desc": "Gira dos dedos sobre cualquier imagen del lienzo (sin hacer clic antes) para rotarla con ajuste magnético cada 90°; mantén Opción para desactivar el ajuste.",
   "help.trackpad.doubleTapRemove.title": "Doble toque con dos dedos para quitar",
   "help.trackpad.doubleTapRemove.desc": "Toca dos veces con dos dedos en una imagen del lienzo para quitarla al instante sin tocar el archivo en disco, con Deshacer en un clic.",
   "help.trackpad.quickPeek.title": "Vista rápida en alta resolución",
@@ -370,5 +370,15 @@
   "canvas.menu.addFolder": "Importar carpeta al lienzo…",
   "canvas.menu.clearCanvas": "Vaciar lienzo",
   "canvas.cleared": "Se vaciaron %d elemento(s) del lienzo",
-  "inspector.canvasSelectionHint": "Selecciona una imagen en el lienzo para inspeccionar sus detalles."
+  "inspector.canvasSelectionHint": "Selecciona una imagen en el lienzo para inspeccionar sus detalles.",
+
+  "settings.section.feedback": "Sonido y movimiento",
+  "settings.feedback.soundEffects": "Efectos de sonido de estudio",
+  "settings.feedback.soundEffects.desc": "Reproduce sutiles tonos acústicos al revisar, editar en el lienzo, encajar ángulos o deshacer.",
+  "settings.feedback.soundVolume": "Volumen de efectos",
+  "settings.feedback.soundPreview": "Probar",
+  "settings.feedback.animations": "Animaciones de interfaz y lienzo",
+  "settings.feedback.animations.desc": "Activa transiciones fluidas, suavizado de zoom y respuesta elástica (respeta Reducir movimiento de macOS).",
+  "settings.gesture.twoFingerRotate.desc": "Gira dos dedos sobre cualquier imagen del lienzo para rotarla con ajuste magnético en 0° / 90° / 180° / 270°.",
+  "canvas.snap.angle": "%d°"
 }

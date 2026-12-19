@@ -31,6 +31,7 @@ public final class AppStore: ObservableObject {
     public let shortcutManager: ShortcutManager
     public let updateService: UpdateService
     public let sessionStore: SessionStore
+    public let soundService: SoundEffectService
     public let isPrimaryWindow: Bool
 
     // MARK: - Workspace & Browser State
@@ -133,10 +134,18 @@ public final class AppStore: ObservableObject {
     private var toastDismissTask: Task<Void, Never>?
     private var sessionSaveTask: Task<Void, Never>?
     private var canvasAutosaveTask: Task<Void, Never>?
+    private var containerLoadTask: Task<Void, Never>?
+    private var containerLoadToken: UInt64 = 0
+    private var lastCanvasAddSignature: (keys: [String], timestamp: CFAbsoluteTime)?
     private var cancellables = Set<AnyCancellable>()
     private var hasAttemptedSessionRestore: Bool = false
 
     // MARK: - Computed Helpers
+
+    /// Master animation gate combining user setting and macOS Reduce Motion accessibility preference.
+    public var animationsEnabled: Bool {
+        settings.enableUIAnimations && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
 
     public var activeItem: MediaItem? {
         if let id = activeItemID, let found = allItems.first(where: { $0.id == id }) {
@@ -229,12 +238,14 @@ public final class AppStore: ObservableObject {
         shortcutManager: ShortcutManager? = nil,
         updateService: UpdateService? = nil,
         sessionStore: SessionStore = .shared,
+        soundService: SoundEffectService? = nil,
         isPrimaryWindow: Bool = false
     ) {
         let resolvedL10n = l10n ?? L10n.shared
         let resolvedSettingsStore = settingsStore ?? SettingsStore.shared
         let resolvedShortcutManager = shortcutManager ?? ShortcutManager.shared
         let resolvedUpdateService = updateService ?? UpdateService.shared
+        let resolvedSoundService = soundService ?? SoundEffectService.shared
 
         self.imageLoader = imageLoader
         self.archiveService = archiveService
@@ -247,6 +258,7 @@ public final class AppStore: ObservableObject {
         self.shortcutManager = resolvedShortcutManager
         self.updateService = resolvedUpdateService
         self.sessionStore = sessionStore
+        self.soundService = resolvedSoundService
         self.isPrimaryWindow = isPrimaryWindow
         self.settings = resolvedSettingsStore.settings
 
@@ -457,6 +469,10 @@ public final class AppStore: ObservableObject {
     }
 
     public func openFolder(_ folderURL: URL, selectFileURL: URL? = nil, switchMode: Bool = true) {
+        containerLoadTask?.cancel()
+        containerLoadToken &+= 1
+        let loadToken = containerLoadToken
+
         let isDifferentContainer = currentContainerURL?.standardizedFileURL != folderURL.standardizedFileURL
         isLoadingFolder = true
         currentContainerURL = folderURL
@@ -469,7 +485,7 @@ public final class AppStore: ObservableObject {
 
         let reviewSnapshot = reviewStore
         let loader = imageLoader
-        Task.detached(priority: .userInitiated) {
+        containerLoadTask = Task.detached(priority: .userInitiated) {
             let fm = FileManager.default
             let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .isHiddenKey]
             let rawURLs = (try? fm.contentsOfDirectory(
@@ -482,6 +498,7 @@ public final class AppStore: ObservableObject {
             loaded.reserveCapacity(rawURLs.count)
 
             for fileURL in rawURLs where MediaItem.isSupportedImage(url: fileURL) {
+                if Task.isCancelled { return }
                 let values = try? fileURL.resourceValues(forKeys: Set(keys))
                 let size = Int64(values?.fileSize ?? 0)
                 let modDate = values?.contentModificationDate
@@ -499,9 +516,10 @@ public final class AppStore: ObservableObject {
                 )
             }
 
+            if Task.isCancelled { return }
             let finalLoaded = loaded
             await MainActor.run { [weak self] in
-                guard let self else { return }
+                guard let self, self.containerLoadToken == loadToken else { return }
                 self.allItems = finalLoaded
                 self.isLoadingFolder = false
                 self.applyFilters()
@@ -536,6 +554,10 @@ public final class AppStore: ObservableObject {
     }
 
     public func openArchive(_ archiveURL: URL, selectFilename: String? = nil, switchMode: Bool = true) {
+        containerLoadTask?.cancel()
+        containerLoadToken &+= 1
+        let loadToken = containerLoadToken
+
         let isDifferentContainer = currentContainerURL?.standardizedFileURL != archiveURL.standardizedFileURL
         isLoadingFolder = true
         currentContainerURL = archiveURL
@@ -545,9 +567,10 @@ public final class AppStore: ObservableObject {
 
         let archive = archiveService
         let reviewSnapshot = reviewStore
-        Task.detached(priority: .userInitiated) {
+        containerLoadTask = Task.detached(priority: .userInitiated) {
             do {
                 let entries = try archive.listImageEntries(in: archiveURL)
+                if Task.isCancelled { return }
                 let items: [MediaItem] = entries.map { entry in
                     let source = MediaSource.archiveEntry(archiveURL: archiveURL, entryPath: entry.path)
                     let review = reviewSnapshot.metadata(for: source)
@@ -560,8 +583,9 @@ public final class AppStore: ObservableObject {
                     )
                 }
 
+                if Task.isCancelled { return }
                 await MainActor.run { [weak self] in
-                    guard let self else { return }
+                    guard let self, self.containerLoadToken == loadToken else { return }
                     self.allItems = items
                     self.isLoadingFolder = false
                     if switchMode {
@@ -589,8 +613,9 @@ public final class AppStore: ObservableObject {
                     }
                 }
             } catch {
+                if Task.isCancelled { return }
                 await MainActor.run { [weak self] in
-                    guard let self else { return }
+                    guard let self, self.containerLoadToken == loadToken else { return }
                     self.isLoadingFolder = false
                     self.errorMessage = error.localizedDescription
                     self.showToast(self.l10n.t("toast.errorGeneric", error.localizedDescription))
@@ -979,6 +1004,13 @@ public final class AppStore: ObservableObject {
         applyFilters()
         objectWillChange.send()
 
+        switch status {
+        case .approved: soundService.play(.approve)
+        case .maybe: soundService.play(.maybe)
+        case .rejected: soundService.play(.reject)
+        case .none: break
+        }
+
         if shouldAdvance {
             advanceAfterReview(previousIndex: previousIndex, previousID: targets.first)
         }
@@ -1074,6 +1106,7 @@ public final class AppStore: ObservableObject {
                 } else {
                     self.activeItemID = nil
                 }
+                self.soundService.play(.trash)
                 self.showToast(
                     self.l10n.t("toast.movedToTrash", record.pairs.count),
                     canUndo: true,
@@ -1150,6 +1183,7 @@ public final class AppStore: ObservableObject {
     public func undoLastFileOperation() {
         do {
             guard try reviewStore.undoLastFileOperation() != nil else { return }
+            soundService.play(.undo)
             if let folder = currentContainerURL, !isArchiveContainer {
                 openFolder(folder)
             }
@@ -1248,6 +1282,19 @@ public final class AppStore: ObservableObject {
         autoFit: Bool = false
     ) {
         guard !items.isEmpty else { return }
+
+        // 300ms rapid-click deduplication guard to prevent accidental duplicate batches
+        let batchKeys = items.map(\.source.canonicalKey)
+        let now = CFAbsoluteTimeGetCurrent()
+        if let prev = lastCanvasAddSignature, prev.keys == batchKeys, (now - prev.timestamp) < 0.30 {
+            if switchToCanvas {
+                workspaceMode = .canvas
+            }
+            return
+        }
+        lastCanvasAddSignature = (batchKeys, now)
+
+        soundService.play(.canvasAdd)
         if switchToCanvas {
             workspaceMode = .canvas
         }
@@ -1338,6 +1385,7 @@ public final class AppStore: ObservableObject {
         }
         selectedCanvasItemIDs.removeAll()
         canvasQuickPeekItemID = nil
+        soundService.play(.canvasClear)
         showToast(
             l10n.t("canvas.cleared", count),
             canUndo: true,
@@ -1382,6 +1430,7 @@ public final class AppStore: ObservableObject {
             canvasQuickPeekItemID = nil
         }
 
+        soundService.play(.canvasRemove)
         showToast(
             l10n.t("canvas.removedFromCanvas", removedCount),
             canUndo: true,
@@ -1418,6 +1467,7 @@ public final class AppStore: ObservableObject {
             }
             syncUndoRedoFlags()
             scheduleCanvasAutosave()
+            soundService.play(.undo)
         }
     }
 

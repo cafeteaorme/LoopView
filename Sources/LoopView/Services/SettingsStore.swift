@@ -11,6 +11,8 @@ public final class SettingsStore: ObservableObject {
     private let userDefaults: UserDefaults
     private let storageKey: String
 
+    public static let twoFingerRotateMigrationKey = "looop.migrated.twoFingerRotateDefault.v13"
+
     public init(
         userDefaults: UserDefaults = .standard,
         storageKey: String = "com.ayanamid.loopview.settings.v1",
@@ -26,6 +28,16 @@ public final class SettingsStore: ObservableObject {
             self.settings = AppSettings()
         }
 
+        // One-time v1.3.0 migration: enable two-finger rotate by default once for existing v1.0-v1.2 installs
+        // while respecting any subsequent manual toggle-off.
+        if !userDefaults.bool(forKey: Self.twoFingerRotateMigrationKey) {
+            if !self.settings.enableTwoFingerRotate {
+                self.settings.enableTwoFingerRotate = true
+                persist()
+            }
+            userDefaults.set(true, forKey: Self.twoFingerRotateMigrationKey)
+        }
+
         (l10n ?? L10n.shared).setLanguage(self.settings.language)
     }
 
@@ -37,6 +49,7 @@ public final class SettingsStore: ObservableObject {
         var copy = settings
         mutate(&copy)
         copy.browserSplitRatio = min(max(copy.browserSplitRatio, 0.25), 0.80)
+        copy.soundEffectsVolume = min(max(copy.soundEffectsVolume, 0.0), 1.0)
         settings = copy
         persist()
 

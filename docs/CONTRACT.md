@@ -66,7 +66,7 @@ This document is the single source of truth for module interfaces, shared models
 - `public enum ImageExportFormat`: `.jpeg`, `.png`, `.heic`, `.tiff`
 - `public struct BatchExportOptions`: `format`, `quality`, `maxEdgePixels`, `outputDirectory`, `filenamePrefix`, `filenameSuffix`
 - `public enum BrowserLayoutMode: String, Codable, CaseIterable, Identifiable, Sendable` (v1.2.0): `.justified` (default), `.uniformGrid`, `.masonry` (`sfSymbolName`, `localizationKey`)
-- `public struct AppSettings` (v1.2.0 backward-compatible Codable): `language`, `appearance`, `gesturePreset`, `invertZoom`, `enableTwoFingerRotate`, `alwaysOnTop`, `showCanvasGrid`, `compareSyncZoom`, `thumbnailSize`, `favoriteFolders`, `recentBoardPaths`, `enableTwoFingerDoubleTapRemove` (`true`), `autoAdvanceOnReview` (`false`), `autoCheckUpdates` (`true`), `autoDownloadUpdates` (`true`), `restoreLastSession` (`true`), `browserSplitRatio` (`0.58`), `browserLayoutMode` (`.justified`), `showBrowserCanvasDock` (`true`), `recentContainerPaths` (`[]`)
+- `public struct AppSettings` (v1.3.0 backward-compatible Codable): `language`, `appearance`, `gesturePreset`, `invertZoom`, `enableTwoFingerRotate` (`true` default in v1.3.0), `alwaysOnTop`, `showCanvasGrid`, `compareSyncZoom`, `thumbnailSize`, `favoriteFolders`, `recentBoardPaths`, `enableTwoFingerDoubleTapRemove` (`true`), `autoAdvanceOnReview` (`false`), `autoCheckUpdates` (`true`), `autoDownloadUpdates` (`true`), `restoreLastSession` (`true`), `browserSplitRatio` (`0.58`), `browserLayoutMode` (`.justified`), `showBrowserCanvasDock` (`true`), `recentContainerPaths` (`[]`), `enableSoundEffects` (`true`), `soundEffectsVolume` (`0.65`, clamped `0.0...1.0`), `enableUIAnimations` (`true`)
 
 ### `ShortcutModels.swift` (v1.1.0)
 - `public enum ShortcutCategory`: `.navigation`, `.browserReview`, `.canvas`, `.viewTools`, `.fileWindow`
@@ -91,8 +91,13 @@ This document is the single source of truth for module interfaces, shared models
   - `loadDictionary(for code: String) -> [String: String]?`
   - `static func resolveSystemLocaleCode(preferredLanguages:) -> String`
   - Posts `Notification.Name.looopLanguageDidChange` on change.
-- **`SettingsStore`** (`SettingsStore.swift`, v1.1.0, `@MainActor ObservableObject`):
-  - `SettingsStore.shared`, `@Published var settings: AppSettings`, `update(_:)` — syncs settings across multiple windows.
+- **`SettingsStore`** (`SettingsStore.swift`, v1.1.0+, `@MainActor ObservableObject`):
+  - `SettingsStore.shared`, `twoFingerRotateMigrationKey` (`"looop.migrated.twoFingerRotateDefault.v13"`), `@Published var settings: AppSettings`, `update(_:)` — syncs settings across multiple windows and performs one-time v1.3.0 default migration enabling `enableTwoFingerRotate` once while respecting subsequent manual toggle-off.
+- **`SoundEffectService`** (`SoundEffectService.swift`, v1.3.0, `@MainActor NSObject, NSSoundDelegate`):
+  - `public enum StudioSoundEffect: String, CaseIterable, Sendable`: `.canvasRemove`, `.canvasAdd`, `.canvasClear`, `.approve`, `.maybe`, `.reject`, `.undo`, `.snap`, `.trash`
+  - `SoundEffectService.shared`, `cooldownInterval` (`0.045s`)
+  - `play(_ effect: StudioSoundEffect, forcePreview: Bool = false)` — procedural 44.1kHz 16-bit mono PCM WAV playback via `NSSound(data:)` respecting `enableSoundEffects` & `soundEffectsVolume` with 45ms per-effect cooldown.
+  - `nonisolated func wavData(for effect: StudioSoundEffect) -> Data` — cached in-memory WAV bytes.
 - **`ShortcutManager`** (`ShortcutManager.swift`, v1.1.0, `@MainActor ObservableObject`):
   - `ShortcutManager.shared`, custom `init(userDefaults:storageKey:)` for tests
   - `@Published var overrides: [ShortcutAction: KeyCombo]`
@@ -168,7 +173,9 @@ This document is the single source of truth for module interfaces, shared models
 - Holds tool/UI state: `showInspector`, `showSettingsSheet`, `showCropSheet`, `showBatchExportSheet`, `showHelpGuideSheet`, `showAboutUpdateSheet`, `isGrayscalePreview`, `isColorPickerActive`, `pickedColor`, `pickedColorHex`, `activeMetadata`, `activeHistogram`, `settings`, `toastMessage`, `toastCanUndo`, `toastUndoLabel`, `toastUndoAction`, `isLoadingFolder`, `errorMessage`.
 - Holds canvas state: `board`, `currentBoardURL`, `selectedCanvasItemIDs`, `canvasZoomPercent`, `canvasFitSceneTrigger`, `canvasResetZoomTrigger`, `canvasQuickPeekItemID`, `canvasQuickPeekItem`, `canUndoCanvas`, `canRedoCanvas`.
 - Holds compare state: `compareLeftItem`, `compareRightItem`, `compareLayoutMode`, `compareCurtainPosition`, `compareZoomPercent`, `compareResetViewTrigger`.
-- Services exposed: `imageLoader`, `archiveService`, `reviewStore`, `boardStore`, `editService`, `l10n`, `settingsStore`, `shortcutManager`, `updateService`, `sessionStore`.
+- Services exposed: `imageLoader`, `archiveService`, `reviewStore`, `boardStore`, `editService`, `l10n`, `settingsStore`, `shortcutManager`, `updateService`, `sessionStore`, `soundService`.
+- Computed animation gate (v1.3.0): `animationsEnabled: Bool` (`settings.enableUIAnimations && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion`).
+- Concurrency hardening (v1.3.0): `openFolder`/`openArchive` cancel prior load tasks & drop stale completions via monotonic token; `addMediaItemsToCanvas` applies a 300ms rapid-click deduplication guard keyed by item canonical keys.
 - Key methods: `openURLs(_:)`, `openFolder(_:selectFileURL:switchMode:)` (probes `pixelSize` via header, resets Compare slots on new container, records recent container), `openArchive(_:selectFilename:switchMode:)` (resets Compare slots on new container, records recent container), `removeRecentContainer(_:)`, `clearRecentContainers()`, `openBoard(from:)`, `saveBoard(to:embedImages:)`, `newEmptyBoard()`, `restoreLastSessionIfNeeded(skipIfContentLoaded:)`, `saveWindowFrame(_:)`, `savedWindowFrame()`, `promptOpenFolder()` (in Canvas mode imports folder directly to Canvas + auto-fit!), `promptAddFolderToCanvas()`, `promptOpenArchive()`, `promptOpenBoard()`, `promptSaveBoard()`, `promptAddImagesToCanvas()`, `promptMoveAllApproved()`, `selectItem(_:mode:)` (`.replace`/`.toggle`/`.range`), `selectItem(_:extending:)`, `setSelection(_:activeID:)` (marquee selection), `selectNextItem()`, `selectPreviousItem()`, `setReviewStatus(_:for:)` (works in Browser & Canvas; respects `autoAdvanceOnReview`), `setRating(_:for:)`, `setColorTag(_:for:)`, `recycleSelectedToTrash()`, `trashAllRejected()`, `moveAllApproved(to:)`, `moveSelected(to:)`, `copySelected(to:)`, `undoLastFileOperation()`, `revealInFinder(_:)`, `revealSourceInFinder(_:)`, `addFavoriteFolder(_:)`, `removeFavoriteFolder(_:)`, `sendSelectedToCanvas()`, `addMediaItemsToCanvas(_:at:switchToCanvas:showFeedback:autoFit:)`, `addURLsToCanvas(_:at:autoFitIfEmptyOrRequested:showFeedback:)`, `clearCanvas()` (undoable with clickable Undo toast), `commitCanvasMutation(recordUndo:_:)`, `updateCanvasViewport(_:)`, `removeSelectedCanvasItems()`, `removeCanvasItems(ids:)` (with clickable Undo toast!), `toggleCanvasQuickPeek()`, `dismissCanvasQuickPeek()`, `undoCanvas()`, `redoCanvas()`, `arrangeCanvasGrid(spacing:)`, `alignSelectedCanvasItems(_:)`, `normalizeSelectedCanvasItems(_:)`, `packCanvasOptimal(spacing:)`, `flipSelectedCanvasItems(horizontal:)`, `rotateSelectedCanvasItems(byDegrees:)`, `resetSelectedCanvasItemsTransform()`, `bringSelectedCanvasItemsToFront()`, `triggerCanvasFitScene()`, `compareSelectedItems()`, `setCompareLeft(_:)`, `setCompareRight(_:)`, `swapCompareItems()`, `saveTransformedCopy(of:rotateDegrees:flipH:flipV:cropRect:to:)`, `updateSettings(_:)`, `setLanguage(_:)`, `setAppearance(_:)`, `toggleAlwaysOnTop()`, `toggleGrayscale()`, `toggleColorPicker()`, `setPickedColor(_:)`, `showToast(_:canUndo:undoLabel:undoAction:)`, `performToastUndo()`.
 
 ---
@@ -580,3 +587,14 @@ All 10 JSON files under `Sources/LoopView/Resources/Locales/` (`zh-Hans.json`, `
 - `canvas.menu.clearCanvas`
 - `canvas.cleared` (format `%d`)
 - `inspector.canvasSelectionHint`
+
+### v1.3.0 Studio Sound Effects, Animations & Rotation Snap
+- `settings.section.feedback`
+- `settings.feedback.soundEffects`
+- `settings.feedback.soundEffects.desc`
+- `settings.feedback.soundVolume`
+- `settings.feedback.soundPreview`
+- `settings.feedback.animations`
+- `settings.feedback.animations.desc`
+- `settings.gesture.twoFingerRotate.desc`
+- `canvas.snap.angle` (format `%d`)

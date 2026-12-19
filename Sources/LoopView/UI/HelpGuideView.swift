@@ -98,7 +98,7 @@ public struct HelpGuideView: View {
                 ForEach(HelpGuideTab.allCases) { tab in
                     let isSelected = activeTab == tab
                     Button {
-                        withAnimation(.easeInOut(duration: 0.14)) {
+                        withAnimation(store.animationsEnabled ? .easeInOut(duration: 0.14) : nil) {
                             activeTab = tab
                         }
                     } label: {

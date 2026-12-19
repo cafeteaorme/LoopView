@@ -320,7 +320,7 @@
   "help.trackpad.swipe.title": "Balayage horizontal entre images",
   "help.trackpad.swipe.desc": "Lorsque l’image est ajustée à la fenêtre dans le Navigateur, balayez vers la gauche ou la droite à deux doigts pour changer d’image.",
   "help.trackpad.rotate.title": "Rotation à deux doigts sur le canevas",
-  "help.trackpad.rotate.desc": "Pivotez deux doigts sur une image sélectionnée du canevas pour la faire tourner librement lorsque l’option est activée.",
+  "help.trackpad.rotate.desc": "Pivotez deux doigts au-dessus d’une image du canevas (sans clic préalable) pour la faire tourner avec magnétisme tous les 90° ; maintenez Option pour ignorer le magnétisme.",
   "help.trackpad.doubleTapRemove.title": "Double toucher à deux doigts pour retirer",
   "help.trackpad.doubleTapRemove.desc": "Touchez deux fois avec deux doigts une image du canevas pour l’enlever sans toucher au fichier sur disque, avec Annuler en un clic.",
   "help.trackpad.quickPeek.title": "Aperçu rapide haute résolution",
@@ -370,5 +370,15 @@
   "canvas.menu.addFolder": "Importer un dossier dans le canevas…",
   "canvas.menu.clearCanvas": "Vider le canevas",
   "canvas.cleared": "%d élément(s) effacé(s) du canevas",
-  "inspector.canvasSelectionHint": "Sélectionnez une image sur le canevas pour inspecter ses détails."
+  "inspector.canvasSelectionHint": "Sélectionnez une image sur le canevas pour inspecter ses détails.",
+
+  "settings.section.feedback": "Audio et animations",
+  "settings.feedback.soundEffects": "Effets sonores de studio",
+  "settings.feedback.soundEffects.desc": "Joue un léger retour acoustique lors des évaluations, actions sur le canevas, alignements d’angle et annulations.",
+  "settings.feedback.soundVolume": "Volume des effets",
+  "settings.feedback.soundPreview": "Écouter",
+  "settings.feedback.animations": "Animations d’interface et du canevas",
+  "settings.feedback.animations.desc": "Active les transitions fluides, le zoom progressif et les retours souples (respecte Réduire les animations de macOS).",
+  "settings.gesture.twoFingerRotate.desc": "Pivotez deux doigts sur une image du canevas pour la faire tourner avec magnétisme à 0° / 90° / 180° / 270°.",
+  "canvas.snap.angle": "%d°"
 }

@@ -24,6 +24,8 @@ struct BrowserGridContainerView: View {
     @State private var marqueeStart: CGPoint?
     @State private var marqueeCurrent: CGPoint?
     @State private var marqueeBaseSelection: Set<String> = []
+    @State private var lastClickedItemID: String?
+    @State private var lastClickTimestamp: CFTimeInterval = 0
 
     private let gridSpacing: CGFloat = 10
     private let gridPadding: CGFloat = 12
@@ -71,7 +73,11 @@ struct BrowserGridContainerView: View {
                 .background(StudioTheme.panelBackground(scheme).opacity(0.55))
                 .onChange(of: store.activeItemID) { _, newID in
                     if let id = newID, marqueeStart == nil {
-                        withAnimation(.easeInOut(duration: 0.14)) {
+                        if store.animationsEnabled {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                proxy.scrollTo(id, anchor: .center)
+                            }
+                        } else {
                             proxy.scrollTo(id, anchor: .center)
                         }
                     }
@@ -289,6 +295,7 @@ struct BrowserGridContainerView: View {
             useDarkMatte: useDarkMatte,
             isSelected: isSelected,
             isActive: isActive,
+            animationsEnabled: store.animationsEnabled,
             imageLoader: store.imageLoader,
             l10n: l10n,
             onInstantClick: {
@@ -340,25 +347,37 @@ struct BrowserGridContainerView: View {
         )
     }
 
-    // MARK: - Zero-Delay Click & Marquee Gestures
+    // MARK: - Zero-Delay Click (Item-Identity Double-Click Guard) & Marquee Gestures
 
     private func handleCardClick(_ item: MediaItem) {
         let flags = NSEvent.modifierFlags
-        let clickCount = NSApp.currentEvent?.clickCount ?? 1
+        let hasModifier = flags.contains(.command) || flags.contains(.shift)
+        let now = CACurrentMediaTime()
 
-        if clickCount >= 2 && !flags.contains(.command) && !flags.contains(.shift) {
+        if !hasModifier,
+           item.id == lastClickedItemID,
+           (now - lastClickTimestamp) <= NSEvent.doubleClickInterval {
+            // Reset immediately so a rapid 3rd click never re-triggers expand
+            lastClickedItemID = nil
+            lastClickTimestamp = 0
             store.selectItem(item, mode: .replace)
-            withAnimation(.easeInOut(duration: 0.16)) {
+            withAnimation(store.animationsEnabled ? .spring(response: 0.24, dampingFraction: 0.86) : nil) {
                 store.isSinglePreviewExpanded = true
             }
             return
         }
 
         if flags.contains(.shift) {
+            lastClickedItemID = nil
+            lastClickTimestamp = 0
             store.selectItem(item, mode: .range)
         } else if flags.contains(.command) {
+            lastClickedItemID = nil
+            lastClickTimestamp = 0
             store.selectItem(item, mode: .toggle)
         } else {
+            lastClickedItemID = item.id
+            lastClickTimestamp = now
             store.selectItem(item, mode: .replace)
         }
     }
@@ -367,7 +386,7 @@ struct BrowserGridContainerView: View {
         guard let start = marqueeStart, let current = marqueeCurrent else { return nil }
         let w = abs(current.x - start.x)
         let h = abs(current.y - start.y)
-        guard w >= 4 || h >= 4 else { return nil }
+        guard hypot(w, h) >= 8 else { return nil }
         return CGRect(
             x: min(start.x, current.x),
             y: min(start.y, current.y),
@@ -377,13 +396,16 @@ struct BrowserGridContainerView: View {
     }
 
     private var marqueeDragGesture: some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .named("browserGridContent"))
+        DragGesture(minimumDistance: 8, coordinateSpace: .named("browserGridContent"))
             .onChanged { value in
+                guard hypot(value.translation.width, value.translation.height) >= 8 else { return }
                 if marqueeStart == nil {
                     let flags = NSEvent.modifierFlags
                     let additive = flags.contains(.shift) || flags.contains(.command)
                     marqueeBaseSelection = additive ? store.selectedItemIDs : []
                     marqueeStart = value.startLocation
+                    lastClickedItemID = nil
+                    lastClickTimestamp = 0
                 }
                 marqueeCurrent = value.location
                 guard let rect = activeMarqueeRect else { return }
@@ -428,6 +450,7 @@ private struct BrowserThumbnailCard: View {
     let useDarkMatte: Bool
     let isSelected: Bool
     let isActive: Bool
+    let animationsEnabled: Bool
     let imageLoader: ImageLoaderService
     let l10n: L10n
 
@@ -442,6 +465,7 @@ private struct BrowserThumbnailCard: View {
     let dragItemsProvider: () -> NSItemProvider
 
     @Environment(\.colorScheme) private var scheme
+    @State private var isHovering = false
 
     var body: some View {
         let innerWidth = max(cardWidth - 12, 48)
@@ -511,12 +535,28 @@ private struct BrowserThumbnailCard: View {
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .strokeBorder(
-                    isActive ? StudioTheme.accentCyan : (isSelected ? StudioTheme.accentCyan.opacity(0.58) : StudioTheme.subtleBorder(scheme)),
+                    isActive
+                    ? StudioTheme.accentCyan
+                    : (isSelected
+                        ? StudioTheme.accentCyan.opacity(0.58)
+                        : (isHovering ? StudioTheme.strongBorder(scheme) : StudioTheme.subtleBorder(scheme))),
                     lineWidth: isActive ? 2 : 1
                 )
         )
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .scaleEffect(isHovering && animationsEnabled ? 1.012 : 1.0)
+        .shadow(
+            color: isHovering && animationsEnabled ? Color.black.opacity(scheme == .dark ? 0.28 : 0.12) : Color.clear,
+            radius: isHovering && animationsEnabled ? 6 : 0,
+            x: 0,
+            y: isHovering && animationsEnabled ? 2 : 0
+        )
+        .animation(animationsEnabled ? .spring(response: 0.22, dampingFraction: 0.82) : nil, value: isHovering)
+        .animation(animationsEnabled ? .easeOut(duration: 0.14) : nil, value: isSelected)
         .contentShape(Rectangle())
+        .onHover { hovering in
+            isHovering = hovering
+        }
         .onTapGesture {
             onInstantClick()
         }

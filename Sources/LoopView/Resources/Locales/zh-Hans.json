@@ -320,7 +320,7 @@
   "help.trackpad.swipe.title": "双指左右轻扫切图",
   "help.trackpad.swipe.desc": "在浏览模式自适应窗口大小时，双指左右轻扫即可快速切换上一张/下一张图片。",
   "help.trackpad.rotate.title": "画布双指旋转参考图",
-  "help.trackpad.rotate.desc": "在设置中启用双指旋转后，可在画布中选中图片并用双指扭转自由调整角度。",
+  "help.trackpad.rotate.desc": "鼠标悬停在画布图片上（无需先点击选中）即可双指旋转，自动磁吸对齐 0°/90°/180°/270°；按住 Option 键可临时关闭吸附。",
   "help.trackpad.doubleTapRemove.title": "画布双指双击快速移除",
   "help.trackpad.doubleTapRemove.desc": "在画布图片上双指轻点两下即可将其快速移出画布——绝不触碰原文件，顶部提示条可一键撤销。",
   "help.trackpad.quickPeek.title": "画布空格键快速高清预览",
@@ -370,5 +370,15 @@
   "canvas.menu.addFolder": "导入文件夹到画布…",
   "canvas.menu.clearCanvas": "清空画布",
   "canvas.cleared": "已清空画布中的 %d 项",
-  "inspector.canvasSelectionHint": "在画布中选中一张图片即可查看详情与直方图。"
+  "inspector.canvasSelectionHint": "在画布中选中一张图片即可查看详情与直方图。",
+
+  "settings.section.feedback": "音效与动效",
+  "settings.feedback.soundEffects": "工作室交互音效",
+  "settings.feedback.soundEffects.desc": "在审片标记、画布增删、角度吸附与撤销时播放轻柔克制的质感提示音。",
+  "settings.feedback.soundVolume": "音效音量",
+  "settings.feedback.soundPreview": "试听",
+  "settings.feedback.animations": "界面与画布动效",
+  "settings.feedback.animations.desc": "启用丝滑转场、缩放缓动与弹性反馈（自动遵循 macOS「减弱动态效果」设置）。",
+  "settings.gesture.twoFingerRotate.desc": "在画布图片上双指旋转即可自由调整角度，并在 0° / 90° / 180° / 270° 处自动磁吸对齐。",
+  "canvas.snap.angle": "%d°"
 }

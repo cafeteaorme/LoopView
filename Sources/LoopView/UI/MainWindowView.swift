@@ -34,7 +34,11 @@ public struct MainWindowView: View {
                     if let toast = store.toastMessage {
                         toastBanner(message: toast)
                             .padding(.top, store.workspaceMode == .canvas ? 14 : 52)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                            .transition(
+                                store.animationsEnabled
+                                ? .move(edge: .top).combined(with: .scale(scale: 0.96)).combined(with: .opacity)
+                                : .identity
+                            )
                             .zIndex(50)
                     }
                 }
@@ -44,7 +48,7 @@ public struct MainWindowView: View {
                     Divider().overlay(StudioTheme.subtleBorder(scheme))
                     InspectorPanelView(store: store)
                         .frame(width: 284)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .transition(store.animationsEnabled ? .move(edge: .trailing).combined(with: .opacity) : .identity)
                 }
             }
         }
@@ -60,8 +64,8 @@ public struct MainWindowView: View {
             )
             .frame(width: 0, height: 0)
         )
-        .animation(.easeInOut(duration: 0.18), value: store.showInspector)
-        .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
+        .animation(store.animationsEnabled ? .spring(response: 0.26, dampingFraction: 0.86) : nil, value: store.showInspector)
+        .animation(store.animationsEnabled ? .spring(response: 0.28, dampingFraction: 0.78) : nil, value: store.toastMessage)
         .sheet(isPresented: $store.showSettingsSheet) {
             SettingsView(store: store, initialTab: requestedSettingsTab)
                 .preferredColorScheme(resolvedColorScheme)
@@ -157,7 +161,7 @@ public struct MainWindowView: View {
                     let isSelected = store.workspaceMode == mode
                     let isDropHighlight = mode == .canvas && isCanvasTabDropTargeted
                     let modeButton = Button {
-                        withAnimation(.easeInOut(duration: 0.14)) {
+                        withAnimation(store.animationsEnabled ? .easeOut(duration: 0.15) : nil) {
                             store.workspaceMode = mode
                         }
                     } label: {
@@ -546,7 +550,7 @@ public struct MainWindowView: View {
             return true
         case .toggleBrowserFullPreview:
             guard store.activeItem != nil else { return false }
-            withAnimation(.easeInOut(duration: 0.16)) {
+            withAnimation(store.animationsEnabled ? .spring(response: 0.24, dampingFraction: 0.86) : nil) {
                 store.isSinglePreviewExpanded.toggle()
             }
             return true

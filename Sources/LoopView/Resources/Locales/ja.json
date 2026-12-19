@@ -320,7 +320,7 @@
   "help.trackpad.swipe.title": "左右スワイプで画像送り",
   "help.trackpad.swipe.desc": "ブラウザーでウィンドウ全体表示の際、2本指で左右にスワイプして前後の画像を素早く切り替えられます。",
   "help.trackpad.rotate.title": "キャンバス2本指回転",
-  "help.trackpad.rotate.desc": "設定で2本指回転を有効にすると、キャンバス上の選択画像を2本指のひねり操作で自由に回転できます。",
+  "help.trackpad.rotate.desc": "キャンバス画像の上にカーソルを合わせて2本指でひねると事前クリック不要で回転でき、90°刻みでスナップします（Option キーでスナップ解除）。",
   "help.trackpad.doubleTapRemove.title": "2本指ダブルタップでキャンバスから除外",
   "help.trackpad.doubleTapRemove.desc": "キャンバス上の画像を2本指ダブルタップすると即座にボードから外せます。元ファイルは残るため安心、ワンクリックで元に戻せます。",
   "help.trackpad.quickPeek.title": "クイックピーク高解像度プレビュー",
@@ -370,5 +370,15 @@
   "canvas.menu.addFolder": "フォルダをキャンバスへ読み込む…",
   "canvas.menu.clearCanvas": "キャンバスをクリア",
   "canvas.cleared": "キャンバスから %d 件をクリアしました",
-  "inspector.canvasSelectionHint": "キャンバス上の画像を選択すると詳細情報を表示します。"
+  "inspector.canvasSelectionHint": "キャンバス上の画像を選択すると詳細情報を表示します。",
+
+  "settings.section.feedback": "サウンドとアニメーション",
+  "settings.feedback.soundEffects": "スタジオ効果音",
+  "settings.feedback.soundEffects.desc": "レビュー操作、キャンバス追加・削除、角度スナップ、取り消し時に心地よいアコースティック音を再生します。",
+  "settings.feedback.soundVolume": "効果音の音量",
+  "settings.feedback.soundPreview": "試聴",
+  "settings.feedback.animations": "UI・キャンバスアニメーション",
+  "settings.feedback.animations.desc": "滑らかなトランジション、ズームイージング、スプリング演出を有効にします（macOSの「視差効果を減らす」に自動追従）。",
+  "settings.gesture.twoFingerRotate.desc": "キャンバス上の画像を2本指でひねって滑らかに回転し、0° / 90° / 180° / 270° で心地よくスナップします。",
+  "canvas.snap.angle": "%d°"
 }

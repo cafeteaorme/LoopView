@@ -612,10 +612,13 @@ public struct BrowserView: View {
                         multiSelectionBatchBar
                             .padding(.bottom, 12)
                             .padding(.horizontal, 14)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .transition(store.animationsEnabled ? .move(edge: .bottom).combined(with: .opacity) : .identity)
                     }
                 }
-                .animation(.easeInOut(duration: 0.16), value: store.selectedItemIDs.count >= 2)
+                .animation(
+                    store.animationsEnabled ? .spring(response: 0.28, dampingFraction: 0.80) : nil,
+                    value: store.selectedItemIDs.count >= 2
+                )
             }
 
             // Bottom Collapsible Canvas Drop Dock
@@ -653,7 +656,7 @@ public struct BrowserView: View {
                     ForEach(BrowserLayoutMode.allCases) { layoutMode in
                         let isSelected = store.settings.browserLayoutMode == layoutMode
                         Button {
-                            withAnimation(.easeInOut(duration: 0.14)) {
+                            withAnimation(store.animationsEnabled ? .easeOut(duration: 0.15) : nil) {
                                 store.updateSettings { $0.browserLayoutMode = layoutMode }
                             }
                         } label: {
@@ -746,7 +749,7 @@ public struct BrowserView: View {
                 label: l10n.t("browser.preview.toggleSplit"),
                 isActive: store.isSinglePreviewExpanded
             ) {
-                withAnimation(.easeInOut(duration: 0.16)) {
+                withAnimation(store.animationsEnabled ? .spring(response: 0.24, dampingFraction: 0.86) : nil) {
                     store.isSinglePreviewExpanded.toggle()
                 }
             }
@@ -904,7 +907,7 @@ public struct BrowserView: View {
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.16)) {
+                    withAnimation(store.animationsEnabled ? .spring(response: 0.25, dampingFraction: 0.84) : nil) {
                         store.updateSettings { $0.showBrowserCanvasDock.toggle() }
                     }
                 } label: {

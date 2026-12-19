@@ -17,8 +17,8 @@ public final class CompareViewportNSView: NSView {
     private enum DragMode {
         case none
         case curtain
-        case panLeft(lastPoint: CGPoint)
-        case panRight(lastPoint: CGPoint)
+        case panLeft(startPoint: CGPoint, lastPoint: CGPoint, didMove: Bool)
+        case panRight(startPoint: CGPoint, lastPoint: CGPoint, didMove: Bool)
     }
 
     // MARK: - State
@@ -50,6 +50,7 @@ public final class CompareViewportNSView: NSView {
     private let minZoomMult: CGFloat = 0.25
     private let maxZoomMult: CGFloat = 32.0
     private let curtainHitHalfWidth: CGFloat = 14.0
+    private let dragHysteresisPt: CGFloat = 4.0
 
     // MARK: - Init
 
@@ -749,17 +750,19 @@ public final class CompareViewportNSView: NSView {
             return
         }
 
-        // Double-click toggles 100% / Fit
-        if event.clickCount == 2 {
-            toggle100PercentOrFit(at: pt)
+        // Multi-click safety: even clicks (2, 4, ...) toggle 100%/Fit; odd >= 3 safely absorbed
+        if event.clickCount >= 2 {
+            if event.clickCount % 2 == 0 {
+                toggle100PercentOrFit(at: pt)
+            }
             return
         }
 
-        // Left-drag pans viewport
+        // Left-drag pans viewport (with 4pt hysteresis)
         if isPointInLeftPane(pt) || isSynced {
-            dragMode = .panLeft(lastPoint: pt)
+            dragMode = .panLeft(startPoint: pt, lastPoint: pt, didMove: false)
         } else {
-            dragMode = .panRight(lastPoint: pt)
+            dragMode = .panRight(startPoint: pt, lastPoint: pt, didMove: false)
         }
         updateCursor()
     }
@@ -784,12 +787,26 @@ public final class CompareViewportNSView: NSView {
             store?.compareCurtainPosition = Double(nextFraction)
             isSyncingCurtainToStore = false
             needsDisplay = true
-        case .panLeft(let last):
+        case .panLeft(let startPt, let last, let didMove):
+            if !didMove {
+                guard hypot(pt.x - startPt.x, pt.y - startPt.y) >= dragHysteresisPt else { return }
+                applyPan(dx: pt.x - startPt.x, dy: pt.y - startPt.y, at: leftPaneRect().origin)
+                dragMode = .panLeft(startPoint: startPt, lastPoint: pt, didMove: true)
+                updateCursor()
+                return
+            }
             applyPan(dx: pt.x - last.x, dy: pt.y - last.y, at: leftPaneRect().origin)
-            dragMode = .panLeft(lastPoint: pt)
-        case .panRight(let last):
+            dragMode = .panLeft(startPoint: startPt, lastPoint: pt, didMove: true)
+        case .panRight(let startPt, let last, let didMove):
+            if !didMove {
+                guard hypot(pt.x - startPt.x, pt.y - startPt.y) >= dragHysteresisPt else { return }
+                applyPan(dx: pt.x - startPt.x, dy: pt.y - startPt.y, at: CGPoint(x: rightPaneRect().midX, y: rightPaneRect().midY))
+                dragMode = .panRight(startPoint: startPt, lastPoint: pt, didMove: true)
+                updateCursor()
+                return
+            }
             applyPan(dx: pt.x - last.x, dy: pt.y - last.y, at: CGPoint(x: rightPaneRect().midX, y: rightPaneRect().midY))
-            dragMode = .panRight(lastPoint: pt)
+            dragMode = .panRight(startPoint: startPt, lastPoint: pt, didMove: true)
         }
     }
 
@@ -800,7 +817,9 @@ public final class CompareViewportNSView: NSView {
 
     public override func otherMouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        dragMode = (isPointInLeftPane(pt) || isSynced) ? .panLeft(lastPoint: pt) : .panRight(lastPoint: pt)
+        dragMode = (isPointInLeftPane(pt) || isSynced)
+            ? .panLeft(startPoint: pt, lastPoint: pt, didMove: true)
+            : .panRight(startPoint: pt, lastPoint: pt, didMove: true)
         updateCursor()
     }
 
