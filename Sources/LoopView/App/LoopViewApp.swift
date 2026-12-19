@@ -15,23 +15,77 @@ extension FocusedValues {
     }
 }
 
-/// Allocates `AppStore.shared` for the primary window and fresh independent `AppStore` instances for additional `Cmd+N` windows.
+// MARK: - Multi-Window & Active-Window External Open Tracker (V3)
+
+/// Tracks open workspace windows so Finder / Default Viewer `open` events ALWAYS route to a visible window
+/// and dedupes double delivery between `application(_:open:)` and SwiftUI `.onOpenURL`.
 @MainActor
-private enum WindowStoreAllocator {
+private enum ActiveWindowTracker {
     private static var hasClaimedPrimary = false
+    private static var openStores: [ObjectIdentifier: AppStore] = [:]
+    private static weak var mostRecentActiveStore: AppStore?
+    private static var recentOpenedPaths: [String: CFTimeInterval] = [:]
 
     static func makeWindowStore() -> AppStore {
+        let store: AppStore
         if !hasClaimedPrimary {
             hasClaimedPrimary = true
-            return AppStore.shared
+            store = AppStore.shared
+        } else {
+            store = AppStore(isPrimaryWindow: false)
         }
-        return AppStore(isPrimaryWindow: false)
+        register(store)
+        return store
     }
 
-    static func releaseIfPrimary(_ store: AppStore) {
+    static func register(_ store: AppStore) {
+        openStores[ObjectIdentifier(store)] = store
+        mostRecentActiveStore = store
+    }
+
+    static func markFocused(_ store: AppStore) {
+        openStores[ObjectIdentifier(store)] = store
+        mostRecentActiveStore = store
+    }
+
+    static func unregister(_ store: AppStore) {
+        openStores.removeValue(forKey: ObjectIdentifier(store))
         if store === AppStore.shared {
             hasClaimedPrimary = false
         }
+        if mostRecentActiveStore === store {
+            mostRecentActiveStore = openStores.values.first
+        }
+    }
+
+    static var hasVisibleWindow: Bool {
+        !openStores.isEmpty && NSApp.windows.contains(where: { $0.canBecomeMain && $0.isVisible })
+    }
+
+    static func preferredTargetStore() -> AppStore {
+        if let active = mostRecentActiveStore, openStores[ObjectIdentifier(active)] != nil {
+            return active
+        }
+        if let anyOpen = openStores.values.first {
+            return anyOpen
+        }
+        return AppStore.shared
+    }
+
+    /// Returns only URLs not already delivered within the past 200ms (avoids double-opening from AppDelegate + onOpenURL).
+    static func filterFreshURLs(_ urls: [URL]) -> [URL] {
+        let now = CACurrentMediaTime()
+        recentOpenedPaths = recentOpenedPaths.filter { (now - $0.value) < 0.25 }
+        var fresh: [URL] = []
+        for url in urls {
+            let key = url.standardizedFileURL.path
+            if let last = recentOpenedPaths[key], (now - last) < 0.20 {
+                continue
+            }
+            recentOpenedPaths[key] = now
+            fresh.append(url)
+        }
+        return fresh
     }
 }
 
@@ -87,26 +141,26 @@ final class LoopViewAppDelegate: NSObject, NSApplicationDelegate {
             }
         )
 
-        // Handle explicit Finder / CLI launch URLs first; otherwise restore last session if enabled
         var openedExplicitLaunchContent = false
         if !pendingOpenURLs.isEmpty {
-            let urls = pendingOpenURLs
+            let urls = ActiveWindowTracker.filterFreshURLs(pendingOpenURLs)
             pendingOpenURLs.removeAll()
-            didReceiveExternalOpenURL = true
-            AppStore.shared.openURLs(urls)
-            openedExplicitLaunchContent = true
+            if !urls.isEmpty {
+                didReceiveExternalOpenURL = true
+                ActiveWindowTracker.preferredTargetStore().openURLs(urls)
+                openedExplicitLaunchContent = true
+            }
         } else {
-            let cliURLs = parseCommandLineFileURLs()
+            let cliURLs = ActiveWindowTracker.filterFreshURLs(parseCommandLineFileURLs())
             if !cliURLs.isEmpty {
                 didReceiveExternalOpenURL = true
-                AppStore.shared.openURLs(cliURLs)
+                ActiveWindowTracker.preferredTargetStore().openURLs(cliURLs)
                 openedExplicitLaunchContent = true
             }
         }
 
         if !openedExplicitLaunchContent {
-            // Brief 150ms yield so macOS Finder `open -a` Apple Events (`application(_:open:)`)
-            // arriving right after launch win cleanly over session restore without racing.
+            // Brief 150ms yield so macOS Finder `open -a` / Default Viewer Apple Events arriving right after launch win cleanly
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 guard let self, !self.didReceiveExternalOpenURL else { return }
@@ -136,14 +190,25 @@ final class LoopViewAppDelegate: NSObject, NSApplicationDelegate {
         guard !urls.isEmpty else { return }
         didReceiveExternalOpenURL = true
         if didFinishLaunching {
-            AppStore.shared.openURLs(urls)
+            let fresh = ActiveWindowTracker.filterFreshURLs(urls)
+            guard !fresh.isEmpty else { return }
+
+            let target = ActiveWindowTracker.preferredTargetStore()
+            target.openURLs(fresh)
             NSApp.activate(ignoringOtherApps: true)
-            for window in NSApp.windows where window.canBecomeMain {
-                window.makeKeyAndOrderFront(nil)
+
+            if let visibleMain = NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible }) {
+                visibleMain.makeKeyAndOrderFront(nil)
+            } else if let anyMain = NSApp.windows.first(where: { $0.canBecomeMain }) {
+                anyMain.makeKeyAndOrderFront(nil)
             }
         } else {
             pendingOpenURLs.append(contentsOf: urls)
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        ReviewStore.shared.flushSync()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -195,9 +260,10 @@ private struct WorkspaceWindowHost: View {
     @StateObject private var store: AppStore
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var settingsStore = SettingsStore.shared
+    @Environment(\.controlActiveState) private var controlActiveState
 
     init() {
-        _store = StateObject(wrappedValue: WindowStoreAllocator.makeWindowStore())
+        _store = StateObject(wrappedValue: ActiveWindowTracker.makeWindowStore())
     }
 
     var body: some View {
@@ -208,8 +274,22 @@ private struct WorkspaceWindowHost: View {
             .preferredColorScheme(resolvedColorScheme)
             .frame(minWidth: 1020, minHeight: 660)
             .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+            .onOpenURL { url in
+                let fresh = ActiveWindowTracker.filterFreshURLs([url])
+                if !fresh.isEmpty {
+                    store.openURLs(fresh)
+                }
+            }
+            .onAppear {
+                ActiveWindowTracker.register(store)
+            }
+            .onChange(of: controlActiveState) { _, newState in
+                if newState == .key || newState == .active {
+                    ActiveWindowTracker.markFocused(store)
+                }
+            }
             .onDisappear {
-                WindowStoreAllocator.releaseIfPrimary(store)
+                ActiveWindowTracker.unregister(store)
             }
     }
 
@@ -243,8 +323,8 @@ struct LoopViewApp: App {
         }
 
         Settings {
-            SettingsView(store: AppStore.shared)
-                .environmentObject(AppStore.shared)
+            SettingsView(store: ActiveWindowTracker.preferredTargetStore())
+                .environmentObject(ActiveWindowTracker.preferredTargetStore())
                 .environmentObject(l10n)
                 .preferredColorScheme(resolvedColorScheme)
         }
@@ -259,7 +339,7 @@ struct LoopViewApp: App {
     }
 }
 
-// MARK: - Native Menu Bar Commands (Active-Window Routed)
+// MARK: - Native Menu Bar Commands (Active-Window Routed & Hazard-Safe)
 
 struct LoopViewCommands: Commands {
     @FocusedValue(\.activeAppStore) private var focusedStore
@@ -267,7 +347,7 @@ struct LoopViewCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     private var store: AppStore {
-        focusedStore ?? AppStore.shared
+        focusedStore ?? ActiveWindowTracker.preferredTargetStore()
     }
 
     var body: some Commands {
@@ -306,7 +386,7 @@ struct LoopViewCommands: Commands {
             Button(l10n.t("menu.file.newBoard")) {
                 store.newEmptyBoard()
             }
-            .keyboardShortcut("n", modifiers: [.command, .shift])
+            .keyboardShortcut("b", modifiers: [.command, .shift])
 
             Button(l10n.t("menu.file.openBoard")) {
                 store.promptOpenBoard()
@@ -461,11 +541,13 @@ struct LoopViewCommands: Commands {
 
             Divider()
 
+            // CRITICAL safety: NEVER trash Browser files while user is in Canvas mode!
             Button(l10n.t("menu.review.moveToTrash")) {
+                guard store.workspaceMode == .browser else { return }
                 store.recycleSelectedToTrash()
             }
             .keyboardShortcut(.delete, modifiers: [.command])
-            .disabled(store.selectedItems.isEmpty)
+            .disabled(store.workspaceMode == .canvas || store.selectedItems.isEmpty || store.isArchiveContainer)
         }
 
         CommandGroup(replacing: .help) {

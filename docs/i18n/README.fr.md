@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.3.0-0A84FF?style=flat-square" alt="Version v1.3.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -77,7 +77,7 @@
 </p>
 
 - **Audio de studio procédural sans fichier externe** : Sons acoustiques subtils synthétisés en mémoire (44,1 kHz) pour les évaluations, actions du canevas, alignements à 90° et annulations—avec interrupteur, curseur de volume et écoute directe.
-- **Contrôle global des animations et 10 langues instantanées** : Activez ou désactivez les animations à 120 ips (respecte *Réduire les animations* de macOS), changez parmi **10 langues** sans redémarrer et profitez des mises à jour GitHub Releases vérifiées par SHA-256.
+- **Animations fluides, visionneuse par défaut et 10 langues instantanées** : Contrôlez les animations 120 ips (respecte *Réduire les animations* de macOS), basculez entre **10 langues** sans redémarrer, définissez LoopView comme **visionneuse par défaut macOS** en un clic (restauration d’Aperçu incluse) et vérifiez les mises à jour GitHub Releases par SHA-256.
 
 ---
 
@@ -85,6 +85,7 @@
 
 - **Côte à côte et rideau partagé (`K`)** : Comparez deux images avec zoom/déplacement synchronisé ou rideau vertical coulissant, inversion G/D, aperçu niveaux de gris (`G`) et pellicule inférieure.
 - **Édition rapide non destructive et exportation par lot** : Recadrage visuel à ratio verrouillé (`Libre`, `1:1`, `4:3`, `16:9`—n’écrase jamais l’original), copies pivotées/symétrisées et exportation par lot (`JPEG`, `PNG`, `HEIC`, `TIFF`) avec réglage de qualité et redimensionnement.
+- **Moteur asynchrone sans blocage et ouverture Finder instantanée** : Décodage hors thread principal, cache LRU borné et indicateurs de chargement non bloquants pour ouvrir JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP et RAW en un double-clic.
 - **Multi-fenêtres (`Cmd+N`) et restauration de session** : Ouvrez plusieurs fenêtres indépendantes et retrouvez automatiquement votre dernier dossier, mode, répartition et brouillon de canevas au lancement.
 
 ## Installation et premier lancement (macOS Gatekeeper)

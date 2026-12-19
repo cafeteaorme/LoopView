@@ -380,5 +380,18 @@
   "settings.feedback.animations": "Oberflächen- & Leinwand-Animationen",
   "settings.feedback.animations.desc": "Aktiviert geschmeidige Übergänge, Zoom-Easing und Feder-Feedback (beachtet macOS „Bewegung reduzieren“).",
   "settings.gesture.twoFingerRotate.desc": "Drehe zwei Finger über einem Leinwandbild für flüssige Rotation mit magnetischem Einrasten bei 0° / 90° / 180° / 270°.",
-  "canvas.snap.angle": "%d°"
+  "canvas.snap.angle": "%d°",
+
+  "settings.section.defaultViewer": "Standard-Bildbetrachter unter macOS",
+  "settings.defaultViewer.statusDefault": "LoopView ist derzeit dein Standard-Bildbetrachter",
+  "settings.defaultViewer.statusNotDefault": "LoopView ist derzeit nicht als Standard festgelegt",
+  "settings.defaultViewer.setAsDefault": "Als Standard festlegen",
+  "settings.defaultViewer.restorePreview": "Apple Vorschau wiederherstellen",
+  "settings.defaultViewer.desc": "Registriert LoopView als Standard-App für JPEG, PNG, WebP, HEIC, GIF, TIFF, BMP, AVIF und RAW beim Doppelklick im Finder.",
+  "toast.defaultViewerSet": "LoopView als Standard für %d von %d Bildformaten festgelegt",
+  "toast.defaultViewerRestored": "Apple Vorschau als Standard-Bildbetrachter wiederhergestellt",
+  "toast.unsupportedFiles": "Einige Dateien sind keine unterstützten Bildformate",
+  "browser.loading": "Ordner wird geladen…",
+  "canvas.importing": "Bilder werden auf die Leinwand importiert…",
+  "canvas.importingCount": "%d Bild(er) werden auf die Leinwand importiert…"
 }

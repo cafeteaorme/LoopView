@@ -2,13 +2,14 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Primary application window hosting the studio top bar, active workspace mode, collapsible inspector, and floating toasts.
+/// Primary application window hosting the studio top bar, persistent workspace modes, collapsible inspector, non-blocking loading pill, and floating toasts.
 public struct MainWindowView: View {
     @ObservedObject public var store: AppStore
     @ObservedObject private var l10n: L10n
     @ObservedObject private var updateService: UpdateService
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openWindow) private var openWindow
+    @Namespace private var modeSwitcherNS
 
     @State private var keyMonitor: Any?
     @State private var hostingWindow: NSWindow?
@@ -28,19 +29,35 @@ public struct MainWindowView: View {
 
             HStack(spacing: 0) {
                 ZStack(alignment: .top) {
-                    workspaceContent
+                    // L11: Keep BrowserView and CanvasWorkspaceView persistently mounted so switching modes
+                    // never tears down SingleImageNSView or CanvasNSView image caches!
+                    persistentWorkspaceStage
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    if let toast = store.toastMessage {
-                        toastBanner(message: toast)
-                            .padding(.top, store.workspaceMode == .canvas ? 14 : 52)
-                            .transition(
-                                store.animationsEnabled
-                                ? .move(edge: .top).combined(with: .scale(scale: 0.96)).combined(with: .opacity)
-                                : .identity
-                            )
-                            .zIndex(50)
+                    // Scoped non-blocking overlay stack (toast + canvas importing pill) — L13: animation strictly scoped here!
+                    VStack(spacing: 8) {
+                        if store.isCanvasImporting {
+                            importingProgressPill
+                                .transition(
+                                    store.animationsEnabled
+                                    ? .move(edge: .top).combined(with: .opacity)
+                                    : .identity
+                                )
+                        }
+
+                        if let toast = store.toastMessage {
+                            toastBanner(message: toast)
+                                .transition(
+                                    store.animationsEnabled
+                                    ? .move(edge: .top).combined(with: .scale(scale: 0.96)).combined(with: .opacity)
+                                    : .identity
+                                )
+                        }
                     }
+                    .padding(.top, store.workspaceMode == .canvas ? 14 : 52)
+                    .animation(store.animationsEnabled ? .spring(response: 0.28, dampingFraction: 0.78) : nil, value: store.toastMessage)
+                    .animation(store.animationsEnabled ? .easeOut(duration: 0.18) : nil, value: store.isCanvasImporting)
+                    .zIndex(50)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -51,6 +68,7 @@ public struct MainWindowView: View {
                         .transition(store.animationsEnabled ? .move(edge: .trailing).combined(with: .opacity) : .identity)
                 }
             }
+            .animation(store.animationsEnabled ? .spring(response: 0.26, dampingFraction: 0.86) : nil, value: store.showInspector)
         }
         .background(StudioTheme.windowBackground(scheme))
         .background(
@@ -64,8 +82,6 @@ public struct MainWindowView: View {
             )
             .frame(width: 0, height: 0)
         )
-        .animation(store.animationsEnabled ? .spring(response: 0.26, dampingFraction: 0.86) : nil, value: store.showInspector)
-        .animation(store.animationsEnabled ? .spring(response: 0.28, dampingFraction: 0.78) : nil, value: store.toastMessage)
         .sheet(isPresented: $store.showSettingsSheet) {
             SettingsView(store: store, initialTab: requestedSettingsTab)
                 .preferredColorScheme(resolvedColorScheme)
@@ -81,11 +97,10 @@ public struct MainWindowView: View {
             AboutAndUpdateSheet(store: store)
                 .preferredColorScheme(resolvedColorScheme)
         }
-        .sheet(isPresented: $store.showCropSheet) {
-            if let item = store.inspectedMediaItem ?? store.activeItem {
-                CropAndSaveSheet(store: store, item: item)
-                    .preferredColorScheme(resolvedColorScheme)
-            }
+        // B5: Item-bound sheet guarantees zero-content blocking sheets can NEVER attach!
+        .sheet(item: $store.cropTargetItem) { item in
+            CropAndSaveSheet(store: store, item: item)
+                .preferredColorScheme(resolvedColorScheme)
         }
         .sheet(isPresented: $store.showBatchExportSheet) {
             BatchExportSheet(store: store)
@@ -96,6 +111,27 @@ public struct MainWindowView: View {
         }
         .onDisappear {
             removeKeyboardMonitor()
+        }
+    }
+
+    // MARK: - Persistent Workspace Stage (L11)
+
+    private var persistentWorkspaceStage: some View {
+        ZStack {
+            BrowserView(store: store)
+                .opacity(store.workspaceMode == .browser ? 1 : 0)
+                .allowsHitTesting(store.workspaceMode == .browser)
+                .zIndex(store.workspaceMode == .browser ? 2 : 0)
+
+            CanvasWorkspaceView(store: store)
+                .opacity(store.workspaceMode == .canvas ? 1 : 0)
+                .allowsHitTesting(store.workspaceMode == .canvas)
+                .zIndex(store.workspaceMode == .canvas ? 2 : 0)
+
+            if store.workspaceMode == .compare {
+                CompareWorkspaceView(store: store)
+                    .zIndex(2)
+            }
         }
     }
 
@@ -155,13 +191,13 @@ public struct MainWindowView: View {
 
             Spacer(minLength: 12)
 
-            // Center: Segmented Workspace Mode Switcher (Canvas tab is also a live Drop Target!)
+            // Center: Segmented Workspace Mode Switcher with matchedGeometryEffect sliding pill + Canvas Drop Target
             HStack(spacing: 2) {
                 ForEach(AppWorkspaceMode.allCases) { mode in
                     let isSelected = store.workspaceMode == mode
                     let isDropHighlight = mode == .canvas && isCanvasTabDropTargeted
                     let modeButton = Button {
-                        withAnimation(store.animationsEnabled ? .easeOut(duration: 0.15) : nil) {
+                        withAnimation(store.animationsEnabled ? .spring(response: 0.28, dampingFraction: 0.82) : nil) {
                             store.workspaceMode = mode
                         }
                     } label: {
@@ -174,26 +210,28 @@ public struct MainWindowView: View {
                         .foregroundStyle((isSelected || isDropHighlight) ? Color.white : Color.secondary)
                         .padding(.horizontal, 11)
                         .frame(height: 26)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(
-                                    isDropHighlight
-                                    ? LinearGradient(
-                                        colors: [StudioTheme.accentCyan, StudioTheme.accentViolet],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
+                        .background {
+                            if isDropHighlight {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [StudioTheme.accentCyan, StudioTheme.accentViolet],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
                                     )
-                                    : (
-                                        isSelected
-                                        ? LinearGradient(
+                            } else if isSelected {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
                                             colors: [StudioTheme.accentCyan.opacity(0.9), StudioTheme.accentViolet.opacity(0.9)],
                                             startPoint: .topLeading,
                                             endPoint: .bottomTrailing
                                         )
-                                        : LinearGradient(colors: [.clear, .clear], startPoint: .leading, endPoint: .trailing)
                                     )
-                                )
-                        )
+                                    .matchedGeometryEffect(id: "workspaceModePill", in: modeSwitcherNS)
+                            }
+                        }
                         .overlay(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(isDropHighlight ? Color.white.opacity(0.85) : Color.clear, lineWidth: 1.5)
@@ -203,7 +241,7 @@ public struct MainWindowView: View {
 
                     if mode == .canvas {
                         modeButton
-                            .onDrop(of: [.plainText, .fileURL], isTargeted: $isCanvasTabDropTargeted) { providers in
+                            .onDrop(of: [.utf8PlainText, .plainText, .fileURL], isTargeted: $isCanvasTabDropTargeted) { providers in
                                 DropURLHelper.handleCanvasDrop(providers: providers, store: store, switchToCanvas: false)
                             }
                     } else {
@@ -343,21 +381,29 @@ public struct MainWindowView: View {
         }
     }
 
-    // MARK: - Active Workspace
+    // MARK: - Non-Blocking Canvas Importing Pill & Toast Banner
 
-    @ViewBuilder
-    private var workspaceContent: some View {
-        switch store.workspaceMode {
-        case .browser:
-            BrowserView(store: store)
-        case .canvas:
-            CanvasWorkspaceView(store: store)
-        case .compare:
-            CompareWorkspaceView(store: store)
+    private var importingProgressPill: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+            Text(store.loadingMessage ?? l10n.t("canvas.importing"))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.primary)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(
+            Capsule(style: .continuous)
+                .fill(StudioTheme.elevatedSurface(scheme))
+                .shadow(color: Color.black.opacity(0.32), radius: 10, x: 0, y: 4)
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(StudioTheme.accentCyan.opacity(0.5), lineWidth: 1)
+        )
+        .allowsHitTesting(false)
     }
-
-    // MARK: - Toast Banner (with Clickable Undo Action)
 
     private func toastBanner(message: String) -> some View {
         HStack(spacing: 10) {
@@ -418,7 +464,7 @@ public struct MainWindowView: View {
         }
     }
 
-    // MARK: - Dynamic ShortcutManager Keyboard Monitor (Per-Window Isolated)
+    // MARK: - Dynamic ShortcutManager Keyboard Monitor (Zero-Beep & Per-Window Isolated)
 
     private func installKeyboardMonitor() {
         guard keyMonitor == nil else { return }
@@ -443,33 +489,55 @@ public struct MainWindowView: View {
             return event
         }
 
-        // Never hijack typing in TextFields or open modal sheets
-        if store.showSettingsSheet || store.showCropSheet || store.showBatchExportSheet
+        // Never hijack typing in modal sheets
+        if store.showSettingsSheet || store.cropTargetItem != nil || store.showBatchExportSheet
             || store.showHelpGuideSheet || store.showAboutUpdateSheet {
             return event
         }
+
+        // B2: Only bail out for genuinely EDITABLE text fields (never read-only Inspector selectable Text!)
         let responder = event.window?.firstResponder ?? NSApp.keyWindow?.firstResponder
-        if responder is NSTextView {
+        if let tv = responder as? NSTextView, tv.isEditable {
             return event
         }
 
         let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
 
-        // Escape dismisses Canvas Quick Peek if active
-        if event.keyCode == 53 && mods.isEmpty && store.canvasQuickPeekItemID != nil {
-            store.dismissCanvasQuickPeek()
+        // B1: Escape cleanly dismisses Quick Peek, Eyedropper, or expanded Browser full-preview (ZERO beep!)
+        if event.keyCode == 53 && mods.isEmpty {
+            if store.canvasQuickPeekItemID != nil {
+                store.dismissCanvasQuickPeek()
+                return nil
+            }
+            if store.isColorPickerActive {
+                store.isColorPickerActive = false
+                return nil
+            }
+            if store.workspaceMode == .browser && store.isSinglePreviewExpanded {
+                withAnimation(store.animationsEnabled ? .spring(response: 0.24, dampingFraction: 0.86) : nil) {
+                    store.isSinglePreviewExpanded = false
+                }
+                return nil
+            }
             return nil
         }
 
-        // Cmd+A: Select All in Browser or Canvas mode
+        // CRITICAL Canvas safety: Cmd+Delete in Canvas removes selected canvas items ONLY (never reaches Browser Trash menu!)
+        if store.workspaceMode == .canvas && mods == .command && (event.keyCode == 51 || event.keyCode == 117) {
+            if !store.selectedCanvasItemIDs.isEmpty {
+                store.removeSelectedCanvasItems()
+            }
+            return nil
+        }
+
+        // Cmd+A: Select All in Browser or Canvas mode (consume cleanly in Compare too so it never beeps)
         if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "a" {
             if store.workspaceMode == .browser && !store.filteredItems.isEmpty {
                 store.selectAllFiltered()
-                return nil
             } else if store.workspaceMode == .canvas && !store.board.items.isEmpty {
                 store.selectedCanvasItemIDs = Set(store.board.items.map(\.id))
-                return nil
             }
+            return nil
         }
 
         // In Canvas mode, if CanvasNSView is first responder and bare Space is pressed
@@ -506,8 +574,10 @@ public struct MainWindowView: View {
             break
         }
 
+        // B3: Whenever a bound shortcut matches, ALWAYS consume (return nil) even if action is a no-op -> ZERO system beep!
         if let action = store.shortcutManager.matchAction(for: event, allowedActions: allowed) {
-            return dispatchShortcutAction(action, store: store) ? nil : event
+            dispatchShortcutAction(action, store: store)
+            return nil
         }
 
         // Secondary convenience in Browser mode: Up/Down arrows navigate prev/next if unbound
@@ -531,112 +601,88 @@ public struct MainWindowView: View {
         return event
     }
 
-    private func dispatchShortcutAction(_ action: ShortcutAction, store: AppStore) -> Bool {
+    private func dispatchShortcutAction(_ action: ShortcutAction, store: AppStore) {
         switch action {
         case .modeBrowser:
             store.workspaceMode = .browser
-            return true
         case .modeCanvas:
             store.workspaceMode = .canvas
-            return true
         case .modeCompare:
             store.workspaceMode = .compare
-            return true
         case .prevImage:
             store.selectPreviousItem()
-            return true
         case .nextImage:
             store.selectNextItem()
-            return true
         case .toggleBrowserFullPreview:
-            guard store.activeItem != nil else { return false }
+            guard store.activeItem != nil else { return }
             withAnimation(store.animationsEnabled ? .spring(response: 0.24, dampingFraction: 0.86) : nil) {
                 store.isSinglePreviewExpanded.toggle()
             }
-            return true
         case .markApproved:
-            guard !store.selectedItems.isEmpty else { return false }
+            guard !store.selectedItems.isEmpty else { return }
             store.setReviewStatus(.approved)
-            return true
         case .markMaybe:
-            guard !store.selectedItems.isEmpty else { return false }
+            guard !store.selectedItems.isEmpty else { return }
             store.setReviewStatus(.maybe)
-            return true
         case .markRejected:
-            guard !store.selectedItems.isEmpty else { return false }
+            guard !store.selectedItems.isEmpty else { return }
             store.setReviewStatus(.rejected)
-            return true
         case .rate0:
-            guard !store.selectedItems.isEmpty else { return false }
-            store.setRating(0); return true
+            guard !store.selectedItems.isEmpty else { return }
+            store.setRating(0)
         case .rate1:
-            guard !store.selectedItems.isEmpty else { return false }
-            store.setRating(1); return true
+            guard !store.selectedItems.isEmpty else { return }
+            store.setRating(1)
         case .rate2:
-            guard !store.selectedItems.isEmpty else { return false }
-            store.setRating(2); return true
+            guard !store.selectedItems.isEmpty else { return }
+            store.setRating(2)
         case .rate3:
-            guard !store.selectedItems.isEmpty else { return false }
-            store.setRating(3); return true
+            guard !store.selectedItems.isEmpty else { return }
+            store.setRating(3)
         case .rate4:
-            guard !store.selectedItems.isEmpty else { return false }
-            store.setRating(4); return true
+            guard !store.selectedItems.isEmpty else { return }
+            store.setRating(4)
         case .rate5:
-            guard !store.selectedItems.isEmpty else { return false }
-            store.setRating(5); return true
+            guard !store.selectedItems.isEmpty else { return }
+            store.setRating(5)
         case .moveToTrash:
-            guard !store.selectedItems.isEmpty else { return false }
+            guard store.workspaceMode == .browser, !store.selectedItems.isEmpty else { return }
             store.recycleSelectedToTrash()
-            return true
         case .sendToCanvas:
-            guard !store.selectedItems.isEmpty else { return false }
+            guard !store.selectedItems.isEmpty else { return }
             store.sendSelectedToCanvas()
-            return true
         case .compareSelected:
-            guard !store.filteredItems.isEmpty else { return false }
+            guard !store.filteredItems.isEmpty else { return }
             store.compareSelectedItems()
-            return true
         case .canvasFitScene:
             store.triggerCanvasFitScene()
-            return true
         case .canvasGridArrange:
-            guard !store.board.items.isEmpty else { return false }
+            guard !store.board.items.isEmpty else { return }
             store.arrangeCanvasGrid()
-            return true
         case .canvasNormalizeSize:
-            guard store.board.items.count >= 2 else { return false }
+            guard store.board.items.count >= 2 else { return }
             store.normalizeSelectedCanvasItems(.area)
-            return true
         case .canvasRemoveSelected:
-            guard !store.selectedCanvasItemIDs.isEmpty else { return false }
+            guard !store.selectedCanvasItemIDs.isEmpty else { return }
             store.removeSelectedCanvasItems()
-            return true
         case .canvasQuickPeek:
-            guard !store.board.items.isEmpty else { return false }
+            guard !store.board.items.isEmpty else { return }
             store.toggleCanvasQuickPeek()
-            return true
         case .toggleInspector:
             store.showInspector.toggle()
-            return true
         case .toggleGrayscale:
             store.toggleGrayscale()
-            return true
         case .toggleColorPicker:
             store.toggleColorPicker()
-            return true
         case .toggleAlwaysOnTop:
             store.toggleAlwaysOnTop()
-            return true
         case .showHelpGuide:
             store.showHelpGuideSheet = true
-            return true
         case .newWindow:
             openWindow(id: "workspace")
-            return true
         case .checkForUpdates:
             store.showAboutUpdateSheet = true
             store.updateService.checkForUpdates(silent: false)
-            return true
         }
     }
 }
@@ -691,26 +737,22 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
             detach()
             attachedWindow = window
 
-            // Sync window level on attach
             window.level = store.settings.alwaysOnTop ? .floating : .normal
 
-            // Prevent macOS SwiftUI from auto-focusing the sidebar search TextField on launch
-            // so single-key shortcuts ('?', 'I', 'G', 'P', 'X', etc.) work immediately.
             if !didClearInitialFocus {
                 didClearInitialFocus = true
                 DispatchQueue.main.async { [weak window] in
-                    if let win = window, win.firstResponder is NSTextView {
+                    if let win = window, let tv = win.firstResponder as? NSTextView, tv.isEditable {
                         win.makeFirstResponder(nil)
                     }
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak window] in
-                    if let win = window, win.firstResponder is NSTextView {
+                    if let win = window, let tv = win.firstResponder as? NSTextView, tv.isEditable {
                         win.makeFirstResponder(nil)
                     }
                 }
             }
 
-            // Restore saved frame for primary window when session restore is enabled
             if store.isPrimaryWindow && !didRestoreFrame && store.settings.restoreLastSession,
                let savedFrame = store.savedWindowFrame(),
                savedFrame.width >= 900, savedFrame.height >= 560 {

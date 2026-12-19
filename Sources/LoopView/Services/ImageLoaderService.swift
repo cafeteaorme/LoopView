@@ -14,6 +14,23 @@ private final class CGImageBox: NSObject {
     }
 }
 
+private final class DecodeCancelBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _cancelled
+    }
+
+    func cancel() {
+        lock.lock()
+        _cancelled = true
+        lock.unlock()
+    }
+}
+
 /// High-performance asynchronous image loader with in-memory + ~200 MB LRU disk thumbnail cache,
 /// cancellable decoding, neighbor prefetching, EXIF/histogram analyzer, and pixel color sampler.
 public final class ImageLoaderService: @unchecked Sendable {
@@ -27,6 +44,7 @@ public final class ImageLoaderService: @unchecked Sendable {
     public let diskCacheDirectory: URL
     private let maxDiskCacheBytes: Int64
     private let diskQueue = DispatchQueue(label: "com.ayanamid.loopview.thumbDiskCache", qos: .utility)
+    private let decodeQueue = DispatchQueue(label: "com.ayanamid.loopview.imageDecode", qos: .userInitiated, attributes: .concurrent)
     private let prefetchLock = NSLock()
     private var prefetchTask: Task<Void, Never>?
     private var diskWritesSincePrune: Int = 0
@@ -96,7 +114,7 @@ public final class ImageLoaderService: @unchecked Sendable {
         }.value
     }
 
-    // MARK: - Thumbnail & Full-Res Loading (Memory + Disk Cache + Cancellation)
+    // MARK: - Thumbnail & Full-Res Loading (Memory + Disk Cache + Cooperative Cancellation)
 
     public func loadThumbnail(for source: MediaSource, maxPixelSize: Int = 360) async -> NSImage? {
         let clampedSize = max(maxPixelSize, 64)
@@ -107,8 +125,13 @@ public final class ImageLoaderService: @unchecked Sendable {
 
         guard !Task.isCancelled else { return nil }
 
+        // Compute disk cache key (including FileManager attributes) off the main thread
+        let diskKey = await runCancellableDecode { [self] in
+            self.computeDiskCacheKey(for: source, maxPixelSize: clampedSize)
+        }
+        guard !Task.isCancelled, let diskKey else { return nil }
+
         // Check LRU disk thumbnail cache before hitting full image source
-        let diskKey = computeDiskCacheKey(for: source, maxPixelSize: clampedSize)
         if let diskCG = await loadThumbnailFromDisk(cacheKey: diskKey) {
             guard !Task.isCancelled else { return nil }
             let nsImage = NSImage(cgImage: diskCG, size: NSSize(width: diskCG.width, height: diskCG.height))
@@ -157,8 +180,7 @@ public final class ImageLoaderService: @unchecked Sendable {
         }
         guard !Task.isCancelled else { return nil }
 
-        let loaded: CGImage? = await Task.detached(priority: .userInitiated) { [archiveService] in
-            guard !Task.isCancelled else { return nil }
+        let loaded: CGImage? = await runCancellableDecode { [archiveService] in
             let imageSource: CGImageSource?
             switch source {
             case .file(let url):
@@ -168,14 +190,13 @@ public final class ImageLoaderService: @unchecked Sendable {
                 guard let data = try? archiveService.extractEntry(path: entryPath, from: archiveURL) else {
                     return nil
                 }
-                guard !Task.isCancelled else { return nil }
                 let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
                 imageSource = CGImageSourceCreateWithData(data as CFData, opts as CFDictionary)
             }
 
-            guard !Task.isCancelled, let src = imageSource else { return nil }
+            guard let src = imageSource else { return nil }
             return Self.decodeCGImage(from: src, maxPixelSize: maxPixelSize)
-        }.value
+        }
 
         guard !Task.isCancelled else { return nil }
         if let img = loaded {
@@ -183,6 +204,30 @@ public final class ImageLoaderService: @unchecked Sendable {
             cgImageCache.setObject(CGImageBox(img), forKey: key, cost: cost)
         }
         return loaded
+    }
+
+    /// Runs a synchronous decode closure on `decodeQueue` while cooperatively honoring parent Swift `Task` cancellation.
+    private func runCancellableDecode<T: Sendable>(_ work: @escaping @Sendable () -> T?) async -> T? {
+        guard !Task.isCancelled else { return nil }
+        let cancelBox = DecodeCancelBox()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                decodeQueue.async {
+                    if cancelBox.isCancelled {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    let result = work()
+                    if cancelBox.isCancelled {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    continuation.resume(returning: result)
+                }
+            }
+        } onCancel: {
+            cancelBox.cancel()
+        }
     }
 
     /// Loads a `CGImage` for a `CanvasItem`, falling back to `embeddedImageBase64` if the original file is unavailable.
@@ -194,16 +239,16 @@ public final class ImageLoaderService: @unchecked Sendable {
               let data = Data(base64Encoded: b64) else {
             return nil
         }
-        return await Task.detached(priority: .userInitiated) {
-            guard !Task.isCancelled,
-                  let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return await runCancellableDecode {
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
             return Self.decodeCGImage(from: src, maxPixelSize: maxPixelSize)
-        }.value
+        }
     }
 
-    // MARK: - Neighbor Prefetching (±radius)
+    // MARK: - Neighbor Prefetching (±radius, Screen-Sized Only, Concurrency <= 2)
 
-    /// Cancels any previous prefetch and warms `±radius` neighbor thumbnails and full-res images on background priority.
+    /// Cancels any previous prefetch and warms `±radius` neighbor grid thumbnails (360px) and
+    /// screen-sized previews (1600px, never full-res) with concurrency capped at 2.
     public func prefetchAround(index: Int, in items: [MediaItem], radius: Int = 3) {
         guard !items.isEmpty, index >= 0, index < items.count, radius > 0 else { return }
 
@@ -219,13 +264,40 @@ public final class ImageLoaderService: @unchecked Sendable {
 
         prefetchLock.lock()
         prefetchTask?.cancel()
-        prefetchTask = Task.detached(priority: .background) { [weak self] in
+        prefetchTask = Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            for source in neighborSources {
-                if Task.isCancelled { return }
-                _ = await self.loadThumbnail(for: source, maxPixelSize: 360)
-                if Task.isCancelled { return }
-                _ = await self.loadCGImage(for: source, maxPixelSize: nil)
+            let maxConcurrent = 2
+            await withTaskGroup(of: Void.self) { group in
+                var iterator = neighborSources.makeIterator()
+                var active = 0
+
+                while active < maxConcurrent, let nextSource = iterator.next() {
+                    if Task.isCancelled { break }
+                    active += 1
+                    group.addTask(priority: .utility) { [weak self] in
+                        guard let self, !Task.isCancelled else { return }
+                        _ = await self.loadThumbnail(for: nextSource, maxPixelSize: 360)
+                        guard !Task.isCancelled else { return }
+                        _ = await self.loadCGImage(for: nextSource, maxPixelSize: 1600)
+                    }
+                }
+
+                while await group.next() != nil {
+                    active -= 1
+                    if Task.isCancelled {
+                        group.cancelAll()
+                        break
+                    }
+                    if let nextSource = iterator.next() {
+                        active += 1
+                        group.addTask(priority: .utility) { [weak self] in
+                            guard let self, !Task.isCancelled else { return }
+                            _ = await self.loadThumbnail(for: nextSource, maxPixelSize: 360)
+                            guard !Task.isCancelled else { return }
+                            _ = await self.loadCGImage(for: nextSource, maxPixelSize: 1600)
+                        }
+                    }
+                }
             }
         }
         prefetchLock.unlock()
@@ -650,22 +722,43 @@ public final class ImageLoaderService: @unchecked Sendable {
         return PickedColor(r: Int(pixel[0]), g: Int(pixel[1]), b: Int(pixel[2]), a: a)
     }
 
+    /// Converts an image to Rec.709 grayscale while preserving its original alpha channel (safe for transparent PNG/WebP).
     public func makeGrayscaleImage(from image: CGImage) -> CGImage? {
         let w = image.width
         let h = image.height
-        let graySpace = CGColorSpaceCreateDeviceGray()
-        guard let ctx = CGContext(
-            data: nil,
-            width: w,
-            height: h,
-            bitsPerComponent: 8,
-            bytesPerRow: w,
-            space: graySpace,
-            bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else {
+        guard w > 0, h > 0 else { return nil }
+
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                data: &pixels,
+                width: w,
+                height: h,
+                bitsPerComponent: 8,
+                bytesPerRow: w * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+              ) else {
             return nil
         }
+
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        let totalBytes = w * h * 4
+        var i = 0
+        while i < totalBytes {
+            let r = Int(pixels[i])
+            let g = Int(pixels[i + 1])
+            let b = Int(pixels[i + 2])
+            // Integer Rec.709 approximation: (54*R + 183*G + 19*B) >> 8 (premultiplied-safe linear transform!)
+            let lum = UInt8((54 * r + 183 * g + 19 * b) >> 8)
+            pixels[i] = lum
+            pixels[i + 1] = lum
+            pixels[i + 2] = lum
+            // pixels[i + 3] alpha preserved verbatim
+            i += 4
+        }
+
         return ctx.makeImage()
     }
 

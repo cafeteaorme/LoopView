@@ -380,5 +380,18 @@
   "settings.feedback.animations": "界面与画布动效",
   "settings.feedback.animations.desc": "启用丝滑转场、缩放缓动与弹性反馈（自动遵循 macOS「减弱动态效果」设置）。",
   "settings.gesture.twoFingerRotate.desc": "在画布图片上双指旋转即可自由调整角度，并在 0° / 90° / 180° / 270° 处自动磁吸对齐。",
-  "canvas.snap.angle": "%d°"
+  "canvas.snap.angle": "%d°",
+
+  "settings.section.defaultViewer": "系统默认看图软件",
+  "settings.defaultViewer.statusDefault": "LoopView 当前已是默认看图软件",
+  "settings.defaultViewer.statusNotDefault": "LoopView 当前不是系统默认看图软件",
+  "settings.defaultViewer.setAsDefault": "设为默认看图软件",
+  "settings.defaultViewer.restorePreview": "恢复苹果「预览」",
+  "settings.defaultViewer.desc": "将 LoopView 设为 JPEG、PNG、WebP、HEIC、GIF、TIFF、BMP、AVIF 与 RAW 图片的默认打开方式，在访达中双击即用 LoopView 打开。",
+  "toast.defaultViewerSet": "已将 LoopView 设为 %d / %d 种图片格式的默认应用",
+  "toast.defaultViewerRestored": "已恢复苹果「预览」为默认看图软件",
+  "toast.unsupportedFiles": "部分文件不受支持，已自动跳过",
+  "browser.loading": "正在载入图片…",
+  "canvas.importing": "正在导入图片到画布…",
+  "canvas.importingCount": "正在导入 %d 张图片到画布…"
 }

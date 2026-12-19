@@ -380,5 +380,18 @@
   "settings.feedback.animations": "Анимации интерфейса и холста",
   "settings.feedback.animations.desc": "Плавные переходы, сглаживание масштаба и упругий отклик (учитывает «Уменьшение движения» в macOS).",
   "settings.gesture.twoFingerRotate.desc": "Вращайте два пальца над любым изображением на холсте с мягкой магнитной привязкой к 0° / 90° / 180° / 270°.",
-  "canvas.snap.angle": "%d°"
+  "canvas.snap.angle": "%d°",
+
+  "settings.section.defaultViewer": "Просмотрщик изображений macOS по умолчанию",
+  "settings.defaultViewer.statusDefault": "LoopView сейчас используется по умолчанию для изображений",
+  "settings.defaultViewer.statusNotDefault": "LoopView не назначен просмотрщиком по умолчанию",
+  "settings.defaultViewer.setAsDefault": "Назначить по умолчанию",
+  "settings.defaultViewer.restorePreview": "Вернуть Apple «Просмотр»",
+  "settings.defaultViewer.desc": "Назначает LoopView приложением по умолчанию для JPEG, PNG, WebP, HEIC, GIF, TIFF, BMP, AVIF и RAW при двойном клике в Finder.",
+  "toast.defaultViewerSet": "LoopView назначен по умолчанию для %d из %d форматов изображений",
+  "toast.defaultViewerRestored": "Apple «Просмотр» возвращён в качестве просмотрщика по умолчанию",
+  "toast.unsupportedFiles": "Некоторые файлы имеют неподдерживаемый формат и были пропущены",
+  "browser.loading": "Загрузка папки…",
+  "canvas.importing": "Импорт изображений на холст…",
+  "canvas.importingCount": "Импорт изображений на холст: %d…"
 }

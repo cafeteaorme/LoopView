@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.3.0-0A84FF?style=flat-square" alt="Version v1.3.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -77,7 +77,7 @@
 </p>
 
 - **Zero-Dependency Procedural Studio Audio**: Subtle, warm 44.1kHz acoustic cues synthesized in memory for approvals, canvas actions, 90° angle snaps, and undo—with master toggle, volume slider, and instant preview button.
-- **Master Animation Control & 10 Live Languages**: Toggle 120fps UI and Canvas animations anytime (automatically respects macOS *Reduce Motion*), switch among all **10 languages** instantly without restarting, and check for SHA-256 verified updates directly from GitHub Releases.
+- **Master Animation Control & 10 Live Languages**: Toggle 120fps UI and Canvas animations anytime (with `matchedGeometryEffect` sliding pills and automatic macOS *Reduce Motion* support), switch among all **10 languages** instantly without restarting, set LoopView as your **Default macOS Image Viewer** in one click (with instant Apple Preview restore), and check for SHA-256 verified updates directly from GitHub Releases.
 
 ---
 
@@ -85,6 +85,7 @@
 
 - **Side-by-Side & Split Curtain Compare (`K`)**: Inspect fine differences between two images with synchronized zoom/pan or a draggable vertical split curtain, instant L/R swap, grayscale toggle (`G`), and bottom filmstrip slot assignment.
 - **Non-Destructive Quick Edit & Batch Export**: Aspect-locked visual Crop & Save As (`Free`, `1:1`, `4:3`, `16:9`—never overwrites originals), instant 90° rotate/flip copies, and multi-format Batch Export (`JPEG`, `PNG`, `HEIC`, `TIFF`) with quality and max long-edge resize.
+- **Zero-Freeze Async Engine & Default Image Viewer**: Fully off-main-thread decoding, bounded LRU image caching, cooperative prefetching, non-blocking loading indicators, and instant Finder double-click opening across JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP, and RAW.
 - **Multi-Window Workspaces (`Cmd+N`) & Session Restore**: Open independent windows side by side, restore your last folder, workspace mode, split ratio, and autosaved canvas draft automatically on launch.
 
 ## Installation & First Launch (macOS Gatekeeper)

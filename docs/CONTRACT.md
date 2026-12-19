@@ -45,7 +45,7 @@ This document is the single source of truth for module interfaces, shared models
 ### `CanvasBoard.swift`
 - `public struct CanvasItem: Identifiable, Codable, Hashable, Sendable`
   - `id: UUID`, `source: MediaSource`, `displayName: String`
-  - `x`, `y`, `width`, `height`, `naturalWidth`, `naturalHeight: Double`
+  - `x`, `y`, `width`, `height`, `naturalWidth`, `naturalHeight: Double`, `fileSize: Int64` (v1.4.0 backward-compatible Codable default `0`)
   - `rotationDegrees: Double`, `flipHorizontal: Bool`, `flipVertical: Bool`, `zIndex: Int`, `opacity: Double`, `isLocked: Bool`
   - `embeddedImageBase64: String?`, `bookmarkDataBase64: String?`
   - Computed: `position: CGPoint`, `size: CGSize`, `frame: CGRect`, `center: CGPoint`, `aspectRatio: Double`
@@ -104,8 +104,13 @@ This document is the single source of truth for module interfaces, shared models
   - `combo(for:)`, `isCustomized(_:)`, `setCombo(_:for:)`, `conflicts(for:excluding:)`, `resetAction(_:)`, `resetAll()`
   - `matchAction(for event: NSEvent, allowedActions: Set<ShortcutAction>? = nil) -> ShortcutAction?`
   - `matchAction(for combo: KeyCombo, allowedActions: Set<ShortcutAction>? = nil) -> ShortcutAction?`
-- **`UpdateService`** (`UpdateService.swift`, v1.1.0, `@MainActor ObservableObject`):
-  - Canonical repo: `cafeteaorme/LoopView` (`repositoryURL`, `releasesPageURL`, `latestReleaseAPIURL`)
+- **`DefaultViewerService`** (`DefaultViewerService.swift`, v1.4.0, `@MainActor ObservableObject`):
+  - `DefaultViewerService.shared`, `managedImageContentTypes: [UTType]` (`.jpeg`, `.png`, `.webP`, `.heic`, `.gif`, `.tiff`, `.bmp`, `.rawImage`, `public.avif`)
+  - `@Published var isDefaultViewer: Bool`, `@Published var isApplying: Bool`
+  - `isLoopViewDefaultForCommonImages() -> Bool`, `refreshStatus() -> Bool`, `setLoopViewAsDefault() async -> DefaultViewerResult`, `restoreSystemPreviewAsDefault() async -> DefaultViewerResult`
+- **`UpdateService`** (`UpdateService.swift`, v1.1.0+, `@MainActor ObservableObject`):
+  - Canonical repo: `cafeteaorme/LoopView` (`repositoryURL`, `releasesPageURL`, `latestReleaseAPIURL`), fallback version `"1.4.0"`
+  - Progress callbacks throttled (`>= 1%` or `10 Hz`) to eliminate main-thread redraw storms during downloads.
   - `@Published var state: UpdateState` (`.idle`, `.checking`, `.upToDate(current:)`, `.available(ReleaseInfo)`, `.downloading(progress:release:)`, `.readyToInstall(downloadedURL:release:sha256Verified:)`, `.installing`, `.failed(String)`)
   - `currentVersion`, `lastCheckedAt`
   - `static func isNewerVersion(_ candidate: String, than current: String) -> Bool`
@@ -119,7 +124,7 @@ This document is the single source of truth for module interfaces, shared models
   - `loadSession()`, `saveSession(_:)`, `clearSession()`, `saveAutosaveBoard(_:)`, `loadAutosaveBoard()`, `clearAutosaveBoard()`
 - **`ImageLoaderService`** (`ImageLoaderService.swift`):
   - `ImageLoaderService.shared`, custom `init(archiveService:diskCacheDirectory:maxDiskCacheBytes:)` for tests
-  - Disk thumbnail cache in `~/Library/Caches/LoopView/thumbs/` (~200 MB LRU cap, SHA256-keyed), cancellable full-res decoding, `prefetchAround(index:in:radius:3)`, `cancelPrefetch()`, automatic memory-pressure cleanup
+  - Disk thumbnail cache in `~/Library/Caches/LoopView/thumbs/` (~200 MB LRU cap, SHA256-keyed off-main-thread), cooperative cancellable decoding on dedicated `decodeQueue`, screen-sized neighbor prefetching (`prefetchAround(index:in:radius:3)` decoding `360px` + `1600px` max, concurrency `<= 2`, never full-res), alpha-preserving Rec.709 `makeGrayscaleImage(from:)`, automatic memory-pressure cleanup
   - `loadThumbnail(for source: MediaSource, maxPixelSize: Int = 360) async -> NSImage?`
   - `loadFullImage(for source: MediaSource) async -> NSImage?`
   - `loadCGImage(for source: MediaSource, maxPixelSize: Int? = nil) async -> CGImage?`
@@ -134,14 +139,16 @@ This document is the single source of truth for module interfaces, shared models
   - `computeDiskCacheKey(for:maxPixelSize:)`, `diskCacheByteSize()`, `pruneDiskCacheIfNeeded()`, `clearMemoryCaches()`, `clearDiskCache()`, `clearCaches()`
 - **`ArchiveService`** (`ArchiveService.swift`):
   - `ArchiveService.shared`
+  - `mtime`/`fileSize` cache signature invalidation, encrypted-entry detection (`ArchiveError.encryptedArchiveNotSupported`), and `decodeEntryFilename(_:utf8Flag:)` with UTF-8 -> GB18030/GBK -> CP437 -> Latin1 fallback
   - `listImageEntries(in archiveURL: URL) throws -> [ArchiveEntryInfo]`
   - `extractEntry(path: String, from archiveURL: URL) throws -> Data`
   - `invalidateCache(for archiveURL: URL? = nil)`
 - **`ReviewStore`** (`ReviewStore.swift`):
   - `ReviewStore.shared`, custom `init(storageURL: URL?)` for isolated tests
-  - `metadata(for:)`, `setStatus(_:for:)`, `setRating(_:for:)`, `setColorTag(_:for:)`, `setMetadata(_:for:)`, `allRecords()`, `clearAll()`
+  - Non-blocking debounced background JSON persistence (`ioQueue`, flushes on `willTerminateNotification` or `flushSync()`)
+  - Single & batch CRUD: `metadata(for:)`, `setStatus(_:for:)`, `setStatus(_:forIDs:)`, `setRating(_:for:)`, `setRating(_:forIDs:)`, `setColorTag(_:for:)`, `setColorTag(_:forIDs:)`, `setMetadata(_:for:)`, `allRecords()`, `clearAll()`, `flushSync()`
   - `recycleToTrash(urls:) async throws -> FileOperationRecord`
-  - `moveFiles(urls:to:) throws -> FileOperationRecord`
+  - `moveFiles(urls:to:) throws -> FileOperationRecord` (preserves partial-move undo on mid-batch error)
   - `copyFiles(urls:to:) throws -> FileOperationRecord`
   - `undoLastFileOperation() throws -> FileOperationRecord?`
   - `revealInFinder(source:)`
@@ -170,12 +177,12 @@ This document is the single source of truth for module interfaces, shared models
 - Holds `workspaceMode`, `currentContainerURL`, `isArchiveContainer`, `allItems`, `filteredItems`, `selectedItemIDs`, `selectionAnchorID`, `activeItemID`, `activeItem`, `inspectedMediaItem` (v1.2.0: follows Browser/Canvas/Compare selection!), `selectedItems`, `isSinglePreviewExpanded`, `approvedCount`, `rejectedCount`, `maybeCount`.
 - `public enum BrowserSelectionMode`: `.replace`, `.toggle`, `.range`.
 - Holds filter/sort state: `filterStatus`, `filterMinRating`, `filterColorTag`, `searchQuery`, `sortOrder`.
-- Holds tool/UI state: `showInspector`, `showSettingsSheet`, `showCropSheet`, `showBatchExportSheet`, `showHelpGuideSheet`, `showAboutUpdateSheet`, `isGrayscalePreview`, `isColorPickerActive`, `pickedColor`, `pickedColorHex`, `activeMetadata`, `activeHistogram`, `settings`, `toastMessage`, `toastCanUndo`, `toastUndoLabel`, `toastUndoAction`, `isLoadingFolder`, `errorMessage`.
+- Holds tool/UI state: `showInspector` (skips Inspector extraction while hidden; refreshes on reveal), `showSettingsSheet`, `cropTargetItem: MediaItem?` + `openCropSheet(for:)` (safe `.sheet(item:)` binding preventing empty blocking sheets), `showCropSheet`, `showBatchExportSheet`, `showHelpGuideSheet`, `showAboutUpdateSheet`, `isGrayscalePreview`, `isColorPickerActive`, `pickedColor`, `pickedColorHex`, `activeMetadata`, `activeHistogram`, `settings`, `toastMessage`, `toastCanUndo`, `toastUndoLabel`, `toastUndoAction`, `isLoadingFolder`, `isCanvasImporting`, `loadingMessage`, `errorMessage`.
 - Holds canvas state: `board`, `currentBoardURL`, `selectedCanvasItemIDs`, `canvasZoomPercent`, `canvasFitSceneTrigger`, `canvasResetZoomTrigger`, `canvasQuickPeekItemID`, `canvasQuickPeekItem`, `canUndoCanvas`, `canRedoCanvas`.
 - Holds compare state: `compareLeftItem`, `compareRightItem`, `compareLayoutMode`, `compareCurtainPosition`, `compareZoomPercent`, `compareResetViewTrigger`.
-- Services exposed: `imageLoader`, `archiveService`, `reviewStore`, `boardStore`, `editService`, `l10n`, `settingsStore`, `shortcutManager`, `updateService`, `sessionStore`, `soundService`.
+- Services exposed: `imageLoader`, `archiveService`, `reviewStore`, `boardStore`, `editService`, `l10n`, `settingsStore`, `shortcutManager`, `updateService`, `sessionStore`, `soundService`, `defaultViewerService`.
 - Computed animation gate (v1.3.0): `animationsEnabled: Bool` (`settings.enableUIAnimations && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion`).
-- Concurrency hardening (v1.3.0): `openFolder`/`openArchive` cancel prior load tasks & drop stale completions via monotonic token; `addMediaItemsToCanvas` applies a 300ms rapid-click deduplication guard keyed by item canonical keys.
+- Performance & concurrency hardening (v1.4.0): zero main-thread disk I/O in `inspectedMediaItem`, `saveWindowFrame`, `saveBoard`, `addURLsToCanvas`, and `addMediaItemsToCanvas`; `activeItemID` side effects debounced ~90ms; instant target image preview when `openFolder` opens a file from Finder; `updateService.objectWillChange` not forwarded into `AppStore`; `openFolder`/`openArchive` cancel prior load tasks & drop stale completions via monotonic token; `addMediaItemsToCanvas` applies a 300ms rapid-click deduplication guard.
 - Key methods: `openURLs(_:)`, `openFolder(_:selectFileURL:switchMode:)` (probes `pixelSize` via header, resets Compare slots on new container, records recent container), `openArchive(_:selectFilename:switchMode:)` (resets Compare slots on new container, records recent container), `removeRecentContainer(_:)`, `clearRecentContainers()`, `openBoard(from:)`, `saveBoard(to:embedImages:)`, `newEmptyBoard()`, `restoreLastSessionIfNeeded(skipIfContentLoaded:)`, `saveWindowFrame(_:)`, `savedWindowFrame()`, `promptOpenFolder()` (in Canvas mode imports folder directly to Canvas + auto-fit!), `promptAddFolderToCanvas()`, `promptOpenArchive()`, `promptOpenBoard()`, `promptSaveBoard()`, `promptAddImagesToCanvas()`, `promptMoveAllApproved()`, `selectItem(_:mode:)` (`.replace`/`.toggle`/`.range`), `selectItem(_:extending:)`, `setSelection(_:activeID:)` (marquee selection), `selectNextItem()`, `selectPreviousItem()`, `setReviewStatus(_:for:)` (works in Browser & Canvas; respects `autoAdvanceOnReview`), `setRating(_:for:)`, `setColorTag(_:for:)`, `recycleSelectedToTrash()`, `trashAllRejected()`, `moveAllApproved(to:)`, `moveSelected(to:)`, `copySelected(to:)`, `undoLastFileOperation()`, `revealInFinder(_:)`, `revealSourceInFinder(_:)`, `addFavoriteFolder(_:)`, `removeFavoriteFolder(_:)`, `sendSelectedToCanvas()`, `addMediaItemsToCanvas(_:at:switchToCanvas:showFeedback:autoFit:)`, `addURLsToCanvas(_:at:autoFitIfEmptyOrRequested:showFeedback:)`, `clearCanvas()` (undoable with clickable Undo toast), `commitCanvasMutation(recordUndo:_:)`, `updateCanvasViewport(_:)`, `removeSelectedCanvasItems()`, `removeCanvasItems(ids:)` (with clickable Undo toast!), `toggleCanvasQuickPeek()`, `dismissCanvasQuickPeek()`, `undoCanvas()`, `redoCanvas()`, `arrangeCanvasGrid(spacing:)`, `alignSelectedCanvasItems(_:)`, `normalizeSelectedCanvasItems(_:)`, `packCanvasOptimal(spacing:)`, `flipSelectedCanvasItems(horizontal:)`, `rotateSelectedCanvasItems(byDegrees:)`, `resetSelectedCanvasItemsTransform()`, `bringSelectedCanvasItemsToFront()`, `triggerCanvasFitScene()`, `compareSelectedItems()`, `setCompareLeft(_:)`, `setCompareRight(_:)`, `swapCompareItems()`, `saveTransformedCopy(of:rotateDegrees:flipH:flipV:cropRect:to:)`, `updateSettings(_:)`, `setLanguage(_:)`, `setAppearance(_:)`, `toggleAlwaysOnTop()`, `toggleGrayscale()`, `toggleColorPicker()`, `setPickedColor(_:)`, `showToast(_:canUndo:undoLabel:undoAction:)`, `performToastUndo()`.
 
 ---
@@ -598,3 +605,17 @@ All 10 JSON files under `Sources/LoopView/Resources/Locales/` (`zh-Hans.json`, `
 - `settings.feedback.animations.desc`
 - `settings.gesture.twoFingerRotate.desc`
 - `canvas.snap.angle` (format `%d`)
+
+### v1.4.0 Default macOS Viewer & Async Loading States
+- `settings.section.defaultViewer`
+- `settings.defaultViewer.statusDefault`
+- `settings.defaultViewer.statusNotDefault`
+- `settings.defaultViewer.setAsDefault`
+- `settings.defaultViewer.restorePreview`
+- `settings.defaultViewer.desc`
+- `toast.defaultViewerSet` (format `%d`, `%d`)
+- `toast.defaultViewerRestored`
+- `toast.unsupportedFiles`
+- `browser.loading`
+- `canvas.importing`
+- `canvas.importingCount` (format `%d`)

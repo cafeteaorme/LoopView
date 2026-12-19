@@ -19,6 +19,8 @@ public struct CanvasItem: Identifiable, Codable, Hashable, Sendable {
     public var naturalWidth: Double
     /// Natural image pixel height.
     public var naturalHeight: Double
+    /// Cached file size in bytes so Inspector never performs sync disk I/O during SwiftUI body evaluation.
+    public var fileSize: Int64
     /// Clockwise rotation in degrees around item center.
     public var rotationDegrees: Double
     public var flipHorizontal: Bool
@@ -41,6 +43,7 @@ public struct CanvasItem: Identifiable, Codable, Hashable, Sendable {
         height: Double = 270,
         naturalWidth: Double = 360,
         naturalHeight: Double = 270,
+        fileSize: Int64 = 0,
         rotationDegrees: Double = 0,
         flipHorizontal: Bool = false,
         flipVertical: Bool = false,
@@ -59,6 +62,7 @@ public struct CanvasItem: Identifiable, Codable, Hashable, Sendable {
         self.height = max(height, 20)
         self.naturalWidth = max(naturalWidth, 1)
         self.naturalHeight = max(naturalHeight, 1)
+        self.fileSize = max(fileSize, 0)
         self.rotationDegrees = rotationDegrees
         self.flipHorizontal = flipHorizontal
         self.flipVertical = flipVertical
@@ -67,6 +71,34 @@ public struct CanvasItem: Identifiable, Codable, Hashable, Sendable {
         self.isLocked = isLocked
         self.embeddedImageBase64 = embeddedImageBase64
         self.bookmarkDataBase64 = bookmarkDataBase64
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, source, displayName, x, y, width, height, naturalWidth, naturalHeight
+        case fileSize, rotationDegrees, flipHorizontal, flipVertical, zIndex, opacity, isLocked
+        case embeddedImageBase64, bookmarkDataBase64
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(UUID.self, forKey: .id)
+        self.source = try c.decode(MediaSource.self, forKey: .source)
+        self.displayName = try c.decode(String.self, forKey: .displayName)
+        self.x = try c.decode(Double.self, forKey: .x)
+        self.y = try c.decode(Double.self, forKey: .y)
+        self.width = max(try c.decode(Double.self, forKey: .width), 20)
+        self.height = max(try c.decode(Double.self, forKey: .height), 20)
+        self.naturalWidth = max(try c.decode(Double.self, forKey: .naturalWidth), 1)
+        self.naturalHeight = max(try c.decode(Double.self, forKey: .naturalHeight), 1)
+        self.fileSize = max(try c.decodeIfPresent(Int64.self, forKey: .fileSize) ?? 0, 0)
+        self.rotationDegrees = try c.decodeIfPresent(Double.self, forKey: .rotationDegrees) ?? 0
+        self.flipHorizontal = try c.decodeIfPresent(Bool.self, forKey: .flipHorizontal) ?? false
+        self.flipVertical = try c.decodeIfPresent(Bool.self, forKey: .flipVertical) ?? false
+        self.zIndex = try c.decodeIfPresent(Int.self, forKey: .zIndex) ?? 0
+        self.opacity = min(max(try c.decodeIfPresent(Double.self, forKey: .opacity) ?? 1.0, 0.05), 1.0)
+        self.isLocked = try c.decodeIfPresent(Bool.self, forKey: .isLocked) ?? false
+        self.embeddedImageBase64 = try c.decodeIfPresent(String.self, forKey: .embeddedImageBase64)
+        self.bookmarkDataBase64 = try c.decodeIfPresent(String.self, forKey: .bookmarkDataBase64)
     }
 
     public var position: CGPoint {

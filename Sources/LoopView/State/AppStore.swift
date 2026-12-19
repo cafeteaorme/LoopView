@@ -32,6 +32,7 @@ public final class AppStore: ObservableObject {
     public let updateService: UpdateService
     public let sessionStore: SessionStore
     public let soundService: SoundEffectService
+    public let defaultViewerService: DefaultViewerService
     public let isPrimaryWindow: Bool
 
     // MARK: - Workspace & Browser State
@@ -61,16 +62,15 @@ public final class AppStore: ObservableObject {
     @Published public var activeItemID: String? {
         didSet {
             if activeItemID != oldValue {
-                if workspaceMode != .canvas {
-                    refreshActiveInspectorData()
-                }
-                prefetchNeighborsForActiveItem()
+                scheduleActiveItemSideEffects()
                 scheduleSessionSave()
             }
         }
     }
     @Published public var isSinglePreviewExpanded: Bool = false
     @Published public var isLoadingFolder: Bool = false
+    @Published public var isCanvasImporting: Bool = false
+    @Published public var loadingMessage: String?
 
     // MARK: - Filters & Sort
     @Published public var filterStatus: BrowserFilterStatus = .all { didSet { applyFilters() } }
@@ -80,9 +80,39 @@ public final class AppStore: ObservableObject {
     @Published public var sortOrder: BrowserSortOrder = .nameAsc { didSet { applyFilters() } }
 
     // MARK: - Inspector, View Flags & Modals
-    @Published public var showInspector: Bool = true
+    @Published public var showInspector: Bool = true {
+        didSet {
+            if showInspector && !oldValue {
+                refreshActiveInspectorData()
+            } else if !showInspector {
+                inspectorTask?.cancel()
+            }
+        }
+    }
     @Published public var showSettingsSheet: Bool = false
-    @Published public var showCropSheet: Bool = false
+    @Published public var cropTargetItem: MediaItem? {
+        didSet {
+            let shouldShow = cropTargetItem != nil
+            if showCropSheet != shouldShow {
+                showCropSheet = shouldShow
+            }
+        }
+    }
+    @Published public var showCropSheet: Bool = false {
+        didSet {
+            if showCropSheet {
+                if cropTargetItem == nil {
+                    if let target = inspectedMediaItem ?? activeItem {
+                        cropTargetItem = target
+                    } else {
+                        showCropSheet = false
+                    }
+                }
+            } else if cropTargetItem != nil {
+                cropTargetItem = nil
+            }
+        }
+    }
     @Published public var showBatchExportSheet: Bool = false
     @Published public var showHelpGuideSheet: Bool = false
     @Published public var showAboutUpdateSheet: Bool = false
@@ -131,6 +161,7 @@ public final class AppStore: ObservableObject {
 
     // MARK: - Internals
     private var inspectorTask: Task<Void, Never>?
+    private var activeItemSideEffectTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
     private var sessionSaveTask: Task<Void, Never>?
     private var canvasAutosaveTask: Task<Void, Never>?
@@ -183,21 +214,14 @@ public final class AppStore: ObservableObject {
             if let existing = allItems.first(where: { $0.id == key }) {
                 return existing
             }
-            var fileSize: Int64 = 0
-            var modDate: Date? = nil
-            if let url = topSelected.source.fileURL,
-               let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) {
-                fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-                modDate = attrs[.modificationDate] as? Date
-            }
             let size: CGSize? = (topSelected.naturalWidth > 0 && topSelected.naturalHeight > 0)
                 ? CGSize(width: topSelected.naturalWidth, height: topSelected.naturalHeight)
                 : nil
             return MediaItem(
                 source: topSelected.source,
                 name: topSelected.displayName,
-                fileSize: fileSize,
-                modifiedDate: modDate,
+                fileSize: topSelected.fileSize,
+                modifiedDate: nil,
                 pixelSize: size,
                 review: reviewStore.metadata(for: topSelected.source)
             )
@@ -239,6 +263,7 @@ public final class AppStore: ObservableObject {
         updateService: UpdateService? = nil,
         sessionStore: SessionStore = .shared,
         soundService: SoundEffectService? = nil,
+        defaultViewerService: DefaultViewerService? = nil,
         isPrimaryWindow: Bool = false
     ) {
         let resolvedL10n = l10n ?? L10n.shared
@@ -246,6 +271,7 @@ public final class AppStore: ObservableObject {
         let resolvedShortcutManager = shortcutManager ?? ShortcutManager.shared
         let resolvedUpdateService = updateService ?? UpdateService.shared
         let resolvedSoundService = soundService ?? SoundEffectService.shared
+        let resolvedDefaultViewerService = defaultViewerService ?? DefaultViewerService.shared
 
         self.imageLoader = imageLoader
         self.archiveService = archiveService
@@ -259,6 +285,7 @@ public final class AppStore: ObservableObject {
         self.updateService = resolvedUpdateService
         self.sessionStore = sessionStore
         self.soundService = resolvedSoundService
+        self.defaultViewerService = resolvedDefaultViewerService
         self.isPrimaryWindow = isPrimaryWindow
         self.settings = resolvedSettingsStore.settings
 
@@ -286,13 +313,13 @@ public final class AppStore: ObservableObject {
                 self?.objectWillChange.send()
             }
             .store(in: &cancellables)
+        // Note: updateService.objectWillChange is intentionally NOT forwarded into AppStore
+        // so download progress never triggers full-window or NSView redraw storms.
+    }
 
-        // Forward update state changes for toolbar/menu badge refresh
-        resolvedUpdateService.objectWillChange
-            .sink { [weak self] _ in
-                self?.objectWillChange.send()
-            }
-            .store(in: &cancellables)
+    public func openCropSheet(for item: MediaItem? = nil) {
+        guard let target = item ?? inspectedMediaItem ?? activeItem else { return }
+        cropTargetItem = target
     }
 
     // MARK: - Settings Forwarding
@@ -369,9 +396,7 @@ public final class AppStore: ObservableObject {
 
     public func saveWindowFrame(_ frame: CGRect) {
         guard isPrimaryWindow else { return }
-        var snapshot = buildSessionSnapshot()
-        snapshot.windowFrame = WindowFrameRect(frame)
-        sessionStore.saveSession(snapshot)
+        sessionStore.updateWindowFrameAsync(WindowFrameRect(frame), fallbackSnapshot: buildSessionSnapshot())
     }
 
     public func savedWindowFrame() -> CGRect? {
@@ -384,10 +409,13 @@ public final class AppStore: ObservableObject {
         sessionSaveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled, let self else { return }
-            let existingFrame = self.sessionStore.loadSession()?.windowFrame
-            var snapshot = self.buildSessionSnapshot()
-            snapshot.windowFrame = existingFrame
-            self.sessionStore.saveSession(snapshot)
+            let snapshot = self.buildSessionSnapshot()
+            let store = self.sessionStore
+            Task.detached(priority: .utility) {
+                var merged = snapshot
+                merged.windowFrame = store.loadSession()?.windowFrame
+                store.saveSession(merged)
+            }
         }
     }
 
@@ -466,6 +494,8 @@ public final class AppStore: ObservableObject {
                 return
             }
         }
+
+        showToast(l10n.t("toast.unsupportedFiles"))
     }
 
     public func openFolder(_ folderURL: URL, selectFileURL: URL? = nil, switchMode: Bool = true) {
@@ -475,6 +505,7 @@ public final class AppStore: ObservableObject {
 
         let isDifferentContainer = currentContainerURL?.standardizedFileURL != folderURL.standardizedFileURL
         isLoadingFolder = true
+        loadingMessage = l10n.t("browser.loading")
         currentContainerURL = folderURL
         isArchiveContainer = false
         errorMessage = nil
@@ -482,6 +513,30 @@ public final class AppStore: ObservableObject {
             workspaceMode = .browser
         }
         recordRecentContainer(folderURL)
+
+        // Instant single-image preview when opening a specific image (e.g. Finder double-click)
+        // while the full parent directory enumerates and probes on a background thread.
+        if let targetURL = selectFileURL, MediaItem.isSupportedImage(url: targetURL) {
+            let source = MediaSource.file(targetURL)
+            let seed = MediaItem(
+                source: source,
+                fileSize: 0,
+                modifiedDate: nil,
+                pixelSize: nil,
+                review: reviewStore.metadata(for: source)
+            )
+            allItems = [seed]
+            filteredItems = [seed]
+            selectedItemIDs = [seed.id]
+            activeItemID = seed.id
+            selectionAnchorID = seed.id
+        } else if isDifferentContainer {
+            allItems = []
+            filteredItems = []
+            selectedItemIDs = []
+            activeItemID = nil
+            selectionAnchorID = nil
+        }
 
         let reviewSnapshot = reviewStore
         let loader = imageLoader
@@ -522,6 +577,9 @@ public final class AppStore: ObservableObject {
                 guard let self, self.containerLoadToken == loadToken else { return }
                 self.allItems = finalLoaded
                 self.isLoadingFolder = false
+                if !self.isCanvasImporting {
+                    self.loadingMessage = nil
+                }
                 self.applyFilters()
 
                 if let targetURL = selectFileURL {
@@ -560,10 +618,18 @@ public final class AppStore: ObservableObject {
 
         let isDifferentContainer = currentContainerURL?.standardizedFileURL != archiveURL.standardizedFileURL
         isLoadingFolder = true
+        loadingMessage = l10n.t("browser.loading")
         currentContainerURL = archiveURL
         isArchiveContainer = true
         errorMessage = nil
         recordRecentContainer(archiveURL)
+        if isDifferentContainer {
+            allItems = []
+            filteredItems = []
+            selectedItemIDs = []
+            activeItemID = nil
+            selectionAnchorID = nil
+        }
 
         let archive = archiveService
         let reviewSnapshot = reviewStore
@@ -588,6 +654,9 @@ public final class AppStore: ObservableObject {
                     guard let self, self.containerLoadToken == loadToken else { return }
                     self.allItems = items
                     self.isLoadingFolder = false
+                    if !self.isCanvasImporting {
+                        self.loadingMessage = nil
+                    }
                     if switchMode {
                         self.workspaceMode = .browser
                     }
@@ -617,6 +686,9 @@ public final class AppStore: ObservableObject {
                 await MainActor.run { [weak self] in
                     guard let self, self.containerLoadToken == loadToken else { return }
                     self.isLoadingFolder = false
+                    if !self.isCanvasImporting {
+                        self.loadingMessage = nil
+                    }
                     self.errorMessage = error.localizedDescription
                     self.showToast(self.l10n.t("toast.errorGeneric", error.localizedDescription))
                 }
@@ -649,17 +721,27 @@ public final class AppStore: ObservableObject {
             promptSaveBoard()
             return
         }
-        do {
-            var doc = board
-            doc.name = targetURL.deletingPathExtension().lastPathComponent
-            try boardStore.save(board: doc, to: targetURL, embedImages: embedImages)
-            board = doc
-            currentBoardURL = targetURL
-            recordRecentBoard(targetURL)
-            showToast(l10n.t("toast.boardSaved"))
-        } catch {
-            errorMessage = error.localizedDescription
-            showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+        var doc = board
+        doc.name = targetURL.deletingPathExtension().lastPathComponent
+        let store = boardStore
+        let docSnapshot = doc
+        Task.detached(priority: .userInitiated) {
+            do {
+                try store.save(board: docSnapshot, to: targetURL, embedImages: embedImages)
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.board.name = docSnapshot.name
+                    self.currentBoardURL = targetURL
+                    self.recordRecentBoard(targetURL)
+                    self.showToast(self.l10n.t("toast.boardSaved"))
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.errorMessage = error.localizedDescription
+                    self.showToast(self.l10n.t("toast.errorGeneric", error.localizedDescription))
+                }
+            }
         }
     }
 
@@ -992,10 +1074,7 @@ public final class AppStore: ObservableObject {
         let shouldAdvance = settings.autoAdvanceOnReview && workspaceMode == .browser && targets.count == 1 && ids == nil
         let previousIndex = activeItemID.flatMap { id in filteredItems.firstIndex(where: { $0.id == id }) }
 
-        var updatedMap: [String: ReviewMetadata] = [:]
-        for key in targets {
-            updatedMap[key] = reviewStore.setStatus(status, for: key)
-        }
+        let updatedMap = reviewStore.setStatus(status, forIDs: targets)
         for i in allItems.indices {
             if let updated = updatedMap[allItems[i].id] {
                 allItems[i].review = updated
@@ -1022,10 +1101,7 @@ public final class AppStore: ObservableObject {
         let shouldAdvance = settings.autoAdvanceOnReview && workspaceMode == .browser && targets.count == 1 && ids == nil
         let previousIndex = activeItemID.flatMap { id in filteredItems.firstIndex(where: { $0.id == id }) }
 
-        var updatedMap: [String: ReviewMetadata] = [:]
-        for key in targets {
-            updatedMap[key] = reviewStore.setRating(rating, for: key)
-        }
+        let updatedMap = reviewStore.setRating(rating, forIDs: targets)
         for i in allItems.indices {
             if let updated = updatedMap[allItems[i].id] {
                 allItems[i].review = updated
@@ -1055,10 +1131,7 @@ public final class AppStore: ObservableObject {
     public func setColorTag(_ tag: ColorTag, for ids: Set<String>? = nil) {
         let targets = targetItemIDs(from: ids)
         guard !targets.isEmpty else { return }
-        var updatedMap: [String: ReviewMetadata] = [:]
-        for key in targets {
-            updatedMap[key] = reviewStore.setColorTag(tag, for: key)
-        }
+        let updatedMap = reviewStore.setColorTag(tag, forIDs: targets)
         for i in allItems.indices {
             if let updated = updatedMap[allItems[i].id] {
                 allItems[i].review = updated
@@ -1220,7 +1293,7 @@ public final class AppStore: ObservableObject {
     public func sendSelectedToCanvas() {
         let items = selectedItems
         guard !items.isEmpty else { return }
-        addMediaItemsToCanvas(items, switchToCanvas: true, showFeedback: true)
+        addMediaItemsToCanvas(items, switchToCanvas: true, showFeedback: true, autoFit: true)
     }
 
     public func addURLsToCanvas(
@@ -1229,48 +1302,89 @@ public final class AppStore: ObservableObject {
         autoFitIfEmptyOrRequested: Bool = false,
         showFeedback: Bool = false
     ) {
-        var collected: [MediaItem] = []
-        let fm = FileManager.default
-
-        for url in urls {
-            if MediaItem.isBoardFile(url: url) {
-                openBoard(from: url)
-                return
-            }
-            if MediaItem.isSupportedArchive(url: url) {
-                if let entries = try? archiveService.listImageEntries(in: url) {
-                    for entry in entries {
-                        let source = MediaSource.archiveEntry(archiveURL: url, entryPath: entry.path)
-                        collected.append(MediaItem(source: source, name: entry.name, fileSize: Int64(entry.uncompressedSize)))
-                    }
-                }
-                continue
-            }
-            var isDir: ObjCBool = false
-            if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-                let files = (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-                for file in files.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending })
-                where MediaItem.isSupportedImage(url: file) {
-                    let source = MediaSource.file(file)
-                    let probed = imageLoader.probePixelSize(for: source)
-                    collected.append(MediaItem(source: source, pixelSize: probed))
-                }
-            } else if MediaItem.isSupportedImage(url: url) {
-                let source = MediaSource.file(url)
-                let probed = imageLoader.probePixelSize(for: source)
-                collected.append(MediaItem(source: source, pixelSize: probed))
-            }
+        guard !urls.isEmpty else { return }
+        if let boardURL = urls.first(where: { MediaItem.isBoardFile(url: $0) }) {
+            openBoard(from: boardURL)
+            return
         }
 
-        if !collected.isEmpty {
-            let shouldFit = autoFitIfEmptyOrRequested || board.items.isEmpty
-            addMediaItemsToCanvas(
-                collected,
-                at: worldPoint,
-                switchToCanvas: false,
-                showFeedback: showFeedback,
-                autoFit: shouldFit
-            )
+        let archive = archiveService
+        let loader = imageLoader
+        let wasEmpty = board.items.isEmpty
+        isCanvasImporting = true
+        loadingMessage = l10n.t("canvas.importing")
+
+        Task.detached(priority: .userInitiated) {
+            var collected: [MediaItem] = []
+            let fm = FileManager.default
+            let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+
+            for url in urls {
+                if MediaItem.isSupportedArchive(url: url) {
+                    if let entries = try? archive.listImageEntries(in: url) {
+                        for entry in entries {
+                            let source = MediaSource.archiveEntry(archiveURL: url, entryPath: entry.path)
+                            collected.append(MediaItem(source: source, name: entry.name, fileSize: Int64(entry.uncompressedSize)))
+                        }
+                    }
+                    continue
+                }
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                    let files = (try? fm.contentsOfDirectory(
+                        at: url,
+                        includingPropertiesForKeys: Array(keys),
+                        options: [.skipsHiddenFiles]
+                    )) ?? []
+                    for file in files.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending })
+                    where MediaItem.isSupportedImage(url: file) {
+                        let vals = try? file.resourceValues(forKeys: keys)
+                        let source = MediaSource.file(file)
+                        let probed = loader.probePixelSize(for: source)
+                        collected.append(
+                            MediaItem(
+                                source: source,
+                                fileSize: Int64(vals?.fileSize ?? 0),
+                                modifiedDate: vals?.contentModificationDate,
+                                pixelSize: probed
+                            )
+                        )
+                    }
+                } else if MediaItem.isSupportedImage(url: url) {
+                    let vals = try? url.resourceValues(forKeys: keys)
+                    let source = MediaSource.file(url)
+                    let probed = loader.probePixelSize(for: source)
+                    collected.append(
+                        MediaItem(
+                            source: source,
+                            fileSize: Int64(vals?.fileSize ?? 0),
+                            modifiedDate: vals?.contentModificationDate,
+                            pixelSize: probed
+                        )
+                    )
+                }
+            }
+
+            let finalCollected = collected
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if finalCollected.isEmpty {
+                    self.isCanvasImporting = false
+                    if !self.isLoadingFolder {
+                        self.loadingMessage = nil
+                    }
+                    self.showToast(self.l10n.t("toast.unsupportedFiles"))
+                    return
+                }
+                let shouldFit = autoFitIfEmptyOrRequested || wasEmpty || self.board.items.isEmpty
+                self.addMediaItemsToCanvas(
+                    finalCollected,
+                    at: worldPoint,
+                    switchToCanvas: false,
+                    showFeedback: showFeedback,
+                    autoFit: shouldFit
+                )
+            }
         }
     }
 
@@ -1301,77 +1415,102 @@ public final class AppStore: ObservableObject {
         if showFeedback {
             showToast(l10n.t("toast.sentToCanvas", items.count))
         }
-        Task {
-            var resolvedSizes: [(MediaItem, CGSize)] = []
-            for item in items {
+
+        isCanvasImporting = true
+        loadingMessage = l10n.t("canvas.importingCount", items.count)
+        let loader = imageLoader
+        let inputItems = items
+
+        Task.detached(priority: .userInitiated) {
+            var resolvedItems: [(MediaItem, CGSize, Int64)] = []
+            resolvedItems.reserveCapacity(inputItems.count)
+
+            for item in inputItems {
+                var resolvedFileSize = item.fileSize
+                if resolvedFileSize == 0, let url = item.source.fileURL,
+                   let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                   let sz = (attrs[.size] as? NSNumber)?.int64Value {
+                    resolvedFileSize = sz
+                }
+
                 if let known = item.pixelSize, known.width > 0, known.height > 0 {
-                    resolvedSizes.append((item, known))
-                } else if let probed = imageLoader.probePixelSize(for: item.source),
+                    resolvedItems.append((item, known, resolvedFileSize))
+                } else if let probed = loader.probePixelSize(for: item.source),
                           probed.width > 0, probed.height > 0 {
-                    resolvedSizes.append((item, probed))
-                } else if let meta = await imageLoader.extractMetadata(for: item.source),
+                    resolvedItems.append((item, probed, resolvedFileSize))
+                } else if let meta = await loader.extractMetadata(for: item.source),
                           meta.pixelWidth > 0, meta.pixelHeight > 0 {
-                    resolvedSizes.append((item, CGSize(width: meta.pixelWidth, height: meta.pixelHeight)))
+                    resolvedItems.append((item, CGSize(width: meta.pixelWidth, height: meta.pixelHeight), max(resolvedFileSize, meta.fileSize)))
                 } else {
-                    resolvedSizes.append((item, CGSize(width: 800, height: 600)))
+                    resolvedItems.append((item, CGSize(width: 800, height: 600), resolvedFileSize))
                 }
             }
 
-            commitCanvasMutation { doc in
-                let maxZ = doc.items.map(\.zIndex).max() ?? 0
-                let basePoint: CGPoint
-                if let wp = worldPoint {
-                    basePoint = wp
-                } else if let bounds = doc.boundingRect {
-                    basePoint = CGPoint(x: bounds.maxX + 40, y: bounds.minY)
-                } else {
-                    basePoint = CGPoint(x: 40, y: 40)
-                }
-
-                let targetDisplayHeight: Double = 360.0
-                var cursorX = Double(basePoint.x)
-                var cursorY = Double(basePoint.y)
-                let maxRowWidth: Double = 1800.0
-                let rowStartX = cursorX
-                var rowMaxH: Double = 0
-                var addedIDs: Set<UUID> = []
-
-                for (offset, pair) in resolvedSizes.enumerated() {
-                    let (media, natSize) = pair
-                    let aspect = Double(natSize.width) / max(Double(natSize.height), 1.0)
-                    let displayH = targetDisplayHeight
-                    let displayW = max(min(displayH * aspect, 720.0), 120.0)
-                    let adjustedH = displayW / max(aspect, 0.05)
-
-                    if offset > 0 && (cursorX - rowStartX + displayW) > maxRowWidth {
-                        cursorX = rowStartX
-                        cursorY += rowMaxH + 28
-                        rowMaxH = 0
+            let finalResolved = resolvedItems
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.commitCanvasMutation { doc in
+                    let maxZ = doc.items.map(\.zIndex).max() ?? 0
+                    let basePoint: CGPoint
+                    if let wp = worldPoint {
+                        basePoint = wp
+                    } else if let bounds = doc.boundingRect {
+                        basePoint = CGPoint(x: bounds.maxX + 40, y: bounds.minY)
+                    } else {
+                        basePoint = CGPoint(x: 40, y: 40)
                     }
 
-                    let canvasItem = CanvasItem(
-                        source: media.source,
-                        displayName: media.name,
-                        x: cursorX,
-                        y: cursorY,
-                        width: displayW,
-                        height: adjustedH,
-                        naturalWidth: Double(natSize.width),
-                        naturalHeight: Double(natSize.height),
-                        zIndex: maxZ + offset + 1
-                    )
-                    doc.items.append(canvasItem)
-                    addedIDs.insert(canvasItem.id)
+                    let targetDisplayHeight: Double = 360.0
+                    var cursorX = Double(basePoint.x)
+                    var cursorY = Double(basePoint.y)
+                    let maxRowWidth: Double = 1800.0
+                    let rowStartX = cursorX
+                    var rowMaxH: Double = 0
+                    var addedIDs: Set<UUID> = []
 
-                    cursorX += displayW + 24
-                    rowMaxH = max(rowMaxH, adjustedH)
+                    for (offset, entry) in finalResolved.enumerated() {
+                        let (media, natSize, fileSize) = entry
+                        let aspect = Double(natSize.width) / max(Double(natSize.height), 1.0)
+                        let displayH = targetDisplayHeight
+                        let displayW = max(min(displayH * aspect, 720.0), 120.0)
+                        let adjustedH = displayW / max(aspect, 0.05)
+
+                        if offset > 0 && (cursorX - rowStartX + displayW) > maxRowWidth {
+                            cursorX = rowStartX
+                            cursorY += rowMaxH + 28
+                            rowMaxH = 0
+                        }
+
+                        let canvasItem = CanvasItem(
+                            source: media.source,
+                            displayName: media.name,
+                            x: cursorX,
+                            y: cursorY,
+                            width: displayW,
+                            height: adjustedH,
+                            naturalWidth: Double(natSize.width),
+                            naturalHeight: Double(natSize.height),
+                            fileSize: fileSize,
+                            zIndex: maxZ + offset + 1
+                        )
+                        doc.items.append(canvasItem)
+                        addedIDs.insert(canvasItem.id)
+
+                        cursorX += displayW + 24
+                        rowMaxH = max(rowMaxH, adjustedH)
+                    }
+
+                    self.selectedCanvasItemIDs = addedIDs
                 }
 
-                self.selectedCanvasItemIDs = addedIDs
-            }
+                self.isCanvasImporting = false
+                if !self.isLoadingFolder {
+                    self.loadingMessage = nil
+                }
 
-            if autoFit {
-                triggerCanvasFitScene()
+                if autoFit {
+                    self.triggerCanvasFitScene()
+                }
             }
         }
     }
@@ -1737,7 +1876,19 @@ public final class AppStore: ObservableObject {
         }
     }
 
-    // MARK: - Inspector Async Refresh, Prefetch & Toasts
+    // MARK: - Inspector Async Refresh, Debounced Prefetch & Toasts
+
+    private func scheduleActiveItemSideEffects() {
+        activeItemSideEffectTask?.cancel()
+        activeItemSideEffectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 90_000_000)
+            guard !Task.isCancelled, let self else { return }
+            if self.workspaceMode != .canvas {
+                self.refreshActiveInspectorData()
+            }
+            self.prefetchNeighborsForActiveItem()
+        }
+    }
 
     private func prefetchNeighborsForActiveItem() {
         guard let id = activeItemID,
@@ -1749,6 +1900,7 @@ public final class AppStore: ObservableObject {
 
     private func refreshActiveInspectorData() {
         inspectorTask?.cancel()
+        guard showInspector else { return }
         guard let item = inspectedMediaItem else {
             activeMetadata = nil
             activeHistogram = .empty
@@ -1766,10 +1918,12 @@ public final class AppStore: ObservableObject {
             self.activeHistogram = resolvedHist
             if let meta = resolvedMeta, meta.pixelWidth > 0, meta.pixelHeight > 0 {
                 let size = CGSize(width: meta.pixelWidth, height: meta.pixelHeight)
-                if let idx = self.allItems.firstIndex(where: { $0.id == item.id }) {
+                if let idx = self.allItems.firstIndex(where: { $0.id == item.id }),
+                   self.allItems[idx].pixelSize != size {
                     self.allItems[idx].pixelSize = size
                 }
-                if let idx = self.filteredItems.firstIndex(where: { $0.id == item.id }) {
+                if let idx = self.filteredItems.firstIndex(where: { $0.id == item.id }),
+                   self.filteredItems[idx].pixelSize != size {
                     self.filteredItems[idx].pixelSize = size
                 }
             }

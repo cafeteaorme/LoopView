@@ -96,6 +96,9 @@ private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate
     private let onProgress: @Sendable (Double) -> Void
     private let onFinish: @Sendable (Result<URL, Error>) -> Void
     private let destinationURL: URL
+    private let throttleLock = NSLock()
+    private var lastReportedProgress: Double = -1.0
+    private var lastReportedTime: CFAbsoluteTime = 0
 
     init(
         destinationURL: URL,
@@ -116,7 +119,21 @@ private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate
     ) {
         guard totalBytesExpectedToWrite > 0 else { return }
         let ratio = min(max(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite), 0), 1)
-        onProgress(ratio)
+        let now = CFAbsoluteTimeGetCurrent()
+
+        throttleLock.lock()
+        let deltaProgress = ratio - lastReportedProgress
+        let deltaTime = now - lastReportedTime
+        let shouldEmit = ratio >= 1.0 || lastReportedProgress < 0 || deltaProgress >= 0.01 || deltaTime >= 0.10
+        if shouldEmit {
+            lastReportedProgress = ratio
+            lastReportedTime = now
+        }
+        throttleLock.unlock()
+
+        if shouldEmit {
+            onProgress(ratio)
+        }
     }
 
     func urlSession(
@@ -174,7 +191,7 @@ public final class UpdateService: ObservableObject {
                   !infoVersion.isEmpty {
             self.currentVersion = infoVersion
         } else {
-            self.currentVersion = "1.3.0"
+            self.currentVersion = "1.4.0"
         }
     }
 

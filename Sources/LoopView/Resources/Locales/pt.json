@@ -380,5 +380,18 @@
   "settings.feedback.animations": "Animações de interface e tela",
   "settings.feedback.animations.desc": "Ativa transições suaves, suavização de zoom e resposta elástica (respeita Reduzir Movimento do macOS).",
   "settings.gesture.twoFingerRotate.desc": "Gire dois dedos sobre qualquer imagem na tela para rotacionar com encaixe magnético em 0° / 90° / 180° / 270°.",
-  "canvas.snap.angle": "%d°"
+  "canvas.snap.angle": "%d°",
+
+  "settings.section.defaultViewer": "Visualizador padrão de imagens do macOS",
+  "settings.defaultViewer.statusDefault": "O LoopView é atualmente seu visualizador padrão de imagens",
+  "settings.defaultViewer.statusNotDefault": "O LoopView não é o visualizador padrão no momento",
+  "settings.defaultViewer.setAsDefault": "Definir como padrão",
+  "settings.defaultViewer.restorePreview": "Restaurar Pré-Visualização da Apple",
+  "settings.defaultViewer.desc": "Registra o LoopView como app padrão para imagens JPEG, PNG, WebP, HEIC, GIF, TIFF, BMP, AVIF e RAW ao clicar duas vezes no Finder.",
+  "toast.defaultViewerSet": "LoopView definido como padrão para %d de %d formatos de imagem",
+  "toast.defaultViewerRestored": "Pré-Visualização da Apple restaurada como visualizador padrão",
+  "toast.unsupportedFiles": "Alguns arquivos não são formatos de imagem compatíveis",
+  "browser.loading": "Carregando pasta…",
+  "canvas.importing": "Importando imagens para a tela…",
+  "canvas.importingCount": "Importando %d imagem(ns) para a tela…"
 }

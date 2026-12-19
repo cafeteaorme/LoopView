@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.3.0-0A84FF?style=flat-square" alt="Version v1.3.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -77,7 +77,7 @@
 </p>
 
 - **零文件程序化合成音效**：纯内存实时合成 44.1kHz 柔和声学提示音，覆盖审片标记、画布增删、90° 角度吸附与撤销操作，支持总开关、音量滑动条与试听按钮。
-- **动效总控与 10 国语言免重启切换**：随时开关 120fps 界面与画布动效（自动遵循 macOS「减弱动态效果」），支持 **10 种语言**即时热切换无需重启，内置 GitHub Releases 自动检查更新与 SHA-256 完整性校验。
+- **动效总控、系统默认看图 & 10 国语言免重启切换**：随时开关 120fps 流体动效与滑动胶囊（自动遵循 macOS「减弱动态效果」），支持 **10 种语言**即时热切换、一键设为 **macOS 默认看图软件**（支持随时恢复苹果「预览」），并内置 GitHub Releases SHA-256 自动更新。
 
 ---
 
@@ -85,6 +85,7 @@
 
 - **并排同步缩放 & 卷帘对比（`K`）**：支持双图同步缩放平移与可拖拽垂直卷帘滑块逐像素比对，内置一键互换左右、灰度明度观察（`G`）与底部胶片条快速指派左右图。
 - **无损裁剪另存与批量导出**：可视化比例锁定裁剪（`自由` / `1:1` / `4:3` / `16:9`，绝不覆盖原图）、快捷旋转翻转副本，以及支持 `JPEG` / `PNG` / `HEIC` / `TIFF`、质量调节与长边缩放的批量导出。
+- **零卡顿异步解码引擎 & 默认看图软件**：全链路后台解码与可取消预取、有界 LRU 图像缓存、非阻塞加载动效，支持在访达中双击秒开 JPEG/PNG/WebP/HEIC/AVIF/GIF/TIFF/BMP/RAW。
 - **多窗口独立工作区（`Cmd+N`）与会话自动恢复**：同时打开多个互不干扰的独立窗口，启动时自动恢复上次浏览目录、工作模式、分栏比例及未保存画布草稿。
 
 ## 安装与首次启动说明（macOS 门禁）

@@ -37,8 +37,10 @@ public struct SettingsView: View {
     @ObservedObject private var l10n: L10n
     @ObservedObject private var shortcutManager: ShortcutManager
     @ObservedObject private var updateService: UpdateService
+    @ObservedObject private var defaultViewer: DefaultViewerService = .shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Namespace private var settingsTabNS
 
     @State private var selectedTab: SettingsTab
     @State private var recordingAction: ShortcutAction?
@@ -69,7 +71,7 @@ public struct SettingsView: View {
                         let isSelected = selectedTab == tab
                         Button {
                             recordingAction = nil
-                            withAnimation(store.animationsEnabled ? .easeInOut(duration: 0.14) : nil) {
+                            withAnimation(store.animationsEnabled ? .spring(response: 0.28, dampingFraction: 0.82) : nil) {
                                 selectedTab = tab
                             }
                         } label: {
@@ -83,18 +85,19 @@ public struct SettingsView: View {
                             .foregroundStyle(isSelected ? .white : .secondary)
                             .frame(maxWidth: .infinity)
                             .frame(height: 28)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(
-                                        isSelected
-                                        ? LinearGradient(
-                                            colors: [StudioTheme.accentCyan.opacity(0.9), StudioTheme.accentViolet.opacity(0.9)],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
+                            .background {
+                                if isSelected {
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(
+                                            LinearGradient(
+                                                colors: [StudioTheme.accentCyan.opacity(0.9), StudioTheme.accentViolet.opacity(0.9)],
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            )
                                         )
-                                        : LinearGradient(colors: [.clear, .clear], startPoint: .leading, endPoint: .trailing)
-                                    )
-                            )
+                                        .matchedGeometryEffect(id: "settingsTabPill", in: settingsTabNS)
+                                }
+                            }
                         }
                         .buttonStyle(.plain)
                     }
@@ -158,7 +161,10 @@ public struct SettingsView: View {
             .padding(.vertical, 11)
             .background(StudioTheme.panelBackground(scheme))
         }
-        .frame(width: 640, height: 590)
+        .frame(width: 640, height: 610)
+        .onAppear {
+            defaultViewer.refreshStatus()
+        }
         .onDisappear {
             recordingAction = nil
         }
@@ -259,6 +265,65 @@ public struct SettingsView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            Section(l10n.t("settings.section.defaultViewer")) {
+                HStack(spacing: 8) {
+                    Image(systemName: defaultViewer.isDefaultViewer ? "checkmark.seal.fill" : "photo.on.rectangle.angled")
+                        .font(.system(size: 14))
+                        .foregroundStyle(defaultViewer.isDefaultViewer ? StudioTheme.approvedGreen : .secondary)
+                    Text(
+                        l10n.t(
+                            defaultViewer.isDefaultViewer
+                            ? "settings.defaultViewer.statusDefault"
+                            : "settings.defaultViewer.statusNotDefault"
+                        )
+                    )
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(defaultViewer.isDefaultViewer ? StudioTheme.approvedGreen : .primary)
+
+                    Spacer()
+
+                    if defaultViewer.isApplying {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Button {
+                        Task {
+                            let result = await defaultViewer.setLoopViewAsDefault()
+                            store.showToast(l10n.t("toast.defaultViewerSet", result.succeeded, result.total))
+                        }
+                    } label: {
+                        Label(l10n.t("settings.defaultViewer.setAsDefault"), systemImage: "checkmark.circle")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(defaultViewer.isApplying)
+
+                    Button {
+                        Task {
+                            _ = await defaultViewer.restoreSystemPreviewAsDefault()
+                            store.showToast(l10n.t("toast.defaultViewerRestored"))
+                        }
+                    } label: {
+                        Label(l10n.t("settings.defaultViewer.restorePreview"), systemImage: "arrow.uturn.backward")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(defaultViewer.isApplying)
+
+                    Spacer()
+                }
+
+                Text(l10n.t("settings.defaultViewer.desc"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section {

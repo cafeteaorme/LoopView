@@ -12,8 +12,8 @@ fi
 
 APP_NAME="LoopView"
 BUNDLE_ID="com.ayanamid.loopview"
-VERSION="1.3.0"
-BUILD_NUMBER="4"
+VERSION="1.4.0"
+BUILD_NUMBER="5"
 ARCH="arm64"
 
 DIST_DIR="${REPO_ROOT}/dist"
@@ -113,6 +113,14 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <string>NSApplication</string>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>LoopView needs access to your Desktop folder to browse, compare, and organize your images.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>LoopView needs access to your Documents folder to browse images, ZIP/CBZ archives, and .looop boards.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>LoopView needs access to your Downloads folder to view and organize downloaded images and archives.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>LoopView needs access to removable drives and SD cards to browse and cull photos.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -121,7 +129,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>LSHandlerRank</key>
-            <string>Alternate</string>
+            <string>Default</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.image</string>
@@ -131,9 +139,16 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
                 <string>com.compuserve.gif</string>
                 <string>public.heic</string>
                 <string>org.webmproject.webp</string>
+                <string>public.avif</string>
                 <string>com.microsoft.bmp</string>
                 <string>com.adobe.photoshop-image</string>
                 <string>public.camera-raw-image</string>
+                <string>public.jpeg-2000</string>
+                <string>public.openexr-image</string>
+                <string>com.truevision.tga-image</string>
+                <string>com.microsoft.ico</string>
+                <string>com.apple.icns</string>
+                <string>public.svg-image</string>
             </array>
         </dict>
         <dict>
@@ -151,7 +166,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.zip-archive</string>
-                <string>com.ayanamid.loopview.cbz</string>
+                <string>public.cbz</string>
             </array>
         </dict>
         <dict>
@@ -191,9 +206,12 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
                 </array>
             </dict>
         </dict>
+    </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
         <dict>
             <key>UTTypeIdentifier</key>
-            <string>com.ayanamid.loopview.cbz</string>
+            <string>public.cbz</string>
             <key>UTTypeDescription</key>
             <string>Comic Book ZIP Archive</string>
             <key>UTTypeConformsTo</key>

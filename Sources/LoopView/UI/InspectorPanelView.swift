@@ -250,7 +250,7 @@ public struct InspectorPanelView: View {
                 }
 
                 quickEditRowButton(systemImage: "crop", title: l10n.t("inspector.edit.cropSaveAs")) {
-                    store.showCropSheet = true
+                    store.openCropSheet(for: item)
                 }
 
                 quickEditRowButton(systemImage: "square.and.arrow.up", title: l10n.t("inspector.edit.batchExport")) {

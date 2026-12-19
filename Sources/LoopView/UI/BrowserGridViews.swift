@@ -1,26 +1,17 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Card Frame Preference Key (for Rubber-Band Marquee Selection)
-
-private struct ThumbnailCardFrameKey: PreferenceKey {
-    static var defaultValue: [String: CGRect] = [:]
-
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
-    }
-}
-
-// MARK: - 3-Mode Zero-Overlap Thumbnail Grid + Rubber-Band Marquee
+// MARK: - 3-Mode Zero-Overlap Thumbnail Grid + Deterministic Marquee + Zero-Conflict Drag-to-Canvas
 
 /// Hosts `.justified` (equal-height adaptive rows), `.uniformGrid` (equal-width cards), and `.masonry` (waterfall columns)
-/// with zero thumbnail overlap, zero-delay single/double click, Shift-range / Cmd-toggle / Marquee multi-select, and Drag-to-Canvas.
+/// with zero thumbnail overlap, zero `PreferenceKey` scroll-frame feedback loops, deterministic marquee hit-testing
+/// strictly isolated to empty background space (so card `.onDrag` is NEVER stolen!), and quantized thumbnail cache buckets.
 struct BrowserGridContainerView: View {
     @ObservedObject var store: AppStore
+    let targetThumbnailSize: Double
     @ObservedObject private var l10n: L10n
     @Environment(\.colorScheme) private var scheme
 
-    @State private var cardFrames: [String: CGRect] = [:]
     @State private var marqueeStart: CGPoint?
     @State private var marqueeCurrent: CGPoint?
     @State private var marqueeBaseSelection: Set<String> = []
@@ -31,25 +22,36 @@ struct BrowserGridContainerView: View {
     private let gridPadding: CGFloat = 12
     private let cardChromeHeight: CGFloat = 34
 
-    init(store: AppStore) {
+    init(store: AppStore, targetThumbnailSize: Double) {
         self.store = store
+        self.targetThumbnailSize = targetThumbnailSize
         self._l10n = ObservedObject(wrappedValue: store.l10n)
     }
 
     var body: some View {
         GeometryReader { geo in
             let contentWidth = max(geo.size.width - gridPadding * 2, 160)
-            let targetSize = max(CGFloat(store.settings.thumbnailSize), 100)
+            let targetSize = max(CGFloat(targetThumbnailSize), 100)
+            let plan = computeLayoutPlan(
+                mode: store.settings.browserLayoutMode,
+                items: store.filteredItems,
+                contentWidth: contentWidth,
+                targetSize: targetSize
+            )
 
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     ZStack(alignment: .topLeading) {
-                        // Background hit surface for marquee drag starting on empty grid space
+                        // Background hit surface ONLY — marquee drag lives here so it NEVER steals card `.onDrag`!
                         Color.clear
                             .contentShape(Rectangle())
-                            .frame(minWidth: contentWidth, minHeight: max(geo.size.height - gridPadding * 2, 120))
+                            .frame(
+                                width: contentWidth,
+                                height: max(plan.totalHeight, geo.size.height - gridPadding * 2, 120)
+                            )
+                            .gesture(marqueeDragGesture(cardRects: plan.cardRects))
 
-                        layoutContent(contentWidth: contentWidth, targetSize: targetSize)
+                        layoutContent(plan: plan, contentWidth: contentWidth)
 
                         if let rect = activeMarqueeRect {
                             Rectangle()
@@ -65,10 +67,6 @@ struct BrowserGridContainerView: View {
                     }
                     .padding(gridPadding)
                     .coordinateSpace(name: "browserGridContent")
-                    .onPreferenceChange(ThumbnailCardFrameKey.self) { frames in
-                        cardFrames = frames
-                    }
-                    .gesture(marqueeDragGesture)
                 }
                 .background(StudioTheme.panelBackground(scheme).opacity(0.55))
                 .onChange(of: store.activeItemID) { _, newID in
@@ -86,59 +84,59 @@ struct BrowserGridContainerView: View {
         }
     }
 
-    // MARK: - 3 Layout Engines
+    // MARK: - Deterministic Layout Plan (Zero PreferenceKey Feedback Loop!)
 
-    @ViewBuilder
-    private func layoutContent(contentWidth: CGFloat, targetSize: CGFloat) -> some View {
-        switch store.settings.browserLayoutMode {
-        case .justified:
-            justifiedLayout(contentWidth: contentWidth, targetSize: targetSize)
-        case .uniformGrid:
-            uniformGridLayout(contentWidth: contentWidth, targetSize: targetSize)
-        case .masonry:
-            masonryLayout(contentWidth: contentWidth, targetSize: targetSize)
-        }
-    }
-
-    // 1. Justified (Equal-Height Adaptive Rows, Default)
     private struct JustifiedRow: Identifiable {
         let id: String
         let imageHeight: CGFloat
         let cells: [(item: MediaItem, width: CGFloat)]
     }
 
-    private func justifiedLayout(contentWidth: CGFloat, targetSize: CGFloat) -> some View {
-        let rows = computeJustifiedRows(
-            items: store.filteredItems,
-            availableWidth: contentWidth,
-            targetImageHeight: max(targetSize * 0.78, 86)
-        )
-
-        return LazyVStack(alignment: .leading, spacing: gridSpacing) {
-            ForEach(rows) { row in
-                HStack(spacing: gridSpacing) {
-                    ForEach(row.cells, id: \.item.id) { cell in
-                        cardView(
-                            for: cell.item,
-                            cardWidth: cell.width,
-                            imageHeight: row.imageHeight,
-                            contentMode: .fill,
-                            useDarkMatte: false
-                        )
-                        .id(cell.item.id)
-                    }
-                }
-            }
-        }
-        .frame(width: contentWidth, alignment: .leading)
+    private struct UniformRow: Identifiable {
+        let id: String
+        let items: [MediaItem]
     }
 
-    private func computeJustifiedRows(
+    private enum LayoutGeometry {
+        case justified(rows: [JustifiedRow])
+        case uniform(rows: [UniformRow], colWidth: CGFloat, imageHeight: CGFloat)
+        case masonry(columns: [[(item: MediaItem, imageHeight: CGFloat)]], colWidth: CGFloat)
+    }
+
+    private struct LayoutPlan {
+        let geometry: LayoutGeometry
+        let cardRects: [String: CGRect]
+        let totalHeight: CGFloat
+    }
+
+    private func computeLayoutPlan(
+        mode: BrowserLayoutMode,
+        items: [MediaItem],
+        contentWidth: CGFloat,
+        targetSize: CGFloat
+    ) -> LayoutPlan {
+        switch mode {
+        case .justified:
+            return buildJustifiedPlan(
+                items: items,
+                availableWidth: contentWidth,
+                targetImageHeight: max(targetSize * 0.78, 86)
+            )
+        case .uniformGrid:
+            return buildUniformPlan(items: items, availableWidth: contentWidth, targetSize: targetSize)
+        case .masonry:
+            return buildMasonryPlan(items: items, availableWidth: contentWidth, targetSize: targetSize)
+        }
+    }
+
+    private func buildJustifiedPlan(
         items: [MediaItem],
         availableWidth: CGFloat,
         targetImageHeight: CGFloat
-    ) -> [JustifiedRow] {
-        guard !items.isEmpty else { return [] }
+    ) -> LayoutPlan {
+        guard !items.isEmpty else {
+            return LayoutPlan(geometry: .justified(rows: []), cardRects: [:], totalHeight: 0)
+        }
         let horizontalPaddingPerCard: CGFloat = 12
         var rows: [JustifiedRow] = []
         var buffer: [(item: MediaItem, aspect: CGFloat)] = []
@@ -155,7 +153,7 @@ struct BrowserGridContainerView: View {
 
             if naturalWidth >= availableWidth {
                 let usableImageWidth = max(availableWidth - totalGaps - totalChromeW, 60)
-                let computedH = min(max(usableImageWidth / max(aspectSum, 0.1), targetImageHeight * 0.60), targetImageHeight * 1.45)
+                let computedH = floor(min(max(usableImageWidth / max(aspectSum, 0.1), targetImageHeight * 0.60), targetImageHeight * 1.45))
 
                 var cells: [(MediaItem, CGFloat)] = []
                 var usedWidth: CGFloat = 0
@@ -174,7 +172,7 @@ struct BrowserGridContainerView: View {
                 rows.append(
                     JustifiedRow(
                         id: buffer.first?.item.id ?? UUID().uuidString,
-                        imageHeight: floor(computedH),
+                        imageHeight: computedH,
                         cells: cells
                     )
                 )
@@ -183,93 +181,181 @@ struct BrowserGridContainerView: View {
             }
         }
 
-        // Last incomplete row keeps natural height (never awkwardly stretched)
         if !buffer.isEmpty {
+            let h = floor(targetImageHeight)
             let cells: [(MediaItem, CGFloat)] = buffer.map { entry in
-                let naturalCardW = floor(entry.aspect * targetImageHeight + horizontalPaddingPerCard)
+                let naturalCardW = floor(entry.aspect * h + horizontalPaddingPerCard)
                 let clampedW = min(max(naturalCardW, 76), availableWidth)
                 return (entry.item, clampedW)
             }
             rows.append(
                 JustifiedRow(
                     id: buffer.first?.item.id ?? UUID().uuidString,
-                    imageHeight: floor(targetImageHeight),
+                    imageHeight: h,
                     cells: cells
                 )
             )
         }
 
-        return rows
+        // Compute deterministic rects in the ZStack coordinate space
+        var rects: [String: CGRect] = [:]
+        rects.reserveCapacity(items.count)
+        var cursorY: CGFloat = 0
+        for row in rows {
+            let rowCardH = row.imageHeight + cardChromeHeight
+            var cursorX: CGFloat = 0
+            for cell in row.cells {
+                rects[cell.item.id] = CGRect(x: cursorX, y: cursorY, width: cell.width, height: rowCardH)
+                cursorX += cell.width + gridSpacing
+            }
+            cursorY += rowCardH + gridSpacing
+        }
+        let totalH = max(cursorY - gridSpacing, 0)
+        return LayoutPlan(geometry: .justified(rows: rows), cardRects: rects, totalHeight: totalH)
     }
 
-    // 2. Uniform Grid (Equal-Width Uniform Cards with uncropped .fit inside dark matte)
-    private func uniformGridLayout(contentWidth: CGFloat, targetSize: CGFloat) -> some View {
-        let columnCount = max(Int(floor((contentWidth + gridSpacing) / (targetSize + gridSpacing))), 1)
-        let colWidth = max(floor((contentWidth - gridSpacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)), 88)
+    private func buildUniformPlan(
+        items: [MediaItem],
+        availableWidth: CGFloat,
+        targetSize: CGFloat
+    ) -> LayoutPlan {
+        guard !items.isEmpty else {
+            return LayoutPlan(geometry: .uniform(rows: [], colWidth: 120, imageHeight: 90), cardRects: [:], totalHeight: 0)
+        }
+        let columnCount = max(Int(floor((availableWidth + gridSpacing) / (targetSize + gridSpacing))), 1)
+        let colWidth = max(floor((availableWidth - gridSpacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)), 88)
         let imageHeight = floor(colWidth * 0.74)
-        let items = store.filteredItems
+        let cardHeight = imageHeight + cardChromeHeight
         let rowCount = (items.count + columnCount - 1) / columnCount
 
-        return LazyVStack(alignment: .leading, spacing: gridSpacing) {
-            ForEach(0..<rowCount, id: \.self) { rowIdx in
-                let start = rowIdx * columnCount
-                let end = min(start + columnCount, items.count)
-                HStack(spacing: gridSpacing) {
-                    ForEach(start..<end, id: \.self) { idx in
-                        let item = items[idx]
-                        cardView(
-                            for: item,
-                            cardWidth: colWidth,
-                            imageHeight: imageHeight,
-                            contentMode: .fit,
-                            useDarkMatte: true
-                        )
-                        .id(item.id)
-                    }
-                }
+        var rows: [UniformRow] = []
+        rows.reserveCapacity(rowCount)
+        var rects: [String: CGRect] = [:]
+        rects.reserveCapacity(items.count)
+
+        for r in 0..<rowCount {
+            let start = r * columnCount
+            let end = min(start + columnCount, items.count)
+            let slice = Array(items[start..<end])
+            rows.append(UniformRow(id: slice.first?.id ?? "\(r)", items: slice))
+            let y = CGFloat(r) * (cardHeight + gridSpacing)
+            for (c, item) in slice.enumerated() {
+                let x = CGFloat(c) * (colWidth + gridSpacing)
+                rects[item.id] = CGRect(x: x, y: y, width: colWidth, height: cardHeight)
             }
         }
-        .frame(width: contentWidth, alignment: .leading)
+
+        let totalH = CGFloat(rowCount) * cardHeight + CGFloat(max(rowCount - 1, 0)) * gridSpacing
+        return LayoutPlan(
+            geometry: .uniform(rows: rows, colWidth: colWidth, imageHeight: imageHeight),
+            cardRects: rects,
+            totalHeight: totalH
+        )
     }
 
-    // 3. Masonry Waterfall (Equal-Width Columns, True Aspect Heights, Zero Overlap)
-    private func masonryLayout(contentWidth: CGFloat, targetSize: CGFloat) -> some View {
-        let columnCount = max(Int(floor((contentWidth + gridSpacing) / (targetSize + gridSpacing))), 1)
-        let colWidth = max(floor((contentWidth - gridSpacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)), 96)
+    private func buildMasonryPlan(
+        items: [MediaItem],
+        availableWidth: CGFloat,
+        targetSize: CGFloat
+    ) -> LayoutPlan {
+        guard !items.isEmpty else {
+            return LayoutPlan(geometry: .masonry(columns: [], colWidth: 120), cardRects: [:], totalHeight: 0)
+        }
+        let columnCount = max(Int(floor((availableWidth + gridSpacing) / (targetSize + gridSpacing))), 1)
+        let colWidth = max(floor((availableWidth - gridSpacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)), 96)
         let innerImageWidth = max(colWidth - 12, 60)
 
         var columns: [[(item: MediaItem, imageHeight: CGFloat)]] = Array(repeating: [], count: columnCount)
         var heights: [CGFloat] = Array(repeating: 0, count: columnCount)
+        var rects: [String: CGRect] = [:]
+        rects.reserveCapacity(items.count)
 
-        for item in store.filteredItems {
+        for item in items {
             let aspect = clampedAspectRatio(for: item, minRatio: 0.45, maxRatio: 2.4)
             let imgH = max(floor(innerImageWidth / aspect), 64)
             var shortestIdx = 0
             for c in 1..<columnCount where heights[c] < heights[shortestIdx] {
                 shortestIdx = c
             }
+            let x = CGFloat(shortestIdx) * (colWidth + gridSpacing)
+            let y = heights[shortestIdx]
+            let cardH = imgH + cardChromeHeight
             columns[shortestIdx].append((item, imgH))
-            heights[shortestIdx] += imgH + cardChromeHeight + gridSpacing
+            rects[item.id] = CGRect(x: x, y: y, width: colWidth, height: cardH)
+            heights[shortestIdx] += cardH + gridSpacing
         }
 
-        return HStack(alignment: .top, spacing: gridSpacing) {
-            ForEach(0..<columnCount, id: \.self) { colIdx in
-                LazyVStack(spacing: gridSpacing) {
-                    ForEach(columns[colIdx], id: \.item.id) { entry in
-                        cardView(
-                            for: entry.item,
-                            cardWidth: colWidth,
-                            imageHeight: entry.imageHeight,
-                            contentMode: .fit,
-                            useDarkMatte: false
-                        )
-                        .id(entry.item.id)
+        let totalH = max((heights.max() ?? 0) - gridSpacing, 0)
+        return LayoutPlan(
+            geometry: .masonry(columns: columns, colWidth: colWidth),
+            cardRects: rects,
+            totalHeight: totalH
+        )
+    }
+
+    // MARK: - Render Layout Plan
+
+    @ViewBuilder
+    private func layoutContent(plan: LayoutPlan, contentWidth: CGFloat) -> some View {
+        switch plan.geometry {
+        case .justified(let rows):
+            LazyVStack(alignment: .leading, spacing: gridSpacing) {
+                ForEach(rows) { row in
+                    HStack(spacing: gridSpacing) {
+                        ForEach(row.cells, id: \.item.id) { cell in
+                            cardView(
+                                for: cell.item,
+                                cardWidth: cell.width,
+                                imageHeight: row.imageHeight,
+                                contentMode: .fill,
+                                useDarkMatte: false
+                            )
+                            .id(cell.item.id)
+                        }
                     }
                 }
-                .frame(width: colWidth)
             }
+            .frame(width: contentWidth, alignment: .leading)
+
+        case .uniform(let rows, let colWidth, let imageHeight):
+            LazyVStack(alignment: .leading, spacing: gridSpacing) {
+                ForEach(rows) { row in
+                    HStack(spacing: gridSpacing) {
+                        ForEach(row.items) { item in
+                            cardView(
+                                for: item,
+                                cardWidth: colWidth,
+                                imageHeight: imageHeight,
+                                contentMode: .fit,
+                                useDarkMatte: true
+                            )
+                            .id(item.id)
+                        }
+                    }
+                }
+            }
+            .frame(width: contentWidth, alignment: .leading)
+
+        case .masonry(let columns, let colWidth):
+            HStack(alignment: .top, spacing: gridSpacing) {
+                ForEach(0..<columns.count, id: \.self) { colIdx in
+                    LazyVStack(spacing: gridSpacing) {
+                        ForEach(columns[colIdx], id: \.item.id) { entry in
+                            cardView(
+                                for: entry.item,
+                                cardWidth: colWidth,
+                                imageHeight: entry.imageHeight,
+                                contentMode: .fit,
+                                useDarkMatte: false
+                            )
+                            .id(entry.item.id)
+                        }
+                    }
+                    .frame(width: colWidth)
+                }
+            }
+            .frame(width: contentWidth, alignment: .leading)
         }
-        .frame(width: contentWidth, alignment: .leading)
     }
 
     // MARK: - Card Builder
@@ -283,7 +369,8 @@ struct BrowserGridContainerView: View {
     ) -> some View {
         let isSelected = store.selectedItemIDs.contains(item.id)
         let isActive = store.activeItemID == item.id
-        let pixelTarget = max(Int(max(cardWidth, imageHeight) * 2), 240)
+        let pixelTarget = StudioTheme.quantizedThumbnailSize(for: Int(max(cardWidth, imageHeight) * 2))
+        let draggedCount = store.selectedItemIDs.contains(item.id) ? max(store.selectedItems.count, 1) : 1
 
         return BrowserThumbnailCard(
             item: item,
@@ -295,6 +382,7 @@ struct BrowserGridContainerView: View {
             useDarkMatte: useDarkMatte,
             isSelected: isSelected,
             isActive: isActive,
+            draggedCount: draggedCount,
             animationsEnabled: store.animationsEnabled,
             imageLoader: store.imageLoader,
             l10n: l10n,
@@ -315,7 +403,7 @@ struct BrowserGridContainerView: View {
             },
             onCropSaveAs: {
                 store.selectItem(item, mode: .replace)
-                store.showCropSheet = true
+                store.openCropSheet(for: item)
             },
             onBatchExport: {
                 if !store.selectedItemIDs.contains(item.id) {
@@ -337,17 +425,9 @@ struct BrowserGridContainerView: View {
                 return DropURLHelper.makeItemProvider(for: itemsToDrag)
             }
         )
-        .background(
-            GeometryReader { cardGeo in
-                Color.clear.preference(
-                    key: ThumbnailCardFrameKey.self,
-                    value: [item.id: cardGeo.frame(in: .named("browserGridContent"))]
-                )
-            }
-        )
     }
 
-    // MARK: - Zero-Delay Click (Item-Identity Double-Click Guard) & Marquee Gestures
+    // MARK: - Zero-Delay Click (Item-Identity Double-Click Guard) & Background-Only Marquee
 
     private func handleCardClick(_ item: MediaItem) {
         let flags = NSEvent.modifierFlags
@@ -357,7 +437,6 @@ struct BrowserGridContainerView: View {
         if !hasModifier,
            item.id == lastClickedItemID,
            (now - lastClickTimestamp) <= NSEvent.doubleClickInterval {
-            // Reset immediately so a rapid 3rd click never re-triggers expand
             lastClickedItemID = nil
             lastClickTimestamp = 0
             store.selectItem(item, mode: .replace)
@@ -395,11 +474,15 @@ struct BrowserGridContainerView: View {
         )
     }
 
-    private var marqueeDragGesture: some Gesture {
+    private func marqueeDragGesture(cardRects: [String: CGRect]) -> some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .named("browserGridContent"))
             .onChanged { value in
                 guard hypot(value.translation.width, value.translation.height) >= 8 else { return }
                 if marqueeStart == nil {
+                    // Double-defense: never start marquee if drag began inside any card
+                    if cardRects.values.contains(where: { $0.contains(value.startLocation) }) {
+                        return
+                    }
                     let flags = NSEvent.modifierFlags
                     let additive = flags.contains(.shift) || flags.contains(.command)
                     marqueeBaseSelection = additive ? store.selectedItemIDs : []
@@ -412,14 +495,16 @@ struct BrowserGridContainerView: View {
 
                 var hitIDs = marqueeBaseSelection
                 var lastHitID: String?
-                for (id, frame) in cardFrames where frame.intersects(rect) {
+                for (id, frame) in cardRects where frame.intersects(rect) {
                     hitIDs.insert(id)
                     lastHitID = id
                 }
                 if !hitIDs.isEmpty {
                     let resolvedActive = lastHitID ?? store.filteredItems.first(where: { hitIDs.contains($0.id) })?.id
-                    store.setSelection(hitIDs, activeID: resolvedActive)
-                } else {
+                    if hitIDs != store.selectedItemIDs {
+                        store.setSelection(hitIDs, activeID: resolvedActive)
+                    }
+                } else if !store.selectedItemIDs.isEmpty {
                     store.setSelection([], activeID: nil)
                 }
             }
@@ -450,6 +535,7 @@ private struct BrowserThumbnailCard: View {
     let useDarkMatte: Bool
     let isSelected: Bool
     let isActive: Bool
+    let draggedCount: Int
     let animationsEnabled: Bool
     let imageLoader: ImageLoaderService
     let l10n: L10n
@@ -475,7 +561,8 @@ private struct BrowserThumbnailCard: View {
                     source: item.source,
                     maxPixelSize: pixelTarget,
                     imageLoader: imageLoader,
-                    contentMode: contentMode
+                    contentMode: contentMode,
+                    animationsEnabled: animationsEnabled
                 )
                 .frame(width: innerWidth, height: imageHeight)
                 .background(
@@ -562,6 +649,12 @@ private struct BrowserThumbnailCard: View {
         }
         .onDrag {
             dragItemsProvider()
+        } preview: {
+            DragThumbnailPreviewView(
+                leadItem: item,
+                totalCount: draggedCount,
+                imageLoader: imageLoader
+            )
         }
         .contextMenu {
             Button {

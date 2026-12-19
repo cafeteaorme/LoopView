@@ -410,6 +410,7 @@ public struct BatchExportSheet: View {
     @State private var completedCount = 0
     @State private var totalCount = 0
     @State private var exportDoneMessage: String?
+    @State private var exportTask: Task<Void, Never>?
 
     private let resizePresets: [Int] = [0, 1280, 1920, 2560, 3840]
 
@@ -534,6 +535,9 @@ public struct BatchExportSheet: View {
             HStack {
                 Spacer()
                 Button(exportDoneMessage != nil ? l10n.t("common.close") : l10n.t("common.cancel")) {
+                    exportTask?.cancel()
+                    exportTask = nil
+                    isExporting = false
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
@@ -549,6 +553,10 @@ public struct BatchExportSheet: View {
             .background(StudioTheme.panelBackground(scheme))
         }
         .frame(width: 500, height: 470)
+        .onDisappear {
+            exportTask?.cancel()
+            exportTask = nil
+        }
     }
 
     private func chooseDestinationFolder() {
@@ -580,22 +588,27 @@ public struct BatchExportSheet: View {
             outputDirectory: destinationURL
         )
 
-        Task {
+        exportTask?.cancel()
+        exportTask = Task {
             do {
                 let exported = try await store.editService.batchExport(items: items, options: options) { done, total in
                     Task { @MainActor in
+                        guard !Task.isCancelled else { return }
                         self.completedCount = done
                         self.totalCount = total
                     }
                 }
+                guard !Task.isCancelled else { return }
                 isExporting = false
                 let msg = l10n.t("export.done", exported.count)
                 exportDoneMessage = msg
                 store.showToast(msg)
             } catch {
+                guard !Task.isCancelled else { return }
                 isExporting = false
                 store.showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
             }
+            exportTask = nil
         }
     }
 }

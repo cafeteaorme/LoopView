@@ -316,4 +316,162 @@ internal enum CanvasDrawingHelpers {
         }
         return String(format: "%.1f\u{00B0}", display)
     }
+
+    // MARK: - Zero-Blur GPU-Friendly Studio Framing & Loading Spinner
+
+    /// Draws a lightweight, zero-Gaussian-blur studio matte & 2-pass bevel behind an image frame.
+    static func drawStudioFrameBackdrop(
+        in rect: CGRect,
+        context ctx: CGContext,
+        isDark: Bool,
+        rotationDegrees: Double = 0,
+        alpha: CGFloat = 1.0
+    ) {
+        ctx.saveGState()
+        ctx.setAlpha(min(max(alpha, 0.0), 1.0))
+        ctx.translateBy(x: rect.midX, y: rect.midY)
+        if rotationDegrees != 0 {
+            ctx.rotate(by: CGFloat(rotationDegrees * .pi / 180.0))
+        }
+        let localRect = CGRect(
+            x: -rect.width * 0.5,
+            y: -rect.height * 0.5,
+            width: rect.width,
+            height: rect.height
+        )
+
+        // Subtle outer soft rim (zero CPU Gaussian blur)
+        let outerRim = localRect.insetBy(dx: -2.0, dy: -2.0).offsetBy(dx: 0, dy: 2.0)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(isDark ? 0.28 : 0.10).cgColor)
+        ctx.fill(outerRim)
+
+        // Inner matte placeholder fill
+        let fill = isDark
+            ? NSColor(calibratedRed: 0.13, green: 0.14, blue: 0.17, alpha: 1.0).cgColor
+            : NSColor(calibratedRed: 0.88, green: 0.89, blue: 0.92, alpha: 1.0).cgColor
+        ctx.setFillColor(fill)
+        ctx.fill(localRect)
+
+        // Crisp 1pt studio hairline border
+        ctx.setStrokeColor(
+            isDark
+                ? NSColor(calibratedWhite: 1.0, alpha: 0.10).cgColor
+                : NSColor(calibratedWhite: 0.0, alpha: 0.12).cgColor
+        )
+        ctx.setLineWidth(1.0)
+        ctx.stroke(localRect.insetBy(dx: -0.5, dy: -0.5))
+        ctx.restoreGState()
+    }
+
+    /// Draws a clean, non-blocking studio loading arc centered in `rect`.
+    static func drawLoadingSpinner(
+        in rect: CGRect,
+        phase: CGFloat,
+        isDark: Bool
+    ) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let radius: CGFloat = 14
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineWidth(2.6)
+
+        // Subtle circular track
+        ctx.setStrokeColor(
+            isDark
+                ? NSColor(calibratedWhite: 1.0, alpha: 0.12).cgColor
+                : NSColor(calibratedWhite: 0.0, alpha: 0.12).cgColor
+        )
+        ctx.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+        ctx.strokePath()
+
+        // Luminous rotating arc
+        let startAngle = phase * .pi * 2.0
+        let endAngle = startAngle + .pi * 1.25
+        ctx.setStrokeColor(
+            isDark
+                ? NSColor(calibratedRed: 0.32, green: 0.78, blue: 0.98, alpha: 0.92).cgColor
+                : NSColor(calibratedRed: 0.14, green: 0.50, blue: 0.88, alpha: 0.92).cgColor
+        )
+        ctx.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    /// Renders a crisp rounded drag preview image (with stacked card feel + count badge when `count > 1`).
+    static func makeDragPreviewImage(from image: CGImage?, count: Int) -> NSImage {
+        let size = NSSize(width: 96, height: 96)
+        let out = NSImage(size: size)
+        out.lockFocus()
+        guard let ctx = NSGraphicsContext.current?.cgContext else {
+            out.unlockFocus()
+            return out
+        }
+
+        // Stacked back card when dragging multiple selected items
+        if count > 1 {
+            let backRect = CGRect(x: 14, y: 14, width: 68, height: 68)
+            let backPath = NSBezierPath(roundedRect: backRect, xRadius: 10, yRadius: 10)
+            NSColor(calibratedRed: 0.16, green: 0.18, blue: 0.24, alpha: 0.85).setFill()
+            backPath.fill()
+            NSColor.white.withAlphaComponent(0.22).setStroke()
+            backPath.lineWidth = 1.0
+            backPath.stroke()
+        }
+
+        let cardRect = CGRect(x: 8, y: 8, width: 72, height: 72)
+        let cardPath = NSBezierPath(roundedRect: cardRect, xRadius: 10, yRadius: 10)
+        NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.16, alpha: 0.95).setFill()
+        cardPath.fill()
+
+        if let image {
+            ctx.saveGState()
+            cardPath.addClip()
+            let imgW = max(CGFloat(image.width), 1)
+            let imgH = max(CGFloat(image.height), 1)
+            let scale = max(cardRect.width / imgW, cardRect.height / imgH)
+            let drawW = imgW * scale
+            let drawH = imgH * scale
+            let drawRect = CGRect(
+                x: cardRect.midX - drawW * 0.5,
+                y: cardRect.midY - drawH * 0.5,
+                width: drawW,
+                height: drawH
+            )
+            ctx.interpolationQuality = .medium
+            ctx.draw(image, in: drawRect)
+            ctx.restoreGState()
+        }
+
+        NSColor.white.withAlphaComponent(0.32).setStroke()
+        cardPath.lineWidth = 1.4
+        cardPath.stroke()
+
+        // Multi-item count pill badge (top-right in standard unflipped NSImage coordinates)
+        if count > 1 {
+            let text = "\(count)"
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .bold),
+                .foregroundColor: NSColor.white
+            ]
+            let textSize = (text as NSString).size(withAttributes: attrs)
+            let badgeW = max(textSize.width + 12, 22)
+            let badgeH: CGFloat = 20
+            let badgeRect = CGRect(x: size.width - badgeW - 4, y: size.height - badgeH - 4, width: badgeW, height: badgeH)
+            let badgePath = NSBezierPath(roundedRect: badgeRect, xRadius: badgeH * 0.5, yRadius: badgeH * 0.5)
+            NSColor(calibratedRed: 0.14, green: 0.62, blue: 0.96, alpha: 0.96).setFill()
+            badgePath.fill()
+            NSColor.white.withAlphaComponent(0.85).setStroke()
+            badgePath.lineWidth = 1.2
+            badgePath.stroke()
+            (text as NSString).draw(
+                at: CGPoint(x: badgeRect.midX - textSize.width * 0.5, y: badgeRect.midY - textSize.height * 0.5),
+                withAttributes: attrs
+            )
+        }
+
+        out.unlockFocus()
+        return out
+    }
 }

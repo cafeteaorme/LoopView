@@ -380,5 +380,18 @@
   "settings.feedback.animations": "Animations d’interface et du canevas",
   "settings.feedback.animations.desc": "Active les transitions fluides, le zoom progressif et les retours souples (respecte Réduire les animations de macOS).",
   "settings.gesture.twoFingerRotate.desc": "Pivotez deux doigts sur une image du canevas pour la faire tourner avec magnétisme à 0° / 90° / 180° / 270°.",
-  "canvas.snap.angle": "%d°"
+  "canvas.snap.angle": "%d°",
+
+  "settings.section.defaultViewer": "Visionneuse d’images par défaut de macOS",
+  "settings.defaultViewer.statusDefault": "LoopView est actuellement votre visionneuse par défaut",
+  "settings.defaultViewer.statusNotDefault": "LoopView n’est pas la visionneuse par défaut",
+  "settings.defaultViewer.setAsDefault": "Définir par défaut",
+  "settings.defaultViewer.restorePreview": "Restaurer Aperçu d’Apple",
+  "settings.defaultViewer.desc": "Enregistre LoopView comme application par défaut pour les images JPEG, PNG, WebP, HEIC, GIF, TIFF, BMP, AVIF et RAW dans le Finder.",
+  "toast.defaultViewerSet": "LoopView défini par défaut pour %d sur %d formats d’image",
+  "toast.defaultViewerRestored": "Aperçu d’Apple restauré comme visionneuse par défaut",
+  "toast.unsupportedFiles": "Certains fichiers ne sont pas des formats d’image pris en charge",
+  "browser.loading": "Chargement du dossier…",
+  "canvas.importing": "Importation des images sur le canevas…",
+  "canvas.importingCount": "Importation de %d image(s) sur le canevas…"
 }

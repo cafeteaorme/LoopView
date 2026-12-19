@@ -29,6 +29,7 @@ public struct HelpGuideView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Namespace private var helpTabNS
     @State private var activeTab: HelpGuideTab = .trackpad
 
     public init(store: AppStore, onOpenShortcutSettings: @escaping () -> Void) {
@@ -98,7 +99,7 @@ public struct HelpGuideView: View {
                 ForEach(HelpGuideTab.allCases) { tab in
                     let isSelected = activeTab == tab
                     Button {
-                        withAnimation(store.animationsEnabled ? .easeInOut(duration: 0.14) : nil) {
+                        withAnimation(store.animationsEnabled ? .spring(response: 0.28, dampingFraction: 0.82) : nil) {
                             activeTab = tab
                         }
                     } label: {
@@ -111,18 +112,19 @@ public struct HelpGuideView: View {
                         .foregroundStyle(isSelected ? .white : .secondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(
-                                    isSelected
-                                    ? LinearGradient(
-                                        colors: [StudioTheme.accentCyan.opacity(0.9), StudioTheme.accentViolet.opacity(0.9)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [StudioTheme.accentCyan.opacity(0.9), StudioTheme.accentViolet.opacity(0.9)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
                                     )
-                                    : LinearGradient(colors: [.clear, .clear], startPoint: .leading, endPoint: .trailing)
-                                )
-                        )
+                                    .matchedGeometryEffect(id: "helpTabPill", in: helpTabNS)
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
                 }

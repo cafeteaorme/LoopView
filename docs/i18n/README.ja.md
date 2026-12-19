@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.3.0-0A84FF?style=flat-square" alt="Version v1.3.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -77,7 +77,7 @@
 </p>
 
 - **音声ファイル不要のプロシージャル音響**：採用・キャンバス操作・90° スナップ・取り消し時にメモリ上で合成した 44.1kHz の心地よいスタジオ効果音を再生。ON/OFF、音量スライダー、試聴ボタンを備えています。
-- **アニメーション総括設定＆10言語即時切替**：120fps の UI・キャンバスアニメーションをワンクリックで制御（macOS「視差効果を減らす」に自動追従）。**10言語**を再起動なしで即座に切り替えられ、GitHub Releases からの SHA-256 検証付きアップデート確認にも対応しています。
+- **アニメーション制御・デフォルトビューア設定＆10言語即時切替**：120fps フルイドアニメーションを自由に制御（macOS「視差効果を減らす」対応）、**10言語**を再起動なしで切替可能。ワンクリックで **macOS デフォルト画像ビューア**に設定（Apple プレビューへの復元もワンクリック）でき、GitHub Releases の SHA-256 検証付き更新にも対応しています。
 
 ---
 
@@ -85,6 +85,7 @@
 
 - **並べて比較＆分割カーテン（`K`）**：ズーム・パン同期またはドラッグ可能な垂直分割カーテンで微細な差分を確認。左右入れ替え、グレースケール表示（`G`）、下部フィルムストリップからの左右割り当てに対応。
 - **非破壊クイック編集＆一括書き出し**：比率固定トリミング別名保存（`自由` / `1:1` / `4:3` / `16:9`、元ファイル非破壊）、90° 回転・反転コピー、`JPEG` / `PNG` / `HEIC` / `TIFF` 一括書き出し（画質・長辺リサイズ対応）。
+- **フリーズゼロの非同期エンジン＆デフォルトビューア**：完全バックグラウンドデコード・有界 LRU キャッシュ・ノンブロッキング読込表示により、Finder からのダブルクリックで JPEG/PNG/WebP/HEIC/AVIF/GIF/TIFF/BMP/RAW を瞬時に表示。
 - **マルチウィンドウ（`Cmd+N`）＆セッション自動復元**：独立した複数ウィンドウを同時に開け、前回フォルダ・表示モード・分割比・自動保存キャンバス下書きを次回起動時に復元できます。
 
 ## インストールと初回起動（macOS Gatekeeper）

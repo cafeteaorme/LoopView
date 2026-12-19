@@ -4,7 +4,7 @@ import Foundation
 
 /// Native AppKit dual-image comparison viewport supporting Side-by-Side (with optional synchronized
 /// zoom & pan) and Split Curtain Slider modes, with full Magic Trackpad gestures, grayscale toggle,
-/// live eyedropper sampling, and double-click 100% / Fit toggling.
+/// live eyedropper sampling, double-click 100% / Fit toggling, strict dirty-checking, and non-blocking loading spinner.
 @MainActor
 public final class CompareViewportNSView: NSView {
     private struct PaneCamera {
@@ -30,8 +30,14 @@ public final class CompareViewportNSView: NSView {
     private var lastContainerPath: String?
     private var leftCGImage: CGImage?
     private var rightCGImage: CGImage?
+    private var leftIsFullRes: Bool = false
+    private var rightIsFullRes: Bool = false
     private var leftGrayCGImage: CGImage?
     private var rightGrayCGImage: CGImage?
+    private var leftGrayIsFullRes: Bool = false
+    private var rightGrayIsFullRes: Bool = false
+    private var leftGrayInFlightKey: String?
+    private var rightGrayInFlightKey: String?
     private var leftLoadTask: Task<Void, Never>?
     private var rightLoadTask: Task<Void, Never>?
 
@@ -40,6 +46,20 @@ public final class CompareViewportNSView: NSView {
     private var curtainFraction: CGFloat = 0.5
     private var lastResetTrigger: Int = 0
     private var isSyncingCurtainToStore: Bool = false
+    private var lastCurtainStoreSyncTime: CFTimeInterval = 0
+    private var lastZoomStoreSyncTime: CFTimeInterval = 0
+
+    // Dirty-check cache to prevent unconditional redraws on unrelated AppStore publishes
+    private var lastSyncedLayoutMode: CompareLayoutMode?
+    private var lastSyncedSyncZoom: Bool?
+    private var lastSyncedGrayscale: Bool?
+    private var lastSyncedColorPicker: Bool?
+    private var lastSyncedPickedColor: PickedColor?
+    private var lastSyncedAppearance: AppAppearance?
+
+    // Non-blocking loading spinner timer (runs only while an image slot is decoding)
+    private var spinnerTimer: Timer?
+    private var spinnerPhase: CGFloat = 0
 
     private var dragMode: DragMode = .none
     private var isSpacePressed: Bool = false
@@ -85,6 +105,7 @@ public final class CompareViewportNSView: NSView {
     deinit {
         leftLoadTask?.cancel()
         rightLoadTask?.cancel()
+        spinnerTimer?.invalidate()
         if let languageObserver {
             NotificationCenter.default.removeObserver(languageObserver)
         }
@@ -113,13 +134,51 @@ public final class CompareViewportNSView: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        window?.acceptsMouseMovedEvents = true
+        if window != nil {
+            window?.acceptsMouseMovedEvents = true
+            updateSpinnerState()
+        } else {
+            stopSpinner()
+        }
     }
 
-    // MARK: - Sync from AppStore
+    // MARK: - Loading Spinner Lifecycle
+
+    private var needsLoadingSpinner: Bool {
+        (leftItemID != nil && leftCGImage == nil) || (rightItemID != nil && rightCGImage == nil)
+    }
+
+    private func updateSpinnerState() {
+        guard window != nil, needsLoadingSpinner else {
+            stopSpinner()
+            return
+        }
+        guard spinnerTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !self.needsLoadingSpinner || self.window == nil {
+                    self.stopSpinner()
+                    return
+                }
+                self.spinnerPhase = (self.spinnerPhase + 0.045).truncatingRemainder(dividingBy: 1.0)
+                self.needsDisplay = true
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        spinnerTimer = timer
+    }
+
+    private func stopSpinner() {
+        spinnerTimer?.invalidate()
+        spinnerTimer = nil
+    }
+
+    // MARK: - Sync from AppStore (Strict Dirty Check)
 
     public func syncFromStore(_ store: AppStore) {
         self.store = store
+        var dirty = false
 
         let newContainerPath = store.currentContainerURL?.standardizedFileURL.path
         let containerChanged = (newContainerPath != lastContainerPath)
@@ -129,52 +188,91 @@ public final class CompareViewportNSView: NSView {
         if leftChanged {
             leftItemID = store.compareLeftItem?.id
             loadImage(for: store.compareLeftItem, isLeft: true)
+            dirty = true
         }
 
         let rightChanged = (store.compareRightItem?.id != rightItemID)
         if rightChanged {
             rightItemID = store.compareRightItem?.id
             loadImage(for: store.compareRightItem, isLeft: false)
+            dirty = true
         }
 
         if (leftChanged && rightChanged) || (containerChanged && (leftChanged || rightChanged)) {
             resetView(deferStoreSync: true)
+            dirty = true
         }
 
         if !isSyncingCurtainToStore {
             let clamped = CGFloat(min(max(store.compareCurtainPosition, 0.03), 0.97))
             if abs(clamped - curtainFraction) > 0.002 {
                 curtainFraction = clamped
+                dirty = true
             }
         }
 
         if store.compareResetViewTrigger != lastResetTrigger {
             lastResetTrigger = store.compareResetViewTrigger
             resetView(deferStoreSync: true)
+            dirty = true
         }
 
-        // If grayscale just turned on and cached grayscale is missing, generate lazily
+        if lastSyncedLayoutMode != store.compareLayoutMode {
+            lastSyncedLayoutMode = store.compareLayoutMode
+            dirty = true
+        }
+        if lastSyncedSyncZoom != store.settings.compareSyncZoom {
+            lastSyncedSyncZoom = store.settings.compareSyncZoom
+            dirty = true
+        }
+        if lastSyncedGrayscale != store.isGrayscalePreview {
+            lastSyncedGrayscale = store.isGrayscalePreview
+            dirty = true
+        }
+        if lastSyncedColorPicker != store.isColorPickerActive {
+            lastSyncedColorPicker = store.isColorPickerActive
+            dirty = true
+        }
+        if store.isColorPickerActive && lastSyncedPickedColor != store.pickedColor {
+            lastSyncedPickedColor = store.pickedColor
+            dirty = true
+        }
+        if lastSyncedAppearance != store.settings.appearance {
+            lastSyncedAppearance = store.settings.appearance
+            dirty = true
+        }
+
         if store.isGrayscalePreview {
             ensureGrayscaleCache(isLeft: true)
             ensureGrayscaleCache(isLeft: false)
         }
 
-        updateCursor()
-        needsDisplay = true
+        updateSpinnerState()
+        if dirty {
+            updateCursor()
+            needsDisplay = true
+        }
     }
 
     private func loadImage(for item: MediaItem?, isLeft: Bool) {
         if isLeft {
             leftLoadTask?.cancel()
             leftCGImage = nil
+            leftIsFullRes = false
             leftGrayCGImage = nil
+            leftGrayIsFullRes = false
+            leftGrayInFlightKey = nil
         } else {
             rightLoadTask?.cancel()
             rightCGImage = nil
+            rightIsFullRes = false
             rightGrayCGImage = nil
+            rightGrayIsFullRes = false
+            rightGrayInFlightKey = nil
         }
 
         guard let item else {
+            updateSpinnerState()
             needsDisplay = true
             return
         }
@@ -185,42 +283,61 @@ public final class CompareViewportNSView: NSView {
         let needGray = store?.isGrayscalePreview ?? false
 
         let task = Task { [weak self] in
-            // Fast preview first, then full resolution
-            if let quick = await loader.loadCGImage(for: source, maxPixelSize: 1280) {
+            // Fast screen-sized preview first (<= 1600px)
+            if let quick = await loader.loadCGImage(for: source, maxPixelSize: 1600) {
                 guard !Task.isCancelled else { return }
                 let quickGray: CGImage? = needGray
                     ? await Task.detached(priority: .userInitiated) { loader.makeGrayscaleImage(from: quick) }.value
                     : nil
+                guard !Task.isCancelled else { return }
                 await MainActor.run { [weak self] in
                     guard let self else { return }
-                    if isLeft, self.leftItemID == targetID, self.leftCGImage == nil {
+                    if isLeft, self.leftItemID == targetID, !self.leftIsFullRes {
                         self.leftCGImage = quick
-                        if let quickGray { self.leftGrayCGImage = quickGray }
+                        if let quickGray, !self.leftGrayIsFullRes {
+                            self.leftGrayCGImage = quickGray
+                        }
+                        self.updateSpinnerState()
                         self.needsDisplay = true
-                    } else if !isLeft, self.rightItemID == targetID, self.rightCGImage == nil {
+                    } else if !isLeft, self.rightItemID == targetID, !self.rightIsFullRes {
                         self.rightCGImage = quick
-                        if let quickGray { self.rightGrayCGImage = quickGray }
+                        if let quickGray, !self.rightGrayIsFullRes {
+                            self.rightGrayCGImage = quickGray
+                        }
+                        self.updateSpinnerState()
                         self.needsDisplay = true
                     }
                 }
             }
 
+            // Full resolution decode
             guard let full = await loader.loadCGImage(for: source, maxPixelSize: nil) else { return }
             guard !Task.isCancelled else { return }
 
             let fullGray: CGImage? = needGray
                 ? await Task.detached(priority: .userInitiated) { loader.makeGrayscaleImage(from: full) }.value
                 : nil
+            guard !Task.isCancelled else { return }
 
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 if isLeft, self.leftItemID == targetID {
                     self.leftCGImage = full
-                    self.leftGrayCGImage = fullGray
+                    self.leftIsFullRes = true
+                    if let fullGray {
+                        self.leftGrayCGImage = fullGray
+                        self.leftGrayIsFullRes = true
+                    }
+                    self.updateSpinnerState()
                     self.needsDisplay = true
                 } else if !isLeft, self.rightItemID == targetID {
                     self.rightCGImage = full
-                    self.rightGrayCGImage = fullGray
+                    self.rightIsFullRes = true
+                    if let fullGray {
+                        self.rightGrayCGImage = fullGray
+                        self.rightGrayIsFullRes = true
+                    }
+                    self.updateSpinnerState()
                     self.needsDisplay = true
                 }
             }
@@ -231,29 +348,52 @@ public final class CompareViewportNSView: NSView {
         } else {
             rightLoadTask = task
         }
+        updateSpinnerState()
     }
 
     private func ensureGrayscaleCache(isLeft: Bool) {
         let loader = store?.imageLoader ?? ImageLoaderService.shared
         if isLeft {
-            guard let src = leftCGImage, leftGrayCGImage == nil else { return }
-            let targetID = leftItemID
+            guard let src = leftCGImage, let targetID = leftItemID else { return }
+            let wantFull = leftIsFullRes
+            if leftGrayCGImage != nil && (leftGrayIsFullRes || !wantFull) { return }
+            let key = "\(targetID)#\(wantFull)"
+            guard leftGrayInFlightKey != key else { return }
+            leftGrayInFlightKey = key
+
             Task.detached(priority: .userInitiated) {
                 let gray = loader.makeGrayscaleImage(from: src)
                 await MainActor.run { [weak self] in
-                    guard let self, self.leftItemID == targetID else { return }
+                    guard let self else { return }
+                    if self.leftGrayInFlightKey == key {
+                        self.leftGrayInFlightKey = nil
+                    }
+                    guard self.leftItemID == targetID else { return }
+                    if self.leftGrayIsFullRes && !wantFull { return }
                     self.leftGrayCGImage = gray
+                    if wantFull { self.leftGrayIsFullRes = true }
                     self.needsDisplay = true
                 }
             }
         } else {
-            guard let src = rightCGImage, rightGrayCGImage == nil else { return }
-            let targetID = rightItemID
+            guard let src = rightCGImage, let targetID = rightItemID else { return }
+            let wantFull = rightIsFullRes
+            if rightGrayCGImage != nil && (rightGrayIsFullRes || !wantFull) { return }
+            let key = "\(targetID)#\(wantFull)"
+            guard rightGrayInFlightKey != key else { return }
+            rightGrayInFlightKey = key
+
             Task.detached(priority: .userInitiated) {
                 let gray = loader.makeGrayscaleImage(from: src)
                 await MainActor.run { [weak self] in
-                    guard let self, self.rightItemID == targetID else { return }
+                    guard let self else { return }
+                    if self.rightGrayInFlightKey == key {
+                        self.rightGrayInFlightKey = nil
+                    }
+                    guard self.rightItemID == targetID else { return }
+                    if self.rightGrayIsFullRes && !wantFull { return }
                     self.rightGrayCGImage = gray
+                    if wantFull { self.rightGrayIsFullRes = true }
                     self.needsDisplay = true
                 }
             }
@@ -326,7 +466,7 @@ public final class CompareViewportNSView: NSView {
     private func resetView(deferStoreSync: Bool = false) {
         leftCamera = PaneCamera()
         rightCamera = PaneCamera()
-        syncZoomPercentToStore(deferToNextRunLoop: deferStoreSync)
+        syncZoomPercentToStore(deferToNextRunLoop: deferStoreSync, force: true)
         needsDisplay = true
     }
 
@@ -343,7 +483,7 @@ public final class CompareViewportNSView: NSView {
             zoomCamera(&rightCamera, in: rightPaneRect(), at: viewPoint, factor: factor)
         }
 
-        syncZoomPercentToStore()
+        syncZoomPercentToStore(force: false)
         needsDisplay = true
     }
 
@@ -352,7 +492,6 @@ public final class CompareViewportNSView: NSView {
         let newZoom = min(max(oldZoom * factor, minZoomMult), maxZoomMult)
         let ratio = newZoom / max(oldZoom, 0.0001)
 
-        // Anchor zoom around cursor position relative to pane center
         let relX = viewPoint.x - pane.midX
         let relY = viewPoint.y - pane.midY
         camera.pan.x = relX - (relX - camera.pan.x) * ratio
@@ -398,7 +537,6 @@ public final class CompareViewportNSView: NSView {
         } else if let img = refImage {
             let backingScale = window?.backingScaleFactor ?? 2.0
             let fitS = fitScale(for: img, in: pane)
-            // 100% actual pixels in points = 1.0 / backingScale; fallback to 2.5x if already >= 100%
             let actualPixelScale = 1.0 / max(backingScale, 1.0)
             let desiredMult = max(actualPixelScale / max(fitS, 0.001), 2.2)
             let clampedTarget = min(desiredMult, maxZoomMult)
@@ -407,14 +545,19 @@ public final class CompareViewportNSView: NSView {
             return
         }
 
-        syncZoomPercentToStore()
+        syncZoomPercentToStore(force: true)
         needsDisplay = true
     }
 
-    private func syncZoomPercentToStore(deferToNextRunLoop: Bool = false) {
+    private func syncZoomPercentToStore(deferToNextRunLoop: Bool = false, force: Bool = false) {
         guard let store else { return }
+        let now = CACurrentMediaTime()
+        if !force && (now - lastZoomStoreSyncTime) < 0.10 {
+            return
+        }
         let pct = max(Int((leftCamera.zoomMultiplier * 100.0).rounded()), 1)
         guard store.compareZoomPercent != pct else { return }
+        lastZoomStoreSyncTime = now
         if deferToNextRunLoop {
             DispatchQueue.main.async { [weak store] in
                 if let store, store.compareZoomPercent != pct {
@@ -424,6 +567,18 @@ public final class CompareViewportNSView: NSView {
         } else {
             store.compareZoomPercent = pct
         }
+    }
+
+    private func syncCurtainToStore(force: Bool = false) {
+        guard let store else { return }
+        let now = CACurrentMediaTime()
+        if !force && (now - lastCurtainStoreSyncTime) < 0.083 {
+            return
+        }
+        lastCurtainStoreSyncTime = now
+        isSyncingCurtainToStore = true
+        store.compareCurtainPosition = Double(curtainFraction)
+        isSyncingCurtainToStore = false
     }
 
     // MARK: - Eyedropper Sampling
@@ -444,7 +599,8 @@ public final class CompareViewportNSView: NSView {
             x: (viewPoint.x - drawRect.minX) / drawRect.width,
             y: (viewPoint.y - drawRect.minY) / drawRect.height
         )
-        if let picked = store.imageLoader.sampleColor(in: cg, atNormalizedPoint: normPt) {
+        if let picked = store.imageLoader.sampleColor(in: cg, atNormalizedPoint: normPt),
+           picked != store.pickedColor {
             store.setPickedColor(picked)
         }
     }
@@ -484,6 +640,7 @@ public final class CompareViewportNSView: NSView {
 
             drawPane(
                 image: leftRenderImg,
+                hasItem: leftItemID != nil,
                 in: lPane,
                 clipRect: lPane,
                 camera: leftCamera,
@@ -492,6 +649,7 @@ public final class CompareViewportNSView: NSView {
             )
             drawPane(
                 image: rightRenderImg,
+                hasItem: rightItemID != nil,
                 in: rPane,
                 clipRect: rPane,
                 camera: isSynced ? leftCamera : rightCamera,
@@ -499,7 +657,6 @@ public final class CompareViewportNSView: NSView {
                 isDark: isDark
             )
 
-            // Center studio hairline divider
             let midX = floor(bounds.width * 0.5) + 0.5
             ctx.saveGState()
             ctx.setStrokeColor(
@@ -513,7 +670,6 @@ public final class CompareViewportNSView: NSView {
             ctx.strokePath()
             ctx.restoreGState()
 
-            // L & R badges
             drawSlotBadge(isLeft: true, in: lPane, isDark: isDark)
             drawSlotBadge(isLeft: false, in: rPane, isDark: isDark)
 
@@ -524,6 +680,7 @@ public final class CompareViewportNSView: NSView {
 
             drawPane(
                 image: leftRenderImg,
+                hasItem: leftItemID != nil,
                 in: bounds,
                 clipRect: leftClip,
                 camera: leftCamera,
@@ -532,6 +689,7 @@ public final class CompareViewportNSView: NSView {
             )
             drawPane(
                 image: rightRenderImg,
+                hasItem: rightItemID != nil,
                 in: bounds,
                 clipRect: rightClip,
                 camera: leftCamera,
@@ -539,15 +697,12 @@ public final class CompareViewportNSView: NSView {
                 isDark: isDark
             )
 
-            // Split Curtain Divider Line & Handle
             drawCurtainHandle(atX: cx, in: ctx)
 
-            // L & R badges pinned to top-left and top-right
             drawSlotBadge(isLeft: true, in: bounds, isDark: isDark)
             drawSlotBadge(isLeft: false, in: bounds, isDark: isDark)
         }
 
-        // Eyedropper HUD
         if store?.isColorPickerActive == true, let cursor = hoverPoint {
             CanvasDrawingHelpers.drawEyedropperHUD(
                 at: cursor,
@@ -559,6 +714,7 @@ public final class CompareViewportNSView: NSView {
 
     private func drawPane(
         image: CGImage?,
+        hasItem: Bool,
         in paneRect: CGRect,
         clipRect: CGRect,
         camera: PaneCamera,
@@ -570,13 +726,16 @@ public final class CompareViewportNSView: NSView {
 
         if let image {
             let rect = imageDrawRect(for: image, in: paneRect, camera: camera)
-            let quality: CGInterpolationQuality = camera.zoomMultiplier >= 3.5 ? .none : .high
+            let quality: CGInterpolationQuality = camera.zoomMultiplier >= 3.5 ? .none : .medium
+            CanvasDrawingHelpers.drawStudioFrameBackdrop(in: rect, context: ctx, isDark: isDark)
             CanvasDrawingHelpers.drawFlippedCGImage(
                 image,
                 in: rect,
                 context: ctx,
                 interpolation: quality
             )
+        } else if hasItem {
+            CanvasDrawingHelpers.drawLoadingSpinner(in: paneRect, phase: spinnerPhase, isDark: isDark)
         } else {
             CanvasDrawingHelpers.drawEmptyState(
                 in: paneRect,
@@ -629,19 +788,19 @@ public final class CompareViewportNSView: NSView {
         let alignedX = floor(x) + 0.5
         ctx.saveGState()
 
-        // Drop shadow for line legibility over bright images
-        ctx.setShadow(
-            offset: .zero,
-            blur: 6,
-            color: NSColor.black.withAlphaComponent(0.65).cgColor
-        )
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.92).cgColor)
-        ctx.setLineWidth(1.8)
+        // High-contrast double-stroke divider (zero CPU Gaussian blur)
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.55).cgColor)
+        ctx.setLineWidth(3.6)
         ctx.move(to: CGPoint(x: alignedX, y: 0))
         ctx.addLine(to: CGPoint(x: alignedX, y: bounds.height))
         ctx.strokePath()
 
-        // Circular center grab knob
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.94).cgColor)
+        ctx.setLineWidth(1.6)
+        ctx.move(to: CGPoint(x: alignedX, y: 0))
+        ctx.addLine(to: CGPoint(x: alignedX, y: bounds.height))
+        ctx.strokePath()
+
         let knobRadius: CGFloat = 17
         let knobRect = CGRect(
             x: alignedX - knobRadius,
@@ -649,14 +808,17 @@ public final class CompareViewportNSView: NSView {
             width: knobRadius * 2,
             height: knobRadius * 2
         )
-        ctx.setFillColor(NSColor(calibratedRed: 0.10, green: 0.11, blue: 0.14, alpha: 0.92).cgColor)
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.45).cgColor)
+        ctx.setLineWidth(3.6)
+        ctx.strokeEllipse(in: knobRect)
+
+        ctx.setFillColor(NSColor(calibratedRed: 0.10, green: 0.11, blue: 0.14, alpha: 0.94).cgColor)
         ctx.fillEllipse(in: knobRect)
         ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.88).cgColor)
         ctx.setLineWidth(1.6)
         ctx.strokeEllipse(in: knobRect)
         ctx.restoreGState()
 
-        // Crisp left/right chevron SF symbol inside knob
         if let sym = NSImage(
             systemSymbolName: "chevron.left.chevron.right",
             accessibilityDescription: L10n.shared.t("compare.mode.splitCurtain")
@@ -710,6 +872,9 @@ public final class CompareViewportNSView: NSView {
         let sign: CGFloat = invert ? -1.0 : 1.0
         let cursor = convert(event.locationInWindow, from: nil)
         applyZoom(factor: exp(event.magnification * sign), at: cursor)
+        if event.phase == .ended || event.phase == .cancelled {
+            syncZoomPercentToStore(force: true)
+        }
     }
 
     // MARK: - Mouse Events
@@ -743,14 +908,12 @@ public final class CompareViewportNSView: NSView {
             return
         }
 
-        // Split Curtain drag handle hit test
         if layoutMode == .splitCurtain && abs(pt.x - curtainX()) <= curtainHitHalfWidth && !isSpacePressed {
             dragMode = .curtain
             updateCursor()
             return
         }
 
-        // Multi-click safety: even clicks (2, 4, ...) toggle 100%/Fit; odd >= 3 safely absorbed
         if event.clickCount >= 2 {
             if event.clickCount % 2 == 0 {
                 toggle100PercentOrFit(at: pt)
@@ -758,7 +921,6 @@ public final class CompareViewportNSView: NSView {
             return
         }
 
-        // Left-drag pans viewport (with 4pt hysteresis)
         if isPointInLeftPane(pt) || isSynced {
             dragMode = .panLeft(startPoint: pt, lastPoint: pt, didMove: false)
         } else {
@@ -783,9 +945,7 @@ public final class CompareViewportNSView: NSView {
         case .curtain:
             let nextFraction = min(max(pt.x / max(bounds.width, 1), 0.03), 0.97)
             curtainFraction = nextFraction
-            isSyncingCurtainToStore = true
-            store?.compareCurtainPosition = Double(nextFraction)
-            isSyncingCurtainToStore = false
+            syncCurtainToStore(force: false)
             needsDisplay = true
         case .panLeft(let startPt, let last, let didMove):
             if !didMove {
@@ -811,6 +971,9 @@ public final class CompareViewportNSView: NSView {
     }
 
     public override func mouseUp(with event: NSEvent) {
+        if case .curtain = dragMode {
+            syncCurtainToStore(force: true)
+        }
         dragMode = .none
         updateCursor()
     }
@@ -832,9 +995,24 @@ public final class CompareViewportNSView: NSView {
         updateCursor()
     }
 
-    // MARK: - Keyboard
+    // MARK: - Responder Copy & Keyboard (Zero System Beeps)
+
+    @objc public func copy(_ sender: Any?) {
+        let targetItem = store?.compareLeftItem ?? store?.compareRightItem
+        let pb = NSPasteboard.general
+        if let url = targetItem?.source.fileURL {
+            pb.clearContents()
+            pb.writeObjects([url as NSURL])
+        } else if let cg = leftCGImage ?? rightCGImage {
+            pb.clearContents()
+            let nsImg = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            pb.writeObjects([nsImg])
+        }
+    }
 
     public override func keyDown(with event: NSEvent) {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+
         if event.keyCode == 49 {
             isSpacePressed = true
             updateCursor()
@@ -859,8 +1037,7 @@ public final class CompareViewportNSView: NSView {
                 break
             }
         }
-        if let chars = event.charactersIgnoringModifiers?.lowercased(),
-           event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+        if let chars = event.charactersIgnoringModifiers?.lowercased(), mods.isEmpty {
             switch chars {
             case "f", "0":
                 resetView()
@@ -868,6 +1045,11 @@ public final class CompareViewportNSView: NSView {
             default:
                 break
             }
+        }
+
+        // Never fall through non-command/non-control keys into super.keyDown (prevents NSBeep)
+        if mods.intersection([.command, .control]).isEmpty {
+            return
         }
         super.keyDown(with: event)
     }

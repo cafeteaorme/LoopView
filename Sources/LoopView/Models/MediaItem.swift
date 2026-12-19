@@ -1,6 +1,8 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 // MARK: - Media Source
 
@@ -306,9 +308,23 @@ public struct MediaItem: Identifiable, Hashable, Sendable {
     }
 
     public static let supportedImageExtensions: Set<String> = [
-        "png", "jpg", "jpeg", "heic", "heif", "webp", "tiff", "tif",
-        "gif", "bmp", "avif", "psd", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf"
+        "png", "jpg", "jpeg", "jfif", "jpe", "heic", "heif", "heics",
+        "webp", "tiff", "tif", "gif", "bmp", "avif", "jp2", "jxl",
+        "exr", "tga", "ico", "icns", "svg", "psd",
+        "dng", "raw", "cr2", "cr3", "nef", "nrw", "arw", "raf", "orf",
+        "rw2", "pef", "srw", "3fr", "pbm", "pgm", "ppm", "dds"
     ]
+
+    private static let excludedVectorDocExtensions: Set<String> = [
+        "pdf", "eps", "ps", "ai"
+    ]
+
+    private static let imageIOSupportedUTIs: Set<String> = {
+        guard let list = CGImageSourceCopyTypeIdentifiers() as? [String] else {
+            return []
+        }
+        return Set(list)
+    }()
 
     public static let supportedArchiveExtensions: Set<String> = [
         "zip", "cbz"
@@ -317,11 +333,28 @@ public struct MediaItem: Identifiable, Hashable, Sendable {
     public static let boardFileExtension: String = "looop"
 
     public static func isSupportedImage(url: URL) -> Bool {
-        supportedImageExtensions.contains(url.pathExtension.lowercased())
+        isSupportedImage(extension: url.pathExtension)
     }
 
     public static func isSupportedImage(path: String) -> Bool {
-        supportedImageExtensions.contains((path as NSString).pathExtension.lowercased())
+        isSupportedImage(extension: (path as NSString).pathExtension)
+    }
+
+    public static func isSupportedImage(extension rawExt: String) -> Bool {
+        let ext = rawExt.lowercased()
+        guard !ext.isEmpty, !excludedVectorDocExtensions.contains(ext) else { return false }
+        if supportedImageExtensions.contains(ext) {
+            return true
+        }
+        if let utType = UTType(filenameExtension: ext) {
+            if imageIOSupportedUTIs.contains(utType.identifier) {
+                return true
+            }
+            if utType.conforms(to: .image) && !utType.conforms(to: .pdf) {
+                return true
+            }
+        }
+        return false
     }
 
     public static func isSupportedArchive(url: URL) -> Bool {

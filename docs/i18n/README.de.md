@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.3.0-0A84FF?style=flat-square" alt="Version v1.3.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -77,7 +77,7 @@
 </p>
 
 - **Prozedurales Studio-Audio ohne Audiodateien**: Dezente, im Speicher erzeugte 44,1-kHz-Klänge für Bewertungen, Leinwand-Aktionen, 90°-Einrasten und Widerrufen—mit Schalter, Lautstärkeregler und Vorschau.
-- **Animations-Hauptschalter & 10 Live-Sprachen**: Steuere 120fps-Animationen jederzeit (respektiert automatisch macOS *Bewegung reduzieren*), wechsle ohne Neustart zwischen **10 Sprachen** und prüfe auf SHA-256-verifizierte Updates über GitHub Releases.
+- **Animations-Hauptschalter, Standard-Bildbetrachter & 10 Live-Sprachen**: Steuere 120fps-Animationen jederzeit (respektiert macOS *Bewegung reduzieren*), wechsle ohne Neustart zwischen **10 Sprachen**, lege LoopView per Klick als **macOS-Standard-Bildbetrachter** fest (inkl. Apple-Vorschau-Wiederherstellung) und prüfe auf SHA-256-verifizierte GitHub-Releases.
 
 ---
 
@@ -85,6 +85,7 @@
 
 - **Nebeneinander & Geteilter Vorhang (`K`)**: Vergleiche zwei Bilder mit synchronisiertem Zoom/Schwenken oder verschiebbarem Trennvorhang, L/R-Tausch, Graustufen (`G`) und Filmstreifen-Zuweisung.
 - **Nicht-destruktive Schnellbearbeitung & Stapelexport**: Visuelles Zuschneiden mit festem Seitenverhältnis (`Frei`, `1:1`, `4:3`, `16:9`—überschreibt niemals Originale), 90°-Dreh-/Spiegelkopien sowie Stapelexport (`JPEG`, `PNG`, `HEIC`, `TIFF`) mit Qualitäts- und Kantengrößenwahl.
+- **Asynchrone Zero-Freeze-Engine & Standard-Betrachter**: Dekodierung komplett abseits des Hauptthreads, begrenzter LRU-Cache und nicht-blockierende Ladeanzeigen für sofortiges Doppelklick-Öffnen von JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP und RAW im Finder.
 - **Mehrere Fenster (`Cmd+N`) & Sitzungswiederherstellung**: Öffne unabhängige Fenster nebeneinander und stelle beim Start automatisch Ordner, Modus, Trennverhältnis und Leinwand-Entwurf wieder her.
 
 ## Installation & Erststart (macOS Gatekeeper)

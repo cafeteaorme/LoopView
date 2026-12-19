@@ -3,17 +3,19 @@ import CoreGraphics
 import Foundation
 
 /// Pure AppKit infinite reference-board canvas engineered for Apple Magic Trackpad ergonomics,
-/// LOD-cached CoreGraphics rendering, 180ms smooth zoom-fit/restore animations, 220ms smart-zone
-/// two-finger double-tap removal, hover-to-rotate with 90-degree magnetic snap, 4pt drag hysteresis,
-/// 120fps non-blocking item enter/exit/morph animations, hover mini action pills, Canvas Quick Peek,
-/// multi-selection, corner resize, rotation handle, Finder drag & drop, grayscale, and live eyedropper.
+/// bounded-LRU LOD-cached CoreGraphics rendering (zero CPU Gaussian blur), 180ms smooth zoom-fit/restore,
+/// 220ms smart-zone two-finger double-tap removal, locked hover-to-rotate with 90-degree magnetic snap,
+/// 4pt drag hysteresis, 60fps non-blocking item enter/exit/morph animations, hover mini action pills,
+/// Canvas Quick Peek, multi-selection, corner resize, rotation handle, Finder & Browser drag & drop,
+/// grayscale preview, live eyedropper, and zero system beeps.
 @MainActor
 public final class CanvasNSView: NSView {
-    // MARK: - LOD Bucket
+    // MARK: - LOD Bucket & Bounded LRU Cache
 
     private enum ImageLOD: Int, Comparable {
         case low = 512
         case medium = 1280
+        case high = 3200
         case full = 0
 
         static func < (lhs: ImageLOD, rhs: ImageLOD) -> Bool {
@@ -24,7 +26,8 @@ public final class CanvasNSView: NSView {
             switch self {
             case .low: return 0
             case .medium: return 1
-            case .full: return 2
+            case .high: return 2
+            case .full: return 3
             }
         }
 
@@ -32,9 +35,10 @@ public final class CanvasNSView: NSView {
             self == .full ? nil : rawValue
         }
 
-        static func bucket(forRenderedPixels pixels: CGFloat) -> ImageLOD {
+        static func bucket(forRenderedPixels pixels: CGFloat, zoom: Double) -> ImageLOD {
             if pixels <= 460 { return .low }
             if pixels <= 1280 { return .medium }
+            if pixels <= 3200 || zoom <= 1.5 { return .high }
             return .full
         }
     }
@@ -43,6 +47,12 @@ public final class CanvasNSView: NSView {
         let sourceKey: String
         let lod: ImageLOD
         let grayscale: Bool
+    }
+
+    private struct CachedImageEntry {
+        let image: CGImage
+        let costBytes: Int
+        var lastAccessOrder: UInt64
     }
 
     // MARK: - Animation, Restore & Hover Types
@@ -147,12 +157,25 @@ public final class CanvasNSView: NSView {
     private var selectedIDs: Set<UUID> = []
     private var viewport: CanvasViewportState = CanvasViewportState(offsetX: 80, offsetY: 80, zoom: 1.0)
     private var lastSyncedBoardID: UUID?
+    private var lastSyncedBoardUpdatedAt: Date?
+    private var lastSyncedItemCount: Int = -1
+    private var lastSyncedSelectedIDs: Set<UUID> = []
+    private var lastSyncedGrayscale: Bool?
+    private var lastSyncedColorPicker: Bool?
+    private var lastSyncedShowGrid: Bool?
+    private var lastSyncedPickedColor: PickedColor?
+    private var lastSyncedAppearance: AppAppearance?
+    private var lastSyncedAnimationsEnabled: Bool?
     private var hasSyncedOnce: Bool = false
     private var lastFitSceneTrigger: Int = 0
     private var lastResetZoomTrigger: Int = 0
+
+    // Viewport commit throttling & debounce (eliminates 120Hz SwiftUI publish storms)
     private var isSyncingViewportToStore: Bool = false
     private var hasDeferredViewportCommit: Bool = false
     private var viewportCommitGeneration: UInt64 = 0
+    private var viewportIdleCommitTimer: Timer?
+    private var lastZoomPercentBadgeSyncTime: CFTimeInterval = 0
     private var pendingFitScene: Bool = false
 
     // Smooth camera animation & double-click zoom-fit <-> restore
@@ -160,7 +183,7 @@ public final class CanvasNSView: NSView {
     private var viewportAnimation: ViewportAnimation?
     private var animationTimer: Timer?
 
-    // Non-blocking 120fps Canvas item animations (gated by animationsEnabled)
+    // Non-blocking 60fps Canvas item animations (gated by animationsEnabled)
     private var exitingItems: [ExitingItemAnimation] = []
     private var enteringAnimations: [UUID: EnteringItemAnimation] = [:]
     private var itemMorphs: [UUID: ItemMorphAnimation] = [:]
@@ -172,7 +195,8 @@ public final class CanvasNSView: NSView {
     private var pendingRightMenuTimer: Timer?
     private var lastRightRemoveTime: CFTimeInterval = 0
 
-    // Two-finger trackpad rotate state (hover-to-rotate + 90-deg magnetic snap)
+    // Two-finger trackpad rotate state (locked per gesture, hover-to-rotate + 90-deg magnetic snap)
+    private var hasLockedRotateGesture: Bool = false
     private var isRotatingWithTrackpad: Bool = false
     private var rotateTargetIDs: Set<UUID> = []
     private var rawRotateAccumDegrees: [UUID: Double] = [:]
@@ -180,14 +204,9 @@ public final class CanvasNSView: NSView {
     private var activeRotateHUDDegrees: Double?
     private var activeRotateHUDIsSnapped: Bool = false
 
-    // Hover mini action pill state + smooth 110ms fade
+    // Hover mini action pill state (zero background timer redraws)
     private var hoveredItemID: UUID?
     private var hoveredMiniAction: HoverMiniAction?
-    private var lastDrawnHoverItemID: UUID?
-    private var hoverPillOpacity: CGFloat = 0.0
-    private var hoverPillTargetOpacity: CGFloat = 0.0
-    private var hoverPillFadeFrom: CGFloat = 0.0
-    private var hoverPillFadeStart: CFTimeInterval?
 
     // Canvas Quick Peek overlay state
     private var quickPeekItemID: UUID?
@@ -207,14 +226,20 @@ public final class CanvasNSView: NSView {
     private var isDropHighlighted: Bool = false
     private var hoverPoint: CGPoint?
 
-    // Image & grayscale caches keyed by (source, LOD, grayscale)
-    private var imageCache: [CacheKey: CGImage] = [:]
+    // Bounded LRU image cache + 30s negative failure cache
+    private var imageCache: [CacheKey: CachedImageEntry] = [:]
+    private var cacheTotalCostBytes: Int = 0
+    private var cacheAccessCounter: UInt64 = 0
     private var inFlightLoads: Set<CacheKey> = []
+    private var failedLoads: [CacheKey: CFTimeInterval] = [:]
     private var trackingAreaRef: NSTrackingArea?
     private var languageObserver: NSObjectProtocol?
 
     private let minZoom: Double = 0.05
     private let maxZoom: Double = 32.0
+    private let maxCacheEntries: Int = 72
+    private let maxCacheCostBytes: Int = 180 * 1024 * 1024
+    private let failedLoadBackoffSeconds: CFTimeInterval = 30.0
     private let handleVisualRadius: CGFloat = 5.0
     private let handleHitRadius: CGFloat = 11.0
     private let rotateHandleOffset: CGFloat = 26.0
@@ -223,9 +248,9 @@ public final class CanvasNSView: NSView {
     private let itemExitDuration: CFTimeInterval = 0.22
     private let itemEnterDuration: CFTimeInterval = 0.20
     private let itemMorphDuration: CFTimeInterval = 0.22
-    private let hoverPillFadeDuration: CFTimeInterval = 0.11
     private let rightTapDisambiguationWindow: CFTimeInterval = 0.22
     private let postRightRemoveCooldown: CFTimeInterval = 0.14
+    private static let mediaIDsPasteboardPrefix = "loopview-media-ids:"
 
     private var isAnimationEnabled: Bool {
         store?.animationsEnabled ?? true
@@ -249,7 +274,7 @@ public final class CanvasNSView: NSView {
         wantsLayer = true
         layer?.masksToBounds = true
         layer?.drawsAsynchronously = true
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes([.fileURL, .string])
 
         languageObserver = NotificationCenter.default.addObserver(
             forName: .looopLanguageDidChange,
@@ -265,6 +290,7 @@ public final class CanvasNSView: NSView {
     deinit {
         animationTimer?.invalidate()
         pendingRightMenuTimer?.invalidate()
+        viewportIdleCommitTimer?.invalidate()
         if let languageObserver {
             NotificationCenter.default.removeObserver(languageObserver)
         }
@@ -295,6 +321,13 @@ public final class CanvasNSView: NSView {
         super.viewDidMoveToWindow()
         if window != nil {
             window?.acceptsMouseMovedEvents = true
+        } else {
+            // Purge GPU/RAM image cache & stop timers when detached from window
+            animationTimer?.invalidate()
+            animationTimer = nil
+            viewportIdleCommitTimer?.invalidate()
+            viewportIdleCommitTimer = nil
+            clearImageCache()
         }
     }
 
@@ -314,15 +347,20 @@ public final class CanvasNSView: NSView {
         }
     }
 
-    // MARK: - Sync from AppStore
+    // MARK: - Sync from AppStore (Strict Dirty Check)
 
     public func syncFromStore(_ store: AppStore) {
         self.store = store
         let now = CACurrentMediaTime()
         let animationsOn = store.animationsEnabled
+        var dirty = false
 
-        if !animationsOn {
-            flushAllAnimationsImmediately()
+        if lastSyncedAnimationsEnabled != animationsOn {
+            lastSyncedAnimationsEnabled = animationsOn
+            if !animationsOn {
+                flushAllAnimationsImmediately()
+                dirty = true
+            }
         }
 
         let boardChanged = (lastSyncedBoardID != store.board.id)
@@ -330,36 +368,45 @@ public final class CanvasNSView: NSView {
             lastSyncedBoardID = store.board.id
             cancelViewportAnimation()
             cancelPendingRightTapMenu()
+            viewportIdleCommitTimer?.invalidate()
+            viewportIdleCommitTimer = nil
             clearItemAnimations()
             resetTrackpadRotateState()
             zoomRestoreState = nil
-            setHoveredItem(nil, action: nil)
+            hoveredItemID = nil
+            hoveredMiniAction = nil
+            failedLoads.removeAll()
             viewport = store.board.viewport
-            if imageCache.count > 160 {
-                imageCache.removeAll(keepingCapacity: true)
+            if imageCache.count > maxCacheEntries / 2 {
+                clearImageCache()
             }
+            dirty = true
         }
 
-        // Only overwrite local items when not mid-drag/resize/rotate
-        if !isActiveItemTransform {
-            let previousItems = localItems
-            let newItems = store.board.items
+        let itemsChanged = boardChanged
+            || lastSyncedBoardUpdatedAt != store.board.updatedAt
+            || lastSyncedItemCount != store.board.items.count
+        let selectionChanged = lastSyncedSelectedIDs != store.selectedCanvasItemIDs
 
-            if !boardChanged && hasSyncedOnce && animationsOn {
-                scheduleItemDiffAnimations(from: previousItems, to: newItems, now: now, grayscale: store.isGrayscalePreview)
+        if !isActiveItemTransform && (itemsChanged || selectionChanged) {
+            if itemsChanged {
+                let previousItems = localItems
+                let newItems = store.board.items
+                if !boardChanged && hasSyncedOnce && animationsOn {
+                    scheduleItemDiffAnimations(from: previousItems, to: newItems, now: now, grayscale: store.isGrayscalePreview)
+                }
+                localItems = newItems
+                lastSyncedBoardUpdatedAt = store.board.updatedAt
+                lastSyncedItemCount = newItems.count
             }
 
-            localItems = newItems
             selectedIDs = store.selectedCanvasItemIDs
+            lastSyncedSelectedIDs = selectedIDs
             let validIDs = Set(localItems.map(\.id))
 
             if let hid = hoveredItemID, !validIDs.contains(hid) {
-                setHoveredItem(nil, action: nil)
-            }
-            if let lastHid = lastDrawnHoverItemID, !validIDs.contains(lastHid) {
-                lastDrawnHoverItemID = nil
-                hoverPillOpacity = 0.0
-                hoverPillFadeStart = nil
+                hoveredItemID = nil
+                hoveredMiniAction = nil
             }
             if let restored = zoomRestoreState, !validIDs.contains(restored.itemID) {
                 zoomRestoreState = nil
@@ -370,6 +417,7 @@ public final class CanvasNSView: NSView {
                     resetTrackpadRotateState()
                 }
             }
+            dirty = true
         }
         hasSyncedOnce = true
 
@@ -382,7 +430,8 @@ public final class CanvasNSView: NSView {
             isHoveringQuickPeekClose = false
             if let peekID = quickPeekItemID {
                 cancelPendingRightTapMenu()
-                setHoveredItem(nil, action: nil)
+                hoveredItemID = nil
+                hoveredMiniAction = nil
                 if animationsOn {
                     quickPeekOpacity = 0.0
                     quickPeekFadeStartTime = now
@@ -392,12 +441,34 @@ public final class CanvasNSView: NSView {
                     quickPeekFadeStartTime = nil
                 }
                 if let peekItem = localItems.first(where: { $0.id == peekID }) {
-                    requestImageLoad(item: peekItem, lod: .full, grayscale: store.isGrayscalePreview)
+                    requestImageLoad(item: peekItem, lod: .high, grayscale: store.isGrayscalePreview)
                 }
             } else {
                 quickPeekOpacity = 0.0
                 quickPeekFadeStartTime = nil
             }
+            dirty = true
+        }
+
+        if lastSyncedGrayscale != store.isGrayscalePreview {
+            lastSyncedGrayscale = store.isGrayscalePreview
+            dirty = true
+        }
+        if lastSyncedColorPicker != store.isColorPickerActive {
+            lastSyncedColorPicker = store.isColorPickerActive
+            dirty = true
+        }
+        if lastSyncedShowGrid != store.settings.showCanvasGrid {
+            lastSyncedShowGrid = store.settings.showCanvasGrid
+            dirty = true
+        }
+        if store.isColorPickerActive && lastSyncedPickedColor != store.pickedColor {
+            lastSyncedPickedColor = store.pickedColor
+            dirty = true
+        }
+        if lastSyncedAppearance != store.settings.appearance {
+            lastSyncedAppearance = store.settings.appearance
+            dirty = true
         }
 
         var didApplyViewportTrigger = false
@@ -409,26 +480,32 @@ public final class CanvasNSView: NSView {
                 deferStoreSync: true,
                 animated: animationsOn && bounds.width > 20 && bounds.height > 20
             )
+            dirty = true
         }
 
         if store.canvasResetZoomTrigger != lastResetZoomTrigger {
             lastResetZoomTrigger = store.canvasResetZoomTrigger
             didApplyViewportTrigger = true
             resetZoomTo100(deferStoreSync: true, animated: animationsOn)
+            dirty = true
         }
 
         if !isSyncingViewportToStore && !boardChanged && !didApplyViewportTrigger
-            && !pendingFitScene && !hasDeferredViewportCommit && viewportAnimation == nil {
+            && !pendingFitScene && !hasDeferredViewportCommit
+            && viewportAnimation == nil && viewportIdleCommitTimer == nil {
             let dv = abs(store.board.viewport.zoom - viewport.zoom)
             let dx = abs(store.board.viewport.offsetX - viewport.offsetX)
             let dy = abs(store.board.viewport.offsetY - viewport.offsetY)
             if dv > 0.001 || dx > 2.0 || dy > 2.0 {
                 viewport = store.board.viewport
+                dirty = true
             }
         }
 
-        updateCursor()
-        needsDisplay = true
+        if dirty {
+            updateCursor()
+            needsDisplay = true
+        }
     }
 
     private func scheduleItemDiffAnimations(
@@ -504,22 +581,6 @@ public final class CanvasNSView: NSView {
         }
     }
 
-    private func bestCachedImage(for sourceKey: String, grayscale: Bool) -> CGImage? {
-        if grayscale {
-            for lod in [ImageLOD.medium, ImageLOD.full, ImageLOD.low] {
-                if let img = imageCache[CacheKey(sourceKey: sourceKey, lod: lod, grayscale: true)] {
-                    return img
-                }
-            }
-        }
-        for lod in [ImageLOD.medium, ImageLOD.full, ImageLOD.low] {
-            if let img = imageCache[CacheKey(sourceKey: sourceKey, lod: lod, grayscale: false)] {
-                return img
-            }
-        }
-        return nil
-    }
-
     private var isActiveItemTransform: Bool {
         switch interaction {
         case .draggingItems(_, _, _, let didMove):
@@ -534,6 +595,7 @@ public final class CanvasNSView: NSView {
     }
 
     private func resetTrackpadRotateState() {
+        hasLockedRotateGesture = false
         isRotatingWithTrackpad = false
         rotateTargetIDs.removeAll()
         rawRotateAccumDegrees.removeAll()
@@ -565,7 +627,10 @@ public final class CanvasNSView: NSView {
         return CGRect(x: tl.x, y: tl.y, width: br.x - tl.x, height: br.y - tl.y)
     }
 
+    /// Commits `viewport` to `AppStore` once (called on gesture end, animation finish, or idle debounce).
     private func commitViewportToStore(deferToNextRunLoop: Bool = false) {
+        viewportIdleCommitTimer?.invalidate()
+        viewportIdleCommitTimer = nil
         guard let store else { return }
         viewportCommitGeneration &+= 1
         let gen = viewportCommitGeneration
@@ -575,7 +640,6 @@ public final class CanvasNSView: NSView {
             let snapshot = viewport
             DispatchQueue.main.async { [weak self, weak store] in
                 guard let self, let store else { return }
-                // Cancel stale deferred commit if any newer pan/zoom/animation happened since
                 guard gen == self.viewportCommitGeneration else { return }
                 self.hasDeferredViewportCommit = false
                 self.isSyncingViewportToStore = true
@@ -591,7 +655,30 @@ public final class CanvasNSView: NSView {
         isSyncingViewportToStore = false
     }
 
-    // MARK: - Unified 120fps Animation Engine (Gated by animationsEnabled)
+    /// Keeps `viewport` strictly local during continuous trackpad/mouse gestures, updating the zoom% badge
+    /// at <= 10 Hz and committing the full viewport to `AppStore` once after 140ms of gesture idle.
+    private func scheduleInteractiveViewportCommit() {
+        viewportCommitGeneration &+= 1
+        let now = CACurrentMediaTime()
+        if let store, (now - lastZoomPercentBadgeSyncTime) >= 0.10 {
+            let pct = max(Int((viewport.zoom * 100.0).rounded()), 1)
+            if store.canvasZoomPercent != pct {
+                lastZoomPercentBadgeSyncTime = now
+                isSyncingViewportToStore = true
+                store.canvasZoomPercent = pct
+                isSyncingViewportToStore = false
+            }
+        }
+
+        viewportIdleCommitTimer?.invalidate()
+        viewportIdleCommitTimer = Timer.scheduledTimer(withTimeInterval: 0.14, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.commitViewportToStore(deferToNextRunLoop: false)
+            }
+        }
+    }
+
+    // MARK: - Unified 60fps Animation Engine (Gated by animationsEnabled, Zero Idle CPU)
 
     private func hasActiveAnimations() -> Bool {
         viewportAnimation != nil
@@ -599,12 +686,11 @@ public final class CanvasNSView: NSView {
             || !exitingItems.isEmpty
             || !enteringAnimations.isEmpty
             || !itemMorphs.isEmpty
-            || hoverPillFadeStart != nil
     }
 
     private func ensureAnimationTimerRunning() {
         guard animationTimer == nil else { return }
-        let timer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.stepAnimations()
             }
@@ -645,13 +731,6 @@ public final class CanvasNSView: NSView {
             quickPeekFadeStartTime = nil
             quickPeekOpacity = quickPeekItemID != nil ? 1.0 : 0.0
         }
-        if hoverPillFadeStart != nil {
-            hoverPillFadeStart = nil
-            hoverPillOpacity = hoverPillTargetOpacity
-            if hoverPillOpacity <= 0.01 {
-                lastDrawnHoverItemID = nil
-            }
-        }
         stopAnimationTimerIfIdle()
     }
 
@@ -661,6 +740,8 @@ public final class CanvasNSView: NSView {
         deferStoreSync: Bool = false
     ) {
         viewportCommitGeneration &+= 1
+        viewportIdleCommitTimer?.invalidate()
+        viewportIdleCommitTimer = nil
         let effectiveDuration = isAnimationEnabled ? duration : 0.0
         guard effectiveDuration > 0.001, bounds.width > 20, bounds.height > 20 else {
             cancelViewportAnimation()
@@ -702,7 +783,6 @@ public final class CanvasNSView: NSView {
         let rawT = (now - enter.startTime) / max(enter.duration, 0.001)
         if rawT >= 1.0 { return (1.0, 1.0) }
         let t = min(max(rawT, 0.0), 1.0)
-        // Ease-out back curve (gentle spring settle 0.86 -> ~1.015 -> 1.0)
         let c1 = 1.35
         let c3 = c1 + 1.0
         let back = 1.0 + c3 * pow(t - 1.0, 3.0) + c1 * pow(t - 1.0, 2.0)
@@ -712,41 +792,16 @@ public final class CanvasNSView: NSView {
     }
 
     private func setHoveredItem(_ itemID: UUID?, action: HoverMiniAction?) {
-        let prevID = hoveredItemID
-        let prevAction = hoveredMiniAction
+        guard hoveredItemID != itemID || hoveredMiniAction != action else { return }
         hoveredItemID = itemID
         hoveredMiniAction = action
-
-        if let itemID {
-            lastDrawnHoverItemID = itemID
-        }
-
-        let targetAlpha: CGFloat = (itemID != nil) ? 1.0 : 0.0
-        if targetAlpha != hoverPillTargetOpacity {
-            hoverPillTargetOpacity = targetAlpha
-            if isAnimationEnabled {
-                hoverPillFadeFrom = hoverPillOpacity
-                hoverPillFadeStart = CACurrentMediaTime()
-                ensureAnimationTimerRunning()
-            } else {
-                hoverPillOpacity = targetAlpha
-                hoverPillFadeStart = nil
-                if targetAlpha <= 0.01 {
-                    lastDrawnHoverItemID = nil
-                }
-            }
-        }
-
-        if prevID != hoveredItemID || prevAction != hoveredMiniAction {
-            needsDisplay = true
-        }
+        needsDisplay = true
     }
 
     private func stepAnimations() {
         let now = CACurrentMediaTime()
         var needsRedraw = false
 
-        // 1. Viewport camera animation
         if let anim = viewportAnimation {
             viewportCommitGeneration &+= 1
             let rawT = (now - anim.startTime) / max(anim.duration, 0.001)
@@ -781,13 +836,11 @@ public final class CanvasNSView: NSView {
             }
         }
 
-        // 2. Exiting item animations
         if !exitingItems.isEmpty {
             exitingItems.removeAll { (now - $0.startTime) >= $0.duration }
             needsRedraw = true
         }
 
-        // 3. Entering item animations
         if !enteringAnimations.isEmpty {
             for (id, enter) in enteringAnimations where (now - enter.startTime) >= enter.duration {
                 enteringAnimations.removeValue(forKey: id)
@@ -795,7 +848,6 @@ public final class CanvasNSView: NSView {
             needsRedraw = true
         }
 
-        // 4. Layout morph animations
         if !itemMorphs.isEmpty {
             for (id, morph) in itemMorphs where (now - morph.startTime) >= morph.duration {
                 itemMorphs.removeValue(forKey: id)
@@ -803,24 +855,6 @@ public final class CanvasNSView: NSView {
             needsRedraw = true
         }
 
-        // 5. Hover mini pill fade
-        if let fadeStart = hoverPillFadeStart {
-            let rawT = (now - fadeStart) / max(hoverPillFadeDuration, 0.001)
-            if rawT >= 1.0 {
-                hoverPillOpacity = hoverPillTargetOpacity
-                hoverPillFadeStart = nil
-                if hoverPillOpacity <= 0.01 {
-                    lastDrawnHoverItemID = nil
-                }
-            } else {
-                let t = min(max(rawT, 0.0), 1.0)
-                let u = CGFloat(1.0 - pow(1.0 - t, 3.0))
-                hoverPillOpacity = hoverPillFadeFrom + (hoverPillTargetOpacity - hoverPillFadeFrom) * u
-            }
-            needsRedraw = true
-        }
-
-        // 6. Quick Peek fade
         if let fadeStart = quickPeekFadeStartTime {
             let rawT = (now - fadeStart) / 0.16
             if rawT >= 1.0 {
@@ -859,7 +893,7 @@ public final class CanvasNSView: NSView {
         viewport.offsetX = Double(viewPoint.x) - Double(worldBefore.x) * newZoom
         viewport.offsetY = Double(viewPoint.y) - Double(worldBefore.y) * newZoom
 
-        commitViewportToStore()
+        scheduleInteractiveViewportCommit()
         needsDisplay = true
     }
 
@@ -914,11 +948,9 @@ public final class CanvasNSView: NSView {
         guard bounds.width > 20, bounds.height > 20 else { return }
 
         if let saved = zoomRestoreState, saved.itemID == item.id {
-            // Restore cleanly to the true original pre-zoom viewport (never a mid-flight frame)
             zoomRestoreState = nil
             animateViewport(to: saved.previousViewport, duration: zoomAnimationDuration)
         } else {
-            // If an animation was restoring back to pre-zoom, preserve its targetViewport as the true base
             let baseViewport = viewportAnimation?.targetViewport ?? viewport
             zoomRestoreState = ZoomRestoreState(itemID: item.id, previousViewport: baseViewport)
             let target = computeFitViewport(for: transformedBoundingRect(of: item), padding: 48)
@@ -1171,27 +1203,78 @@ public final class CanvasNSView: NSView {
         }
     }
 
-    // MARK: - LOD Image Loading & Caching
+    // MARK: - Bounded LRU LOD Cache & Negative Load Cache
+
+    private func cachedImage(for key: CacheKey) -> CGImage? {
+        guard var entry = imageCache[key] else { return nil }
+        cacheAccessCounter &+= 1
+        entry.lastAccessOrder = cacheAccessCounter
+        imageCache[key] = entry
+        return entry.image
+    }
+
+    private func storeCachedImage(_ image: CGImage, for key: CacheKey) {
+        let cost = max(image.width * image.height * 4, 4096)
+        if let existing = imageCache[key] {
+            cacheTotalCostBytes -= existing.costBytes
+        }
+        cacheAccessCounter &+= 1
+        imageCache[key] = CachedImageEntry(image: image, costBytes: cost, lastAccessOrder: cacheAccessCounter)
+        cacheTotalCostBytes += cost
+        evictCacheIfNeeded()
+    }
+
+    private func evictCacheIfNeeded() {
+        while imageCache.count > maxCacheEntries || cacheTotalCostBytes > maxCacheCostBytes {
+            guard let oldestKey = imageCache.min(by: { $0.value.lastAccessOrder < $1.value.lastAccessOrder })?.key else {
+                break
+            }
+            if let removed = imageCache.removeValue(forKey: oldestKey) {
+                cacheTotalCostBytes = max(cacheTotalCostBytes - removed.costBytes, 0)
+            }
+        }
+    }
+
+    private func clearImageCache() {
+        imageCache.removeAll(keepingCapacity: false)
+        cacheTotalCostBytes = 0
+    }
+
+    private func bestCachedImage(for sourceKey: String, grayscale: Bool) -> CGImage? {
+        if grayscale {
+            for lod in [ImageLOD.high, ImageLOD.medium, ImageLOD.full, ImageLOD.low] {
+                if let img = cachedImage(for: CacheKey(sourceKey: sourceKey, lod: lod, grayscale: true)) {
+                    return img
+                }
+            }
+        }
+        for lod in [ImageLOD.high, ImageLOD.medium, ImageLOD.full, ImageLOD.low] {
+            if let img = cachedImage(for: CacheKey(sourceKey: sourceKey, lod: lod, grayscale: false)) {
+                return img
+            }
+        }
+        return nil
+    }
 
     private func imageForDrawing(item: CanvasItem, renderedPixels: CGFloat, grayscale: Bool) -> CGImage? {
-        let desiredLOD = ImageLOD.bucket(forRenderedPixels: renderedPixels)
+        let desiredLOD = ImageLOD.bucket(forRenderedPixels: renderedPixels, zoom: viewport.zoom)
         let targetKey = CacheKey(sourceKey: item.source.canonicalKey, lod: desiredLOD, grayscale: grayscale)
-        if let hit = imageCache[targetKey] {
+        if let hit = cachedImage(for: targetKey) {
             return hit
         }
 
         requestImageLoad(item: item, lod: desiredLOD, grayscale: grayscale)
 
-        for fallbackLOD in [ImageLOD.full, ImageLOD.medium, ImageLOD.low] where fallbackLOD != desiredLOD {
+        for fallbackLOD in [ImageLOD.high, ImageLOD.medium, ImageLOD.full, ImageLOD.low] where fallbackLOD != desiredLOD {
             let key = CacheKey(sourceKey: item.source.canonicalKey, lod: fallbackLOD, grayscale: grayscale)
-            if let hit = imageCache[key] {
+            if let hit = cachedImage(for: key) {
                 return hit
             }
         }
         if grayscale {
-            for fallbackLOD in [desiredLOD, ImageLOD.full, ImageLOD.medium, ImageLOD.low] {
+            for fallbackLOD in [desiredLOD, ImageLOD.high, ImageLOD.medium, ImageLOD.full, ImageLOD.low] {
                 let key = CacheKey(sourceKey: item.source.canonicalKey, lod: fallbackLOD, grayscale: false)
-                if let hit = imageCache[key] {
+                if let hit = cachedImage(for: key) {
                     return hit
                 }
             }
@@ -1202,6 +1285,13 @@ public final class CanvasNSView: NSView {
     private func requestImageLoad(item: CanvasItem, lod: ImageLOD, grayscale: Bool) {
         let key = CacheKey(sourceKey: item.source.canonicalKey, lod: lod, grayscale: grayscale)
         guard !inFlightLoads.contains(key) else { return }
+
+        // Negative load cache: skip retrying recently failed/missing files for 30s
+        let now = CACurrentMediaTime()
+        if let failedAt = failedLoads[key], (now - failedAt) < failedLoadBackoffSeconds {
+            return
+        }
+
         inFlightLoads.insert(key)
 
         let loader = store?.imageLoader ?? ImageLoaderService.shared
@@ -1209,8 +1299,10 @@ public final class CanvasNSView: NSView {
 
         Task { [weak self] in
             guard let colorCG = await loader.loadCGImage(for: itemSnapshot, maxPixelSize: lod.maxPixelSize) else {
-                await MainActor.run {
-                    _ = self?.inFlightLoads.remove(key)
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.inFlightLoads.remove(key)
+                    self.failedLoads[key] = CACurrentMediaTime()
                 }
                 return
             }
@@ -1227,10 +1319,12 @@ public final class CanvasNSView: NSView {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.inFlightLoads.remove(key)
+                self.failedLoads.removeValue(forKey: key)
+                guard self.window != nil else { return }
                 let colorKey = CacheKey(sourceKey: itemSnapshot.source.canonicalKey, lod: lod, grayscale: false)
-                self.imageCache[colorKey] = colorCG
+                self.storeCachedImage(colorCG, for: colorKey)
                 if grayscale {
-                    self.imageCache[key] = finalCG
+                    self.storeCachedImage(finalCG, for: key)
                 }
                 self.needsDisplay = true
             }
@@ -1243,18 +1337,15 @@ public final class CanvasNSView: NSView {
         guard let store, store.isColorPickerActive else { return }
 
         if let peekItem = activeQuickPeekItem() {
-            let sourceKey = peekItem.source.canonicalKey
-            let colorCG = imageCache[CacheKey(sourceKey: sourceKey, lod: .full, grayscale: false)]
-                ?? imageCache[CacheKey(sourceKey: sourceKey, lod: .medium, grayscale: false)]
-                ?? imageCache[CacheKey(sourceKey: sourceKey, lod: .low, grayscale: false)]
-            guard let cg = colorCG else { return }
+            guard let cg = bestCachedImage(for: peekItem.source.canonicalKey, grayscale: false) else { return }
             let drawRect = quickPeekImageDrawRect(for: peekItem, image: cg)
             guard drawRect.contains(viewPoint), drawRect.width > 0, drawRect.height > 0 else { return }
             var u = (viewPoint.x - drawRect.minX) / drawRect.width
             var v = (viewPoint.y - drawRect.minY) / drawRect.height
             if peekItem.flipHorizontal { u = 1.0 - u }
             if peekItem.flipVertical { v = 1.0 - v }
-            if let picked = store.imageLoader.sampleColor(in: cg, atNormalizedPoint: CGPoint(x: u, y: v)) {
+            if let picked = store.imageLoader.sampleColor(in: cg, atNormalizedPoint: CGPoint(x: u, y: v)),
+               picked != store.pickedColor {
                 store.setPickedColor(picked)
             }
             return
@@ -1271,18 +1362,14 @@ public final class CanvasNSView: NSView {
         guard u >= 0, u <= 1, v >= 0, v <= 1 else { return }
 
         let normPt = CGPoint(x: u, y: v)
-        let sourceKey = item.source.canonicalKey
-        let colorCG = imageCache[CacheKey(sourceKey: sourceKey, lod: .full, grayscale: false)]
-            ?? imageCache[CacheKey(sourceKey: sourceKey, lod: .medium, grayscale: false)]
-            ?? imageCache[CacheKey(sourceKey: sourceKey, lod: .low, grayscale: false)]
-
-        if let cg = colorCG,
-           let picked = store.imageLoader.sampleColor(in: cg, atNormalizedPoint: normPt) {
+        if let cg = bestCachedImage(for: item.source.canonicalKey, grayscale: false),
+           let picked = store.imageLoader.sampleColor(in: cg, atNormalizedPoint: normPt),
+           picked != store.pickedColor {
             store.setPickedColor(picked)
         }
     }
 
-    // MARK: - Drawing
+    // MARK: - Drawing (Zero CPU Gaussian Blur)
 
     public override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
@@ -1293,16 +1380,13 @@ public final class CanvasNSView: NSView {
         let now = CACurrentMediaTime()
         let isDark = CanvasDrawingHelpers.isDarkAppearance(for: self)
 
-        // 1. Studio background
         CanvasDrawingHelpers.studioBackgroundColor(isDark: isDark).setFill()
         bounds.fill()
 
-        // 2. Adaptive studio grid
         if store?.settings.showCanvasGrid ?? true {
             drawAdaptiveGrid(in: ctx, isDark: isDark)
         }
 
-        // 3. Empty state or Canvas items (+ exiting item ghost animations)
         let grayscale = store?.isGrayscalePreview ?? false
         if localItems.isEmpty && exitingItems.isEmpty {
             CanvasDrawingHelpers.drawEmptyState(
@@ -1334,7 +1418,6 @@ public final class CanvasNSView: NSView {
                 )
             }
 
-            // 3b. Non-blocking delete/clear exiting item animations (220ms cubic ease-out)
             for exitAnim in exitingItems {
                 let rawT = (now - exitAnim.startTime) / max(exitAnim.duration, 0.001)
                 guard rawT < 1.0 else { continue }
@@ -1354,26 +1437,22 @@ public final class CanvasNSView: NSView {
                 )
             }
 
-            // 4. Selection outlines & transform handles
             if !localItems.isEmpty {
                 drawSelectionChrome(in: ctx, isDark: isDark, now: now)
             }
 
-            // 5. Hover mini action pill (smooth 110ms fade)
             if quickPeekItemID == nil,
                store?.isColorPickerActive != true,
                case .none = interaction,
                !isSpacePressed,
                !isRotatingWithTrackpad,
-               hoverPillOpacity > 0.01,
-               let hid = hoveredItemID ?? lastDrawnHoverItemID,
+               let hid = hoveredItemID,
                let hoveredItem = localItems.first(where: { $0.id == hid }) {
                 let visualHovered = displayedItem(for: hoveredItem, now: now)
-                drawHoverMiniActionPill(for: visualHovered, in: ctx, opacity: hoverPillOpacity)
+                drawHoverMiniActionPill(for: visualHovered, in: ctx)
             }
         }
 
-        // 6. Rubber-band marquee rectangle (only drawn after 4pt hysteresis)
         if case .marquee(let startPt, let currPt, _, _, let didExceed) = interaction, didExceed {
             let marqueeRect = CGRect(
                 x: min(startPt.x, currPt.x),
@@ -1389,7 +1468,6 @@ public final class CanvasNSView: NSView {
             path.stroke()
         }
 
-        // 7. Drag-and-drop active border highlight
         if isDropHighlighted {
             let insetRect = bounds.insetBy(dx: 6, dy: 6)
             let path = NSBezierPath(roundedRect: insetRect, xRadius: 10, yRadius: 10)
@@ -1401,7 +1479,6 @@ public final class CanvasNSView: NSView {
             path.stroke()
         }
 
-        // 8. Live rotation degree badge HUD
         if let deg = activeRotateHUDDegrees {
             let text = CanvasDrawingHelpers.formatRotationBadge(deg, isSnapped: activeRotateHUDIsSnapped)
             let accent = activeRotateHUDIsSnapped
@@ -1418,12 +1495,10 @@ public final class CanvasNSView: NSView {
             )
         }
 
-        // 9. Canvas Quick Peek overlay
         if let peekItem = activeQuickPeekItem() {
             drawQuickPeekOverlay(for: peekItem, in: ctx, grayscale: grayscale)
         }
 
-        // 10. Eyedropper HUD (drawn above Quick Peek too)
         if store?.isColorPickerActive == true, let cursor = hoverPoint {
             CanvasDrawingHelpers.drawEyedropperHUD(
                 at: cursor,
@@ -1509,28 +1584,18 @@ public final class CanvasNSView: NSView {
         )
         let effectiveAlpha = Double(extraAlpha) * item.opacity
 
-        ctx.saveGState()
-        ctx.setAlpha(CGFloat(min(max(effectiveAlpha, 0.0), 1.0)))
-        ctx.translateBy(x: centerView.x, y: adjCenterY)
-        if item.rotationDegrees != 0 {
-            ctx.rotate(by: CGFloat(item.rotationDegrees * .pi / 180.0))
-        }
-        let localRect = CGRect(x: -viewW * 0.5, y: -viewH * 0.5, width: viewW, height: viewH)
-        ctx.setShadow(
-            offset: CGSize(width: 0, height: 6),
-            blur: 14,
-            color: NSColor.black.withAlphaComponent(isDark ? 0.45 : 0.18).cgColor
+        // Zero-blur GPU-friendly studio framing (replaces costly CPU Gaussian shadow blur)
+        CanvasDrawingHelpers.drawStudioFrameBackdrop(
+            in: viewRect,
+            context: ctx,
+            isDark: isDark,
+            rotationDegrees: item.rotationDegrees,
+            alpha: CGFloat(effectiveAlpha)
         )
-        let placeholderFill = isDark
-            ? NSColor(calibratedRed: 0.14, green: 0.15, blue: 0.18, alpha: 1.0).cgColor
-            : NSColor(calibratedRed: 0.85, green: 0.87, blue: 0.90, alpha: 1.0).cgColor
-        ctx.setFillColor(placeholderFill)
-        ctx.fill(localRect)
-        ctx.restoreGState()
 
         let maxRenderedPx = max(viewW, viewH) * backingScale
         if let cgImage = imageForDrawing(item: item, renderedPixels: maxRenderedPx, grayscale: grayscale) {
-            let quality: CGInterpolationQuality = z >= 3.0 ? .none : .high
+            let quality: CGInterpolationQuality = z >= 3.0 ? .none : .medium
             CanvasDrawingHelpers.drawFlippedCGImage(
                 cgImage,
                 in: viewRect,
@@ -1576,22 +1641,16 @@ public final class CanvasNSView: NSView {
                 flipHorizontal: item.flipHorizontal,
                 flipVertical: item.flipVertical,
                 opacity: effectiveAlpha,
-                interpolation: .medium
+                interpolation: .low
             )
         } else {
-            ctx.saveGState()
-            ctx.setAlpha(CGFloat(effectiveAlpha))
-            ctx.translateBy(x: centerView.x, y: adjCenterY)
-            if item.rotationDegrees != 0 {
-                ctx.rotate(by: CGFloat(item.rotationDegrees * .pi / 180.0))
-            }
-            let localRect = CGRect(x: -viewW * 0.5, y: -viewH * 0.5, width: viewW, height: viewH)
-            let fill = isDark
-                ? NSColor(calibratedRed: 0.16, green: 0.18, blue: 0.22, alpha: 1.0).cgColor
-                : NSColor(calibratedRed: 0.84, green: 0.86, blue: 0.90, alpha: 1.0).cgColor
-            ctx.setFillColor(fill)
-            ctx.fill(localRect)
-            ctx.restoreGState()
+            CanvasDrawingHelpers.drawStudioFrameBackdrop(
+                in: viewRect,
+                context: ctx,
+                isDark: isDark,
+                rotationDegrees: item.rotationDegrees,
+                alpha: CGFloat(effectiveAlpha)
+            )
         }
     }
 
@@ -1667,24 +1726,20 @@ public final class CanvasNSView: NSView {
         }
     }
 
-    private func drawHoverMiniActionPill(for item: CanvasItem, in ctx: CGContext, opacity: CGFloat) {
+    private func drawHoverMiniActionPill(for item: CanvasItem, in ctx: CGContext) {
         guard let geo = hoverMiniPillGeometry(for: item) else { return }
 
         ctx.saveGState()
-        ctx.setAlpha(min(max(opacity, 0.0), 1.0))
-
         let radius = geo.pillRect.height * 0.5
         let pillPath = NSBezierPath(roundedRect: geo.pillRect, xRadius: radius, yRadius: radius)
 
-        ctx.saveGState()
-        ctx.setShadow(
-            offset: CGSize(width: 0, height: 3),
-            blur: 8,
-            color: NSColor.black.withAlphaComponent(0.45).cgColor
-        )
-        NSColor(calibratedRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.86).setFill()
+        // Crisp zero-blur translucent capsule with soft outer rim
+        let rimRect = geo.pillRect.insetBy(dx: -1.0, dy: -1.0).offsetBy(dx: 0, dy: 1.0)
+        NSColor.black.withAlphaComponent(0.32).setFill()
+        NSBezierPath(roundedRect: rimRect, xRadius: rimRect.height * 0.5, yRadius: rimRect.height * 0.5).fill()
+
+        NSColor(calibratedRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.88).setFill()
         pillPath.fill()
-        ctx.restoreGState()
 
         ctx.saveGState()
         pillPath.addClip()
@@ -1705,7 +1760,7 @@ public final class CanvasNSView: NSView {
         divPath.stroke()
         ctx.restoreGState()
 
-        NSColor.white.withAlphaComponent(0.18).setStroke()
+        NSColor.white.withAlphaComponent(0.20).setStroke()
         pillPath.lineWidth = 1.0
         pillPath.stroke()
 
@@ -1751,7 +1806,7 @@ public final class CanvasNSView: NSView {
     private func drawQuickPeekOverlay(for item: CanvasItem, in ctx: CGContext, grayscale: Bool) {
         let alpha = quickPeekOpacity
 
-        NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.07, alpha: 0.80 * alpha).setFill()
+        NSColor(calibratedRed: 0.04, green: 0.05, blue: 0.07, alpha: 0.82 * alpha).setFill()
         bounds.fill()
 
         let backingScale = window?.backingScaleFactor ?? 2.0
@@ -1759,19 +1814,16 @@ public final class CanvasNSView: NSView {
         let cg = imageForDrawing(item: item, renderedPixels: max(maxSidePx, 1600), grayscale: grayscale)
         let drawRect = quickPeekImageDrawRect(for: item, image: cg)
 
-        ctx.saveGState()
-        ctx.setAlpha(alpha)
-        ctx.setShadow(
-            offset: CGSize(width: 0, height: 14),
-            blur: 32,
-            color: NSColor.black.withAlphaComponent(0.65).cgColor
+        CanvasDrawingHelpers.drawStudioFrameBackdrop(
+            in: drawRect,
+            context: ctx,
+            isDark: true,
+            rotationDegrees: item.rotationDegrees,
+            alpha: alpha
         )
-        NSColor(calibratedRed: 0.10, green: 0.11, blue: 0.14, alpha: 1.0).setFill()
-        drawRect.fill()
-        ctx.restoreGState()
 
         if let cg {
-            let quality: CGInterpolationQuality = quickPeekZoom >= 3.5 ? .none : .high
+            let quality: CGInterpolationQuality = quickPeekZoom >= 3.5 ? .none : .medium
             CanvasDrawingHelpers.drawFlippedCGImage(
                 cg,
                 in: drawRect,
@@ -1876,7 +1928,7 @@ public final class CanvasNSView: NSView {
                     clearManualNavigationState()
                     viewport.offsetX += Double(event.scrollingDeltaX)
                     viewport.offsetY += Double(event.scrollingDeltaY)
-                    commitViewportToStore()
+                    scheduleInteractiveViewportCommit()
                     needsDisplay = true
                 }
             } else {
@@ -1892,7 +1944,7 @@ public final class CanvasNSView: NSView {
                 clearManualNavigationState()
                 viewport.offsetX += Double(event.scrollingDeltaX)
                 viewport.offsetY += Double(event.scrollingDeltaY)
-                commitViewportToStore()
+                scheduleInteractiveViewportCommit()
                 needsDisplay = true
             } else {
                 let rawDelta = isTrackpad
@@ -1903,6 +1955,10 @@ public final class CanvasNSView: NSView {
                 let factor = exp(clamped * 0.02 * sign)
                 zoomAt(viewPoint: cursor, factor: factor)
             }
+        }
+
+        if event.phase == .ended || event.momentumPhase == .ended {
+            commitViewportToStore(deferToNextRunLoop: false)
         }
     }
 
@@ -1918,6 +1974,9 @@ public final class CanvasNSView: NSView {
             return
         }
         zoomAt(viewPoint: cursor, factor: factor)
+        if event.phase == .ended || event.phase == .cancelled {
+            commitViewportToStore(deferToNextRunLoop: false)
+        }
     }
 
     public override func rotate(with event: NSEvent) {
@@ -1930,7 +1989,9 @@ public final class CanvasNSView: NSView {
         let cursor = convert(event.locationInWindow, from: nil)
         hoverPoint = cursor
 
-        if event.phase == .began || !isRotatingWithTrackpad {
+        // Lock target IDs ONCE on gesture begin; never re-target mid-gesture if started on empty space
+        if event.phase == .began || !hasLockedRotateGesture {
+            hasLockedRotateGesture = true
             cancelPendingRightTapMenu()
             itemMorphs.removeAll()
             zoomRestoreState = nil
@@ -1939,7 +2000,6 @@ public final class CanvasNSView: NSView {
             if selectedIDs.count >= 2 {
                 targets = Set(localItems.filter { selectedIDs.contains($0.id) && !$0.isLocked }.map(\.id))
             } else if let hit = hitTestItem(atViewPoint: cursor), !hit.isLocked {
-                // Hover-to-rotate: automatically target & select the item under cursor with zero pre-click
                 targets = [hit.id]
                 if selectedIDs != [hit.id] {
                     selectedIDs = [hit.id]
@@ -1966,7 +2026,9 @@ public final class CanvasNSView: NSView {
             }
 
             isRotatingWithTrackpad = !targets.isEmpty
-            setHoveredItem(nil, action: nil)
+            if isRotatingWithTrackpad {
+                setHoveredItem(nil, action: nil)
+            }
         }
 
         let deltaCW = -Double(event.rotation)
@@ -2072,6 +2134,22 @@ public final class CanvasNSView: NSView {
         needsDisplay = true
     }
 
+    @objc public func copy(_ sender: Any?) {
+        let targets = localItems.filter { selectedIDs.contains($0.id) }
+        guard !targets.isEmpty else { return }
+        let pb = NSPasteboard.general
+        let fileURLs = targets.compactMap { $0.source.fileURL as NSURL? }
+        if !fileURLs.isEmpty {
+            pb.clearContents()
+            pb.writeObjects(fileURLs)
+        } else if let first = targets.first,
+                  let cg = bestCachedImage(for: first.source.canonicalKey, grayscale: false) {
+            pb.clearContents()
+            let nsImg = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            pb.writeObjects([nsImg])
+        }
+    }
+
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         cancelPendingRightTapMenu()
@@ -2084,14 +2162,12 @@ public final class CanvasNSView: NSView {
             return
         }
 
-        // Quick Peek overlay click handling
         if let peekItem = activeQuickPeekItem() {
             if quickPeekCloseButtonRect().contains(pt) {
                 store?.dismissCanvasQuickPeek()
                 return
             }
-            let cg = imageCache[CacheKey(sourceKey: peekItem.source.canonicalKey, lod: .full, grayscale: false)]
-                ?? imageCache[CacheKey(sourceKey: peekItem.source.canonicalKey, lod: .medium, grayscale: false)]
+            let cg = bestCachedImage(for: peekItem.source.canonicalKey, grayscale: false)
             let drawRect = quickPeekImageDrawRect(for: peekItem, image: cg)
             if !drawRect.contains(pt) {
                 store?.dismissCanvasQuickPeek()
@@ -2111,7 +2187,6 @@ public final class CanvasNSView: NSView {
             return
         }
 
-        // Space + Left Drag -> pan canvas
         if isSpacePressed {
             clearManualNavigationState()
             spaceDidPan = true
@@ -2120,7 +2195,6 @@ public final class CanvasNSView: NSView {
             return
         }
 
-        // Hover Mini Action Pill hit test (1:1 zoom toggle & X remove)
         if let pillHit = hitTestHoverMiniPill(at: pt) {
             switch pillHit.action {
             case .zoomToggle:
@@ -2138,7 +2212,6 @@ public final class CanvasNSView: NSView {
             return
         }
 
-        // Multi-click safety: even clicks (2, 4, ...) toggle 180ms zoom-fit/restore; odd >= 3 safely absorbed
         if event.clickCount >= 2 {
             interaction = .none
             if event.clickCount % 2 == 0 {
@@ -2153,7 +2226,6 @@ public final class CanvasNSView: NSView {
             return
         }
 
-        // Check corner resize / rotation handles on current single selection (4pt hysteresis)
         if let handleHit = hitTestHandles(atViewPoint: pt) {
             itemMorphs.removeAll()
             if handleHit.isRotate {
@@ -2192,7 +2264,6 @@ public final class CanvasNSView: NSView {
             }
         }
 
-        // Hit test items
         let isAdditive = event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.command)
         if let hit = hitTestItem(atViewPoint: pt) {
             if isAdditive {
@@ -2263,7 +2334,7 @@ public final class CanvasNSView: NSView {
             viewport.offsetX += Double(pt.x - lastPt.x)
             viewport.offsetY += Double(pt.y - lastPt.y)
             interaction = .panning(lastViewPoint: pt)
-            commitViewportToStore()
+            scheduleInteractiveViewportCommit()
             needsDisplay = true
 
         case .draggingItems(let startViewPt, let startWorld, let initialPositions, let didMove):
@@ -2432,6 +2503,9 @@ public final class CanvasNSView: NSView {
         activeRotateHUDIsSnapped = false
 
         switch finished {
+        case .panning:
+            commitViewportToStore(deferToNextRunLoop: false)
+
         case .draggingItems(_, _, _, let didMove) where didMove:
             let finalItems = Dictionary(uniqueKeysWithValues: localItems.map { ($0.id, $0) })
             store?.commitCanvasMutation(recordUndo: true) { doc in
@@ -2504,11 +2578,14 @@ public final class CanvasNSView: NSView {
         viewport.offsetX += Double(pt.x - lastPt.x)
         viewport.offsetY += Double(pt.y - lastPt.y)
         interaction = .panning(lastViewPoint: pt)
-        commitViewportToStore()
+        scheduleInteractiveViewportCommit()
         needsDisplay = true
     }
 
     public override func otherMouseUp(with event: NSEvent) {
+        if case .panning = interaction {
+            commitViewportToStore(deferToNextRunLoop: false)
+        }
         isDraggingQuickPeek = false
         interaction = .none
         updateCursor()
@@ -2534,7 +2611,6 @@ public final class CanvasNSView: NSView {
         let pt = convert(event.locationInWindow, from: nil)
         let enableDoubleTapRemove = store?.settings.enableTwoFingerDoubleTapRemove ?? true
 
-        // Absorb stray rapid 3rd/4th right-taps right after a two-finger double-tap removal
         if enableDoubleTapRemove && (now - lastRightRemoveTime) < postRightRemoveCooldown {
             cancelPendingRightTapMenu()
             return
@@ -2546,7 +2622,6 @@ public final class CanvasNSView: NSView {
             return
         }
 
-        // Empty canvas -> 0ms delay, show canvas context menu immediately
         guard let hit = hitTestItem(atViewPoint: pt) else {
             cancelPendingRightTapMenu()
             showContextMenu(for: event)
@@ -2570,7 +2645,6 @@ public final class CanvasNSView: NSView {
             return
         }
 
-        // 1st right-click / two-finger tap on an item -> start 220ms disambiguation timer
         cancelPendingRightTapMenu()
         pendingRightTapItemID = hit.id
         pendingRightTapTime = now
@@ -2586,7 +2660,6 @@ public final class CanvasNSView: NSView {
                       self.pendingRightTapItemID == targetItemID,
                       let savedEvent = self.pendingRightTapEvent else { return }
                 self.cancelPendingRightTapMenu()
-                // Verify target item still exists before popping delayed context menu
                 guard self.localItems.contains(where: { $0.id == targetItemID }) else { return }
                 self.showContextMenu(for: savedEvent)
             }
@@ -2598,7 +2671,7 @@ public final class CanvasNSView: NSView {
         NSMenu.popUpContextMenu(contextMenu, with: event, for: self)
     }
 
-    // MARK: - Keyboard Handling (ShortcutManager Integrated)
+    // MARK: - Keyboard Handling (ShortcutManager Integrated, Zero System Beeps)
 
     public override func keyDown(with event: NSEvent) {
         cancelPendingRightTapMenu()
@@ -2677,20 +2750,50 @@ public final class CanvasNSView: NSView {
             return
         }
 
-        guard let chars = event.charactersIgnoringModifiers?.lowercased() else {
-            super.keyDown(with: event)
-            return
-        }
-
-        if mods == .command {
-            switch chars {
-            case "z":
-                store?.undoCanvas()
+        if let chars = event.charactersIgnoringModifiers?.lowercased() {
+            if mods == .command {
+                switch chars {
+                case "z":
+                    store?.undoCanvas()
+                    return
+                case "a":
+                    selectAll(nil)
+                    return
+                case "c":
+                    copy(nil)
+                    return
+                case "0":
+                    if quickPeekItemID != nil {
+                        quickPeekZoom = 1.0
+                        quickPeekPan = .zero
+                        needsDisplay = true
+                    } else {
+                        resetZoomTo100(animated: true)
+                    }
+                    return
+                case "=", "+":
+                    let center = CGPoint(x: bounds.midX, y: bounds.midY)
+                    if quickPeekItemID != nil {
+                        applyQuickPeekZoom(factor: 1.25, at: center)
+                    } else {
+                        zoomAt(viewPoint: center, factor: 1.25)
+                    }
+                    return
+                case "-":
+                    let center = CGPoint(x: bounds.midX, y: bounds.midY)
+                    if quickPeekItemID != nil {
+                        applyQuickPeekZoom(factor: 0.8, at: center)
+                    } else {
+                        zoomAt(viewPoint: center, factor: 0.8)
+                    }
+                    return
+                default:
+                    break
+                }
+            } else if mods == [.command, .shift] && chars == "z" {
+                store?.redoCanvas()
                 return
-            case "a":
-                selectAll(nil)
-                return
-            case "0":
+            } else if mods.isEmpty && chars == "0" {
                 if quickPeekItemID != nil {
                     quickPeekZoom = 1.0
                     quickPeekPan = .zero
@@ -2699,39 +2802,13 @@ public final class CanvasNSView: NSView {
                     resetZoomTo100(animated: true)
                 }
                 return
-            case "=", "+":
-                let center = CGPoint(x: bounds.midX, y: bounds.midY)
-                if quickPeekItemID != nil {
-                    applyQuickPeekZoom(factor: 1.25, at: center)
-                } else {
-                    zoomAt(viewPoint: center, factor: 1.25)
-                }
-                return
-            case "-":
-                let center = CGPoint(x: bounds.midX, y: bounds.midY)
-                if quickPeekItemID != nil {
-                    applyQuickPeekZoom(factor: 0.8, at: center)
-                } else {
-                    zoomAt(viewPoint: center, factor: 0.8)
-                }
-                return
-            default:
-                break
             }
-        } else if mods == [.command, .shift] && chars == "z" {
-            store?.redoCanvas()
-            return
-        } else if mods.isEmpty && chars == "0" {
-            if quickPeekItemID != nil {
-                quickPeekZoom = 1.0
-                quickPeekPan = .zero
-                needsDisplay = true
-            } else {
-                resetZoomTo100(animated: true)
-            }
-            return
         }
 
+        // Never fall through unhandled non-command/non-control keys into super.keyDown (prevents NSBeep)
+        if mods.intersection([.command, .control]).isEmpty {
+            return
+        }
         super.keyDown(with: event)
     }
 
@@ -2839,10 +2916,12 @@ public final class CanvasNSView: NSView {
         store.revealSourceInFinder(item.source)
     }
 
-    // MARK: - Drag & Drop from Finder (Images, Folders, ZIP/CBZ, .looop)
+    // MARK: - Drag & Drop (Finder Files/Folders/ZIP/CBZ/.looop + Internal Media IDs)
 
     public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard extractDroppedURLs(from: sender).isEmpty == false else { return [] }
+        let hasMediaIDs = !extractDroppedMediaIDs(from: sender).isEmpty
+        let hasURLs = !extractDroppedURLs(from: sender).isEmpty
+        guard hasMediaIDs || hasURLs else { return [] }
         isDropHighlighted = true
         needsDisplay = true
         return .copy
@@ -2861,13 +2940,49 @@ public final class CanvasNSView: NSView {
         isDropHighlighted = false
         needsDisplay = true
 
-        let urls = extractDroppedURLs(from: sender)
-        guard !urls.isEmpty, let store else { return false }
-
+        guard let store else { return false }
         let dropViewPt = convert(sender.draggingLocation, from: nil)
         let worldPt = viewToWorld(dropViewPt)
-        store.addURLsToCanvas(urls, at: worldPt)
+
+        // 1. Prefer internal LoopView media-IDs payload (supports archive entries & multi-select!)
+        let droppedIDs = extractDroppedMediaIDs(from: sender)
+        if !droppedIDs.isEmpty {
+            let idSet = Set(droppedIDs)
+            let matched = store.allItems.filter { idSet.contains($0.id) }
+            if !matched.isEmpty {
+                store.addMediaItemsToCanvas(
+                    matched,
+                    at: worldPt,
+                    switchToCanvas: false,
+                    showFeedback: true,
+                    autoFit: false
+                )
+                return true
+            }
+        }
+
+        // 2. Fallback to file URLs (Finder or cross-window file drag)
+        let urls = extractDroppedURLs(from: sender)
+        guard !urls.isEmpty else { return false }
+        store.addURLsToCanvas(urls, at: worldPt, autoFitIfEmptyOrRequested: false, showFeedback: true)
         return true
+    }
+
+    private func extractDroppedMediaIDs(from info: NSDraggingInfo) -> [String] {
+        let pb = info.draggingPasteboard
+        guard let items = pb.pasteboardItems else { return [] }
+        var collected: [String] = []
+        for item in items {
+            if let str = item.string(forType: .string),
+               str.hasPrefix(Self.mediaIDsPasteboardPrefix) {
+                let jsonPart = String(str.dropFirst(Self.mediaIDsPasteboardPrefix.count))
+                if let data = jsonPart.data(using: .utf8),
+                   let ids = try? JSONDecoder().decode([String].self, from: data) {
+                    collected.append(contentsOf: ids)
+                }
+            }
+        }
+        return collected
     }
 
     private func extractDroppedURLs(from info: NSDraggingInfo) -> [URL] {

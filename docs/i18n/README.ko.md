@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.3.0-0A84FF?style=flat-square" alt="Version v1.3.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -77,7 +77,7 @@
 </p>
 
 - **외부 파일 없는 프로시저럴 스튜디오 오디오**: 승인, 캔버스 작업, 90° 각도 스냅, 실행 취소 시 메모리에서 직접 합성한 44.1kHz 부드러운 어쿠스틱 피드백을 재생하며, ON/OFF, 음량 슬라이더, 미리듣기 버튼을 제공합니다.
-- **애니메이션 마스터 스위치 & 10개 언어 라이브 전환**: 120fps UI/캔버스 애니메이션을 자유롭게 제어하고(macOS 동작 줄이기 자동 반영), **10개 언어**를 재시작 없이 즉시 전환하며, GitHub Releases 기반 SHA-256 검증 자동 업데이트를 지원합니다.
+- **애니메이션 마스터 스위치, 기본 뷰어 설정 & 10개 언어 즉시 전환**: 120fps 플루이드 애니메이션을 자유롭게 제어하고(macOS 동작 줄이기 자동 반영), **10개 언어**를 재시작 없이 전환하며, 원클릭으로 **macOS 기본 이미지 뷰어** 지정(Apple 미리보기 복원 지원)과 GitHub Releases SHA-256 자동 업데이트를 제공합니다.
 
 ---
 
@@ -85,6 +85,7 @@
 
 - **나란히 비교 & 분할 커튼(`K`)**: 동기화된 줌/이동 또는 드래그 가능한 수직 분할 커튼으로 두 이미지의 미세한 차이를 확인하고, 좌우 교체, 흑백 보기(`G`), 하단 필름스트립 지정을 지원합니다.
 - **비파괴 빠른 편집 & 일괄 내보내기**: 비율 고정 시각 자르기 및 다른 이름으로 저장(`자유`, `1:1`, `4:3`, `16:9` — 원본 보존), 90° 회전/반전 사본 저장, `JPEG`/`PNG`/`HEIC`/`TIFF` 일괄 내보내기(품질 및 긴 변 리사이즈).
+- **프리징 없는 비동기 엔진 & 기본 이미지 뷰어**: 완전한 백그라운드 디코딩, 제한된 LRU 캐시, 논블로킹 로딩 표시로 Finder 이중 클릭 시 JPEG/PNG/WebP/HEIC/AVIF/GIF/TIFF/BMP/RAW를 즉시 엽니다.
 - **다중 창(`Cmd+N`) & 세션 자동 복원**: 독립된 여러 창을 동시에 열고, 앱 재실행 시 마지막 폴더, 작업 모드, 분할 비율 및 자동 저장 캔버스 초안을 복원합니다.
 
 ## 설치 및 첫 실행 안내 (macOS Gatekeeper)

@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 import zlib
 
@@ -12,6 +13,7 @@ public struct ArchiveEntryInfo: Identifiable, Hashable, Sendable {
     public let compressionMethod: UInt16
     public let localHeaderOffset: UInt64
     public let modifiedDate: Date?
+    public let isEncrypted: Bool
 
     public init(
         path: String,
@@ -19,7 +21,8 @@ public struct ArchiveEntryInfo: Identifiable, Hashable, Sendable {
         uncompressedSize: UInt64,
         compressionMethod: UInt16,
         localHeaderOffset: UInt64,
-        modifiedDate: Date? = nil
+        modifiedDate: Date? = nil,
+        isEncrypted: Bool = false
     ) {
         self.path = path
         self.name = (path as NSString).lastPathComponent
@@ -28,6 +31,7 @@ public struct ArchiveEntryInfo: Identifiable, Hashable, Sendable {
         self.compressionMethod = compressionMethod
         self.localHeaderOffset = localHeaderOffset
         self.modifiedDate = modifiedDate
+        self.isEncrypted = isEncrypted
     }
 }
 
@@ -35,6 +39,7 @@ public enum ArchiveError: LocalizedError, Sendable {
     case fileNotReadable(URL)
     case invalidZipFormat
     case entryNotFound(String)
+    case encryptedArchiveNotSupported(String)
     case unsupportedCompressionMethod(UInt16)
     case decompressionFailed(Int32)
 
@@ -46,6 +51,8 @@ public enum ArchiveError: LocalizedError, Sendable {
             return "Invalid or corrupted ZIP/CBZ archive"
         case .entryNotFound(let path):
             return "Archive entry not found: \(path)"
+        case .encryptedArchiveNotSupported(let path):
+            return "Encrypted archive entry is not supported: \(path)"
         case .unsupportedCompressionMethod(let method):
             return "Unsupported ZIP compression method: \(method)"
         case .decompressionFailed(let code):
@@ -60,8 +67,14 @@ public enum ArchiveError: LocalizedError, Sendable {
 public final class ArchiveService: @unchecked Sendable {
     public static let shared = ArchiveService()
 
+    private struct CachedArchiveIndex {
+        let mtime: TimeInterval
+        let fileSize: Int64
+        let entries: [ArchiveEntryInfo]
+    }
+
     private let lock = NSLock()
-    private var entryIndexCache: [String: [ArchiveEntryInfo]] = [:]
+    private var entryIndexCache: [String: CachedArchiveIndex] = [:]
 
     public init() {}
 
@@ -85,6 +98,9 @@ public final class ArchiveService: @unchecked Sendable {
         guard let entry = entries.first(where: { $0.path == entryPath }) else {
             throw ArchiveError.entryNotFound(entryPath)
         }
+        if entry.isEncrypted {
+            throw ArchiveError.encryptedArchiveNotSupported(entry.name)
+        }
 
         let fileHandle: FileHandle
         do {
@@ -102,6 +118,10 @@ public final class ArchiveService: @unchecked Sendable {
         guard signature == 0x04034B50 else {
             throw ArchiveError.invalidZipFormat
         }
+        let localFlags = readUInt16LE(localHeader, at: 6)
+        if (localFlags & 0x0001) != 0 {
+            throw ArchiveError.encryptedArchiveNotSupported(entry.name)
+        }
 
         let localNameLen = UInt64(readUInt16LE(localHeader, at: 26))
         let localExtraLen = UInt64(readUInt16LE(localHeader, at: 28))
@@ -115,10 +135,8 @@ public final class ArchiveService: @unchecked Sendable {
 
         switch entry.compressionMethod {
         case 0:
-            // Stored (uncompressed)
             return compressedData
         case 8:
-            // Raw Deflate (RFC 1951)
             return try inflateRawDeflate(compressedData, expectedSize: Int(entry.uncompressedSize))
         default:
             throw ArchiveError.unsupportedCompressionMethod(entry.compressionMethod)
@@ -136,21 +154,34 @@ public final class ArchiveService: @unchecked Sendable {
         }
     }
 
-    // MARK: - Central Directory Parsing
+    // MARK: - Central Directory Parsing (mtime/size cache invalidation)
+
+    private func fileSignature(for archiveURL: URL) -> (mtime: TimeInterval, size: Int64) {
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: archiveURL.path) {
+            let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            return (mtime, size)
+        }
+        return (0, 0)
+    }
 
     private func listAllEntries(in archiveURL: URL) throws -> [ArchiveEntryInfo] {
         let key = archiveURL.standardizedFileURL.path
+        let sig = fileSignature(for: archiveURL)
+
         lock.lock()
-        if let cached = entryIndexCache[key] {
+        if let cached = entryIndexCache[key],
+           cached.mtime == sig.mtime,
+           cached.fileSize == sig.size {
             lock.unlock()
-            return cached
+            return cached.entries
         }
         lock.unlock()
 
         let entries = try parseCentralDirectory(archiveURL: archiveURL)
 
         lock.lock()
-        entryIndexCache[key] = entries
+        entryIndexCache[key] = CachedArchiveIndex(mtime: sig.mtime, fileSize: sig.size, entries: entries)
         lock.unlock()
         return entries
     }
@@ -176,7 +207,6 @@ public final class ArchiveService: @unchecked Sendable {
             throw ArchiveError.invalidZipFormat
         }
 
-        // Locate End of Central Directory (0x06054b50) scanning backward
         var eocdOffsetInTail: Int? = nil
         var i = tailData.count - 22
         while i >= 0 {
@@ -218,6 +248,9 @@ public final class ArchiveService: @unchecked Sendable {
             let sig = readUInt32LE(cdData, at: cursor)
             guard sig == 0x02014B50 else { break }
 
+            let generalFlags = readUInt16LE(cdData, at: cursor + 8)
+            let isEncrypted = (generalFlags & 0x0001) != 0
+            let isUTF8Flag = (generalFlags & 0x0800) != 0
             let method = readUInt16LE(cdData, at: cursor + 10)
             let dosTime = readUInt16LE(cdData, at: cursor + 12)
             let dosDate = readUInt16LE(cdData, at: cursor + 14)
@@ -233,9 +266,7 @@ public final class ArchiveService: @unchecked Sendable {
             guard nameEnd + extraLen + commentLen <= cdData.count else { break }
 
             let nameSlice = cdData.subdata(in: nameStart..<nameEnd)
-            let path = String(data: nameSlice, encoding: .utf8)
-                ?? String(data: nameSlice, encoding: .isoLatin1)
-                ?? ""
+            let path = Self.decodeEntryFilename(nameSlice, utf8Flag: isUTF8Flag)
 
             // Parse ZIP64 extended info extra field (0x0001) if needed
             if compSize == 0xFFFF_FFFF || uncompSize == 0xFFFF_FFFF || localOffset == 0xFFFF_FFFF {
@@ -273,7 +304,8 @@ public final class ArchiveService: @unchecked Sendable {
                     uncompressedSize: uncompSize,
                     compressionMethod: method,
                     localHeaderOffset: localOffset,
-                    modifiedDate: modDate
+                    modifiedDate: modDate,
+                    isEncrypted: isEncrypted
                 )
             )
 
@@ -281,6 +313,29 @@ public final class ArchiveService: @unchecked Sendable {
         }
 
         return entries
+    }
+
+    /// Decodes ZIP entry names honoring general-purpose bit 11 (UTF-8), with UTF-8 -> GB18030/GBK -> CP437 -> Latin1 fallback.
+    public static func decodeEntryFilename(_ data: Data, utf8Flag: Bool) -> String {
+        if utf8Flag, let utf8 = String(data: data, encoding: .utf8) {
+            return utf8
+        }
+        if let utf8 = String(data: data, encoding: .utf8) {
+            return utf8
+        }
+        let gb18030 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
+        ))
+        if let gb = String(data: data, encoding: gb18030) {
+            return gb
+        }
+        let cp437 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.dosLatinUS.rawValue)
+        ))
+        if let dos = String(data: data, encoding: cp437) {
+            return dos
+        }
+        return String(data: data, encoding: .isoLatin1) ?? ""
     }
 
     // MARK: - Raw Deflate Decompression via zlib

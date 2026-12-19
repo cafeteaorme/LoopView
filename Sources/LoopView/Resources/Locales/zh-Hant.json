@@ -380,5 +380,18 @@
   "settings.feedback.animations": "介面與畫布動畫",
   "settings.feedback.animations.desc": "啟用流暢轉場、縮放緩動與彈性回饋（自動遵循 macOS「減少動態效果」設定）。",
   "settings.gesture.twoFingerRotate.desc": "在畫布圖片上雙指旋轉即可流暢調整角度，並於 0° / 90° / 180° / 270° 自動磁吸對齊。",
-  "canvas.snap.angle": "%d°"
+  "canvas.snap.angle": "%d°",
+
+  "settings.section.defaultViewer": "macOS 預設看圖軟體",
+  "settings.defaultViewer.statusDefault": "LoopView 目前已是預設看圖軟體",
+  "settings.defaultViewer.statusNotDefault": "LoopView 目前並非系統預設看圖軟體",
+  "settings.defaultViewer.setAsDefault": "設為預設看圖軟體",
+  "settings.defaultViewer.restorePreview": "回復 Apple「預覽程式」",
+  "settings.defaultViewer.desc": "將 LoopView 註冊為 JPEG、PNG、WebP、HEIC、GIF、TIFF、BMP、AVIF 與 RAW 影像的預設開啟程式，於 Finder 連按兩下即可開啟。",
+  "toast.defaultViewerSet": "已將 LoopView 設為 %d / %d 種影像格式的預設程式",
+  "toast.defaultViewerRestored": "已回復 Apple「預覽程式」為預設看圖軟體",
+  "toast.unsupportedFiles": "部分檔案格式不受支援，已略過",
+  "browser.loading": "正在載入資料夾…",
+  "canvas.importing": "正在匯入圖片至畫布…",
+  "canvas.importingCount": "正在匯入 %d 張圖片至畫布…"
 }

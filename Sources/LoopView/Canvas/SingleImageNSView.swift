@@ -3,21 +3,26 @@ import CoreGraphics
 import Foundation
 
 /// Native AppKit single-image viewer for Browser mode.
-/// - Fit-to-window by default
-/// - Pinch-to-zoom anchored to cursor
-/// - Two-finger scroll pans smoothly when zoomed in; when at Fit-to-window, horizontal two-finger swipe flips prev/next image
-/// - External mouse wheel zooms anchored to cursor (or pans with Shift)
-/// - Double-click toggles 100% actual pixels vs Fit
-/// - Supports studio Grayscale preview and live Eyedropper color sampling
+/// - Fit-to-window by default with zero-blur GPU-friendly studio framing & non-blocking loading spinner
+/// - Native `NSDraggingSource` when fitted: drag single or multi-selected image directly to Canvas Drop Dock / Canvas tab / Canvas view / Finder
+/// - Pinch-to-zoom anchored to cursor; on-demand full-res decode when zoomed in
+/// - Two-finger scroll pans smoothly when zoomed; when fitted, horizontal two-finger swipe flips prev/next
+/// - Two-finger temporary preview rotate with ±3° 90° magnetic snap
+/// - Double-click toggles 100% actual pixels vs Fit; zero system beeps; grayscale & live eyedropper
 @MainActor
-public final class SingleImageNSView: NSView {
+public final class SingleImageNSView: NSView, NSDraggingSource {
     // MARK: - State
 
     public weak var store: AppStore?
+    private var currentItem: MediaItem?
     private var currentItemID: String?
     private var cgImage: CGImage?
+    private var isFullResLoaded: Bool = false
     private var grayCGImage: CGImage?
+    private var grayIsFullRes: Bool = false
+    private var grayInFlightKey: String?
     private var loadTask: Task<Void, Never>?
+    private var fullResUpgradeTask: Task<Void, Never>?
 
     /// Multiplier relative to Fit-to-window scale (`1.0` = Fit).
     private var zoomMultiplier: CGFloat = 1.0
@@ -31,10 +36,25 @@ public final class SingleImageNSView: NSView {
     private var activeRotateHUDDegrees: Double?
     private var activeRotateHUDIsSnapped: Bool = false
 
+    // Pan & Drag-out source state
     private var isPanning: Bool = false
     private var panStartPoint: CGPoint = .zero
     private var panDidExceedThreshold: Bool = false
     private var lastDragPoint: CGPoint = .zero
+    private var dragOutStartEvent: NSEvent?
+    private var dragOutStartPoint: CGPoint = .zero
+    private var didStartDragSession: Bool = false
+
+    // Dirty-check cache (avoid unconditional redraws on unrelated AppStore publishes)
+    private var lastSyncedGrayscale: Bool?
+    private var lastSyncedColorPicker: Bool?
+    private var lastSyncedPickedColor: PickedColor?
+    private var lastSyncedAppearance: AppAppearance?
+
+    // Non-blocking loading spinner (active only while currentItemID != nil && cgImage == nil)
+    private var spinnerTimer: Timer?
+    private var spinnerPhase: CGFloat = 0
+
     private var hoverPoint: CGPoint?
     private var trackingAreaRef: NSTrackingArea?
     private var languageObserver: NSObjectProtocol?
@@ -47,6 +67,7 @@ public final class SingleImageNSView: NSView {
     private let minZoomMult: CGFloat = 0.5
     private let maxZoomMult: CGFloat = 32.0
     private let dragHysteresisPt: CGFloat = 4.0
+    private static let mediaIDsPasteboardPrefix = "loopview-media-ids:"
 
     // MARK: - Init
 
@@ -80,6 +101,8 @@ public final class SingleImageNSView: NSView {
 
     deinit {
         loadTask?.cancel()
+        fullResUpgradeTask?.cancel()
+        spinnerTimer?.invalidate()
         if let languageObserver {
             NotificationCenter.default.removeObserver(languageObserver)
         }
@@ -108,15 +131,54 @@ public final class SingleImageNSView: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        window?.acceptsMouseMovedEvents = true
+        if window != nil {
+            window?.acceptsMouseMovedEvents = true
+            updateSpinnerState()
+        } else {
+            stopSpinner()
+        }
     }
 
-    // MARK: - Sync from AppStore
+    // MARK: - Loading Spinner Lifecycle
+
+    private var needsLoadingSpinner: Bool {
+        currentItemID != nil && cgImage == nil
+    }
+
+    private func updateSpinnerState() {
+        guard window != nil, needsLoadingSpinner else {
+            stopSpinner()
+            return
+        }
+        guard spinnerTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !self.needsLoadingSpinner || self.window == nil {
+                    self.stopSpinner()
+                    return
+                }
+                self.spinnerPhase = (self.spinnerPhase + 0.045).truncatingRemainder(dividingBy: 1.0)
+                self.needsDisplay = true
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        spinnerTimer = timer
+    }
+
+    private func stopSpinner() {
+        spinnerTimer?.invalidate()
+        spinnerTimer = nil
+    }
+
+    // MARK: - Sync from AppStore (Strict Dirty Check)
 
     public func syncFromStore(_ store: AppStore, item: MediaItem?) {
         self.store = store
+        var dirty = false
 
         if item?.id != currentItemID {
+            currentItem = item
             currentItemID = item?.id
             zoomMultiplier = 1.0
             pan = .zero
@@ -127,22 +189,50 @@ public final class SingleImageNSView: NSView {
             activeRotateHUDDegrees = nil
             activeRotateHUDIsSnapped = false
             loadImage(for: item)
+            dirty = true
+        } else {
+            currentItem = item
+        }
+
+        if lastSyncedGrayscale != store.isGrayscalePreview {
+            lastSyncedGrayscale = store.isGrayscalePreview
+            dirty = true
+        }
+        if lastSyncedColorPicker != store.isColorPickerActive {
+            lastSyncedColorPicker = store.isColorPickerActive
+            dirty = true
+        }
+        if store.isColorPickerActive && lastSyncedPickedColor != store.pickedColor {
+            lastSyncedPickedColor = store.pickedColor
+            dirty = true
+        }
+        if lastSyncedAppearance != store.settings.appearance {
+            lastSyncedAppearance = store.settings.appearance
+            dirty = true
         }
 
         if store.isGrayscalePreview {
             ensureGrayscaleCache()
         }
 
-        updateCursor()
-        needsDisplay = true
+        updateSpinnerState()
+        if dirty {
+            updateCursor()
+            needsDisplay = true
+        }
     }
 
     private func loadImage(for item: MediaItem?) {
         loadTask?.cancel()
+        fullResUpgradeTask?.cancel()
         cgImage = nil
+        isFullResLoaded = false
         grayCGImage = nil
+        grayIsFullRes = false
+        grayInFlightKey = nil
 
         guard let item else {
+            updateSpinnerState()
             needsDisplay = true
             return
         }
@@ -152,47 +242,104 @@ public final class SingleImageNSView: NSView {
         let targetID = item.id
         let needGray = store?.isGrayscalePreview ?? false
 
+        // Decode crisp screen-sized image (<= 2048px) when fitted; upgrade to full-res lazily on zoom!
         loadTask = Task { [weak self] in
-            // Quick preview first for snappy browsing
             if let quick = await loader.loadCGImage(for: source, maxPixelSize: 1280) {
                 guard !Task.isCancelled else { return }
                 let quickGray: CGImage? = needGray
                     ? await Task.detached(priority: .userInitiated) { loader.makeGrayscaleImage(from: quick) }.value
                     : nil
+                guard !Task.isCancelled else { return }
                 await MainActor.run { [weak self] in
                     guard let self, self.currentItemID == targetID, self.cgImage == nil else { return }
                     self.cgImage = quick
-                    self.grayCGImage = quickGray
+                    if let quickGray, !self.grayIsFullRes {
+                        self.grayCGImage = quickGray
+                    }
+                    self.updateSpinnerState()
                     self.needsDisplay = true
                 }
             }
 
-            // Full-resolution decode
-            guard let full = await loader.loadCGImage(for: source, maxPixelSize: nil) else { return }
+            guard let screenFit = await loader.loadCGImage(for: source, maxPixelSize: 2048) else { return }
+            guard !Task.isCancelled else { return }
+            let screenGray: CGImage? = needGray
+                ? await Task.detached(priority: .userInitiated) { loader.makeGrayscaleImage(from: screenFit) }.value
+                : nil
             guard !Task.isCancelled else { return }
 
+            await MainActor.run { [weak self] in
+                guard let self, self.currentItemID == targetID, !self.isFullResLoaded else { return }
+                self.cgImage = screenFit
+                if let screenGray, !self.grayIsFullRes {
+                    self.grayCGImage = screenGray
+                }
+                self.updateSpinnerState()
+                self.needsDisplay = true
+                if self.zoomMultiplier > 1.35 {
+                    self.upgradeToFullResolutionIfNeeded()
+                }
+            }
+        }
+        updateSpinnerState()
+    }
+
+    private func upgradeToFullResolutionIfNeeded() {
+        guard !isFullResLoaded,
+              let item = currentItem,
+              fullResUpgradeTask == nil else { return }
+
+        let loader = store?.imageLoader ?? ImageLoaderService.shared
+        let source = item.source
+        let targetID = item.id
+        let needGray = store?.isGrayscalePreview ?? false
+
+        fullResUpgradeTask = Task { [weak self] in
+            defer {
+                Task { @MainActor [weak self] in
+                    self?.fullResUpgradeTask = nil
+                }
+            }
+            guard let full = await loader.loadCGImage(for: source, maxPixelSize: nil) else { return }
+            guard !Task.isCancelled else { return }
             let fullGray: CGImage? = needGray
                 ? await Task.detached(priority: .userInitiated) { loader.makeGrayscaleImage(from: full) }.value
                 : nil
+            guard !Task.isCancelled else { return }
 
             await MainActor.run { [weak self] in
                 guard let self, self.currentItemID == targetID else { return }
                 self.cgImage = full
-                self.grayCGImage = fullGray
+                self.isFullResLoaded = true
+                if let fullGray {
+                    self.grayCGImage = fullGray
+                    self.grayIsFullRes = true
+                }
                 self.needsDisplay = true
             }
         }
     }
 
     private func ensureGrayscaleCache() {
-        guard let src = cgImage, grayCGImage == nil else { return }
+        guard let src = cgImage, let targetID = currentItemID else { return }
+        let wantFull = isFullResLoaded
+        if grayCGImage != nil && (grayIsFullRes || !wantFull) { return }
+        let key = "\(targetID)#\(wantFull)"
+        guard grayInFlightKey != key else { return }
+        grayInFlightKey = key
+
         let loader = store?.imageLoader ?? ImageLoaderService.shared
-        let targetID = currentItemID
         Task.detached(priority: .userInitiated) {
             let gray = loader.makeGrayscaleImage(from: src)
             await MainActor.run { [weak self] in
-                guard let self, self.currentItemID == targetID else { return }
+                guard let self else { return }
+                if self.grayInFlightKey == key {
+                    self.grayInFlightKey = nil
+                }
+                guard self.currentItemID == targetID else { return }
+                if self.grayIsFullRes && !wantFull { return }
                 self.grayCGImage = gray
+                if wantFull { self.grayIsFullRes = true }
                 self.needsDisplay = true
             }
         }
@@ -245,6 +392,10 @@ public final class SingleImageNSView: NSView {
         pan.y = relY - (relY - pan.y) * ratio
         zoomMultiplier = newZoom
 
+        if newZoom > 1.35 {
+            upgradeToFullResolutionIfNeeded()
+        }
+
         if newZoom <= 1.02 {
             if newZoom < 1.0 {
                 pan = .zero
@@ -290,7 +441,6 @@ public final class SingleImageNSView: NSView {
         let drawRect = imageDrawRect(for: cg)
         guard drawRect.width > 0, drawRect.height > 0 else { return }
 
-        // Inverse-rotate cursor relative to drawRect center when preview is rotated
         let dx = viewPoint.x - drawRect.midX
         let dy = viewPoint.y - drawRect.midY
         let rad = CGFloat(-previewRotationDegrees * .pi / 180.0)
@@ -304,7 +454,8 @@ public final class SingleImageNSView: NSView {
             x: (localX + drawRect.width * 0.5) / drawRect.width,
             y: (localY + drawRect.height * 0.5) / drawRect.height
         )
-        if let picked = store.imageLoader.sampleColor(in: cg, atNormalizedPoint: normPt) {
+        if let picked = store.imageLoader.sampleColor(in: cg, atNormalizedPoint: normPt),
+           picked != store.pickedColor {
             store.setPickedColor(picked)
         }
     }
@@ -327,32 +478,15 @@ public final class SingleImageNSView: NSView {
 
         if let renderImg {
             let drawRect = imageDrawRect(for: renderImg)
-            let quality: CGInterpolationQuality = zoomMultiplier >= 3.5 ? .none : .high
+            let quality: CGInterpolationQuality = zoomMultiplier >= 3.5 ? .none : .medium
 
-            // Subtle shadow framing image (rotated with preview)
-            ctx.saveGState()
-            ctx.translateBy(x: drawRect.midX, y: drawRect.midY)
-            if previewRotationDegrees != 0 {
-                ctx.rotate(by: CGFloat(previewRotationDegrees * .pi / 180.0))
-            }
-            let localShadowRect = CGRect(
-                x: -drawRect.width * 0.5,
-                y: -drawRect.height * 0.5,
-                width: drawRect.width,
-                height: drawRect.height
+            // Zero-blur GPU-friendly studio framing (no expensive CPU Gaussian blur)
+            CanvasDrawingHelpers.drawStudioFrameBackdrop(
+                in: drawRect,
+                context: ctx,
+                isDark: isDark,
+                rotationDegrees: previewRotationDegrees
             )
-            ctx.setShadow(
-                offset: CGSize(width: 0, height: 6),
-                blur: 18,
-                color: NSColor.black.withAlphaComponent(isDark ? 0.45 : 0.16).cgColor
-            )
-            ctx.setFillColor(
-                isDark
-                    ? NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.14, alpha: 1.0).cgColor
-                    : NSColor.white.cgColor
-            )
-            ctx.fill(localShadowRect)
-            ctx.restoreGState()
 
             CanvasDrawingHelpers.drawFlippedCGImage(
                 renderImg,
@@ -362,7 +496,6 @@ public final class SingleImageNSView: NSView {
                 interpolation: quality
             )
 
-            // Live rotation HUD badge during two-finger rotate
             if let deg = activeRotateHUDDegrees {
                 let badge = CanvasDrawingHelpers.formatRotationBadge(deg, isSnapped: activeRotateHUDIsSnapped)
                 let accent = activeRotateHUDIsSnapped
@@ -378,7 +511,6 @@ public final class SingleImageNSView: NSView {
                 )
             }
 
-            // Subtle zoom pill when zoomed in
             if !isFitted {
                 let backingScale = window?.backingScaleFactor ?? 2.0
                 let actualPct = Int((fitScale(for: renderImg) * zoomMultiplier * backingScale * 100.0).rounded())
@@ -390,6 +522,8 @@ public final class SingleImageNSView: NSView {
                     isDark: isDark
                 )
             }
+        } else if currentItemID != nil {
+            CanvasDrawingHelpers.drawLoadingSpinner(in: bounds, phase: spinnerPhase, isDark: isDark)
         } else {
             CanvasDrawingHelpers.drawEmptyState(
                 in: bounds,
@@ -400,7 +534,6 @@ public final class SingleImageNSView: NSView {
             )
         }
 
-        // Eyedropper HUD
         if store?.isColorPickerActive == true, let cursor = hoverPoint {
             CanvasDrawingHelpers.drawEyedropperHUD(
                 at: cursor,
@@ -433,7 +566,6 @@ public final class SingleImageNSView: NSView {
             }
 
             if isFitted {
-                // At Fit-to-window: horizontal two-finger swipe flips prev/next image cleanly (once per gesture)
                 if event.phase == .began {
                     swipeAccumX = 0
                     swipeAccumY = 0
@@ -460,14 +592,12 @@ public final class SingleImageNSView: NSView {
                     swipeConsumedInGesture = false
                 }
             } else {
-                // Zoomed in: smooth two-finger inertial pan
                 pan.x += event.scrollingDeltaX
                 pan.y += event.scrollingDeltaY
                 clampPan()
                 needsDisplay = true
             }
         } else {
-            // External mouse wheel: cursor-anchored smooth zoom (Shift+wheel pans)
             if event.modifierFlags.contains(.shift) && !isFitted {
                 pan.x += event.scrollingDeltaX
                 pan.y += event.scrollingDeltaY
@@ -536,6 +666,47 @@ public final class SingleImageNSView: NSView {
         }
     }
 
+    // MARK: - NSDraggingSource (Drag Single or Multi-Selected Images to Dock / Canvas / Finder)
+
+    public func draggingSession(
+        _ session: NSDraggingSession,
+        sourceOperationMaskFor context: NSDraggingContext
+    ) -> NSDragOperation {
+        return .copy
+    }
+
+    private func beginImageDragSession(at pt: CGPoint, startEvent: NSEvent, activeItem: MediaItem) {
+        let itemsToDrag: [MediaItem]
+        if let store, store.selectedItemIDs.contains(activeItem.id), !store.selectedItems.isEmpty {
+            itemsToDrag = store.selectedItems
+        } else {
+            itemsToDrag = [activeItem]
+        }
+
+        let ids = itemsToDrag.map(\.id)
+        let jsonData = (try? JSONEncoder().encode(ids)) ?? Data("[]".utf8)
+        let jsonString = String(data: jsonData, encoding: .utf8) ?? "[]"
+        let payloadString = Self.mediaIDsPasteboardPrefix + jsonString
+
+        let pbItem = NSPasteboardItem()
+        pbItem.setString(payloadString, forType: .string)
+        if let firstFileURL = itemsToDrag.first?.source.fileURL {
+            pbItem.setData(firstFileURL.dataRepresentation, forType: .fileURL)
+        }
+
+        let draggingItem = NSDraggingItem(pasteboardWriter: pbItem)
+        let preview = CanvasDrawingHelpers.makeDragPreviewImage(from: cgImage, count: itemsToDrag.count)
+        let dragFrame = CGRect(
+            x: pt.x - preview.size.width * 0.5,
+            y: pt.y - preview.size.height * 0.5,
+            width: preview.size.width,
+            height: preview.size.height
+        )
+        draggingItem.setDraggingFrame(dragFrame, contents: preview)
+
+        beginDraggingSession(with: [draggingItem], event: startEvent, source: self)
+    }
+
     // MARK: - Mouse Events
 
     public override func mouseMoved(with event: NSEvent) {
@@ -567,8 +738,9 @@ public final class SingleImageNSView: NSView {
             return
         }
 
-        // Multi-click safety: even counts toggle 100%/Fit; odd >= 3 safely absorbed
         if event.clickCount >= 2 {
+            dragOutStartEvent = nil
+            didStartDragSession = false
             if event.clickCount % 2 == 0 {
                 toggle100PercentOrFit(at: pt)
             }
@@ -580,7 +752,13 @@ public final class SingleImageNSView: NSView {
             panStartPoint = pt
             panDidExceedThreshold = false
             lastDragPoint = pt
+            dragOutStartEvent = nil
             updateCursor()
+        } else if currentItem != nil {
+            // Prepare drag-to-Canvas / Dock / Finder session (engages after 4pt hysteresis)
+            dragOutStartEvent = event
+            dragOutStartPoint = pt
+            didStartDragSession = false
         }
     }
 
@@ -591,6 +769,16 @@ public final class SingleImageNSView: NSView {
         if store?.isColorPickerActive == true {
             sampleColor(at: pt)
             needsDisplay = true
+            return
+        }
+
+        // When fitted: drag past 4pt hysteresis starts a native NSDraggingSession
+        if isFitted, !didStartDragSession, let startEvent = dragOutStartEvent, let item = currentItem {
+            if hypot(pt.x - dragOutStartPoint.x, pt.y - dragOutStartPoint.y) >= dragHysteresisPt {
+                didStartDragSession = true
+                dragOutStartEvent = nil
+                beginImageDragSession(at: pt, startEvent: startEvent, activeItem: item)
+            }
             return
         }
 
@@ -615,16 +803,39 @@ public final class SingleImageNSView: NSView {
     public override func mouseUp(with event: NSEvent) {
         isPanning = false
         panDidExceedThreshold = false
+        dragOutStartEvent = nil
+        didStartDragSession = false
         updateCursor()
     }
 
-    // MARK: - Keyboard
+    // MARK: - Responder Copy / SelectAll & Keyboard (Zero System Beeps)
+
+    @objc public func copy(_ sender: Any?) {
+        let pb = NSPasteboard.general
+        if let url = currentItem?.source.fileURL {
+            pb.clearContents()
+            pb.writeObjects([url as NSURL])
+        } else if let cg = cgImage {
+            pb.clearContents()
+            let nsImg = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            pb.writeObjects([nsImg])
+        }
+    }
+
+    public override func selectAll(_ sender: Any?) {
+        store?.selectAllFiltered()
+    }
 
     public override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
-        if event.keyCode == 53, store?.isColorPickerActive == true {
-            store?.toggleColorPicker()
+        // Escape: exit Eyedropper -> or collapse expanded full-preview cleanly (never beep!)
+        if event.keyCode == 53 {
+            if store?.isColorPickerActive == true {
+                store?.toggleColorPicker()
+            } else if store?.isSinglePreviewExpanded == true {
+                store?.isSinglePreviewExpanded = false
+            }
             return
         }
 
@@ -660,6 +871,10 @@ public final class SingleImageNSView: NSView {
             }
         }
 
+        // Never fall through unhandled non-command/non-control keys into super.keyDown (prevents NSBeep)
+        if mods.intersection([.command, .control]).isEmpty {
+            return
+        }
         super.keyDown(with: event)
     }
 

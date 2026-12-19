@@ -380,5 +380,18 @@
   "settings.feedback.animations": "UI & Canvas Animations",
   "settings.feedback.animations.desc": "Enable smooth transitions, zoom-fit easing, and spring feedback (automatically respects macOS Reduce Motion).",
   "settings.gesture.twoFingerRotate.desc": "Twist two fingers over any canvas image to rotate smoothly with magnetic 0° / 90° / 180° / 270° snapping.",
-  "canvas.snap.angle": "%d°"
+  "canvas.snap.angle": "%d°",
+
+  "settings.section.defaultViewer": "Default macOS Image Viewer",
+  "settings.defaultViewer.statusDefault": "LoopView is currently your default image viewer",
+  "settings.defaultViewer.statusNotDefault": "LoopView is not currently the default image viewer",
+  "settings.defaultViewer.setAsDefault": "Set as Default Viewer",
+  "settings.defaultViewer.restorePreview": "Restore Apple Preview",
+  "settings.defaultViewer.desc": "Register LoopView as the default app for JPEG, PNG, WebP, HEIC, GIF, TIFF, BMP, AVIF, and RAW images when double-clicking in Finder.",
+  "toast.defaultViewerSet": "LoopView set as default for %d of %d image formats",
+  "toast.defaultViewerRestored": "Restored Apple Preview as default image viewer",
+  "toast.unsupportedFiles": "Some dropped or opened files are not supported image formats",
+  "browser.loading": "Loading folder…",
+  "canvas.importing": "Importing images to Canvas…",
+  "canvas.importingCount": "Importing %d image(s) to Canvas…"
 }

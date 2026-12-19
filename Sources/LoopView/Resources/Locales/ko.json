@@ -380,5 +380,18 @@
   "settings.feedback.animations": "UI 및 캔버스 애니메이션",
   "settings.feedback.animations.desc": "부드러운 화면 전환, 확대 이징 및 스프링 피드백을 사용합니다(macOS 동작 줄이기 설정 자동 반영).",
   "settings.gesture.twoFingerRotate.desc": "캔버스 이미지 위에서 두 손가락을 돌려 부드럽게 회전하며 0° / 90° / 180° / 270°에서 자석처럼 정렬됩니다.",
-  "canvas.snap.angle": "%d°"
+  "canvas.snap.angle": "%d°",
+
+  "settings.section.defaultViewer": "macOS 기본 이미지 뷰어",
+  "settings.defaultViewer.statusDefault": "LoopView가 현재 기본 이미지 뷰어로 설정되어 있습니다",
+  "settings.defaultViewer.statusNotDefault": "LoopView가 기본 이미지 뷰어로 설정되어 있지 않습니다",
+  "settings.defaultViewer.setAsDefault": "기본 뷰어로 설정",
+  "settings.defaultViewer.restorePreview": "Apple 미리보기 복원",
+  "settings.defaultViewer.desc": "Finder에서 이미지를 이중 클릭할 때 JPEG, PNG, WebP, HEIC, GIF, TIFF, BMP, AVIF 및 RAW 파일을 LoopView로 열도록 등록합니다.",
+  "toast.defaultViewerSet": "%d / %d개 이미지 형식의 기본 앱을 LoopView로 설정했습니다",
+  "toast.defaultViewerRestored": "Apple 미리보기를 기본 이미지 뷰어로 복원했습니다",
+  "toast.unsupportedFiles": "지원되지 않는 파일 형식이 포함되어 건너뛰었습니다",
+  "browser.loading": "폴더 불러오는 중…",
+  "canvas.importing": "캔버스로 이미지 가져오는 중…",
+  "canvas.importingCount": "캔버스로 이미지 %d개 가져오는 중…"
 }
