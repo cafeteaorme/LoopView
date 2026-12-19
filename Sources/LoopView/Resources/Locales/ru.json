@@ -413,5 +413,26 @@
   "folderGuard.loadAll": "Загрузить все (%d)",
   "folderGuard.topLevelOnly": "Только корневую папку (%d)",
   "folderGuard.loadCapped": "Загрузить первые %d",
-  "browser.streamingProgress": "Загрузка %d из %d изображений…"
+  "browser.streamingProgress": "Загрузка %d из %d изображений…",
+
+  "settings.section.preview": "Мгновенный режим лайтбокса",
+  "settings.preview.openInPreviewMode": "Открывать изображения из Finder в режиме лайтбокса",
+  "settings.preview.openInPreviewMode.desc": "Двойной клик в Finder открывает чистое окно по пропорциям снимка без боковых панелей.",
+  "settings.preview.autoResizeOnNavigate": "Подстраивать пропорции окна при перелистывании",
+  "settings.preview.autoResizeOnNavigate.desc": "Автоматически подгоняет размер окна лайтбокса под соотношение сторон каждого снимка.",
+  "preview.enter": "Режим лайтбокса",
+  "preview.exit": "Выйти из просмотра",
+  "preview.openWorkspace": "Открыть рабочее пространство",
+  "preview.toggleFilmstrip": "Показать/скрыть ленту",
+  "preview.toggleInfo": "Сведения и гистограмма",
+  "preview.zoomFit": "Вписать в окно",
+  "preview.zoomActual": "Реальный размер (100%)",
+  "preview.rotateLeft": "Повернуть на 90° влево",
+  "preview.rotateRight": "Повернуть на 90° вправо",
+  "preview.sendToCanvas": "На холст",
+  "preview.prevImage": "Предыдущее изображение",
+  "preview.nextImage": "Следующее изображение",
+  "preview.counter": "%d / %d",
+  "preview.hint.escClose": "Esc — закрыть · Tab — открыть рабочее пространство",
+  "preview.hint.escBack": "Esc — вернуться к сетке · Tab — рабочее пространство"
 }

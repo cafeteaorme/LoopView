@@ -237,6 +237,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var soundEffectsVolume: Double
     public var enableUIAnimations: Bool
 
+    // v1.6.0 Additions (Instant Lightbox Preview Mode)
+    public var openImageFilesInPreviewMode: Bool
+    public var previewAutoResizeWindowOnNavigate: Bool
+
     public init(
         language: AppLanguage = .system,
         appearance: AppAppearance = .dark,
@@ -260,7 +264,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         recentContainerPaths: [String] = [],
         enableSoundEffects: Bool = true,
         soundEffectsVolume: Double = 0.65,
-        enableUIAnimations: Bool = true
+        enableUIAnimations: Bool = true,
+        openImageFilesInPreviewMode: Bool = true,
+        previewAutoResizeWindowOnNavigate: Bool = false
     ) {
         self.language = language
         self.appearance = appearance
@@ -285,6 +291,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.enableSoundEffects = enableSoundEffects
         self.soundEffectsVolume = min(max(soundEffectsVolume, 0.0), 1.0)
         self.enableUIAnimations = enableUIAnimations
+        self.openImageFilesInPreviewMode = openImageFilesInPreviewMode
+        self.previewAutoResizeWindowOnNavigate = previewAutoResizeWindowOnNavigate
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -295,6 +303,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case autoCheckUpdates, autoDownloadUpdates, restoreLastSession, browserSplitRatio
         case browserLayoutMode, showBrowserCanvasDock, recentContainerPaths
         case enableSoundEffects, soundEffectsVolume, enableUIAnimations
+        case openImageFilesInPreviewMode, previewAutoResizeWindowOnNavigate
     }
 
     public init(from decoder: Decoder) throws {
@@ -324,5 +333,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let vol = try c.decodeIfPresent(Double.self, forKey: .soundEffectsVolume) ?? 0.65
         self.soundEffectsVolume = min(max(vol, 0.0), 1.0)
         self.enableUIAnimations = try c.decodeIfPresent(Bool.self, forKey: .enableUIAnimations) ?? true
+        self.openImageFilesInPreviewMode = try c.decodeIfPresent(Bool.self, forKey: .openImageFilesInPreviewMode) ?? true
+        self.previewAutoResizeWindowOnNavigate = try c.decodeIfPresent(Bool.self, forKey: .previewAutoResizeWindowOnNavigate) ?? false
     }
 }

@@ -428,6 +428,34 @@ public struct SettingsView: View {
                 }
             }
 
+            Section(l10n.t("settings.section.preview")) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Toggle(
+                        l10n.t("settings.preview.openInPreviewMode"),
+                        isOn: Binding(
+                            get: { store.settings.openImageFilesInPreviewMode },
+                            set: { val in store.updateSettings { $0.openImageFilesInPreviewMode = val } }
+                        )
+                    )
+                    Text(l10n.t("settings.preview.openInPreviewMode.desc"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Toggle(
+                        l10n.t("settings.preview.autoResizeOnNavigate"),
+                        isOn: Binding(
+                            get: { store.settings.previewAutoResizeWindowOnNavigate },
+                            set: { val in store.updateSettings { $0.previewAutoResizeWindowOnNavigate = val } }
+                        )
+                    )
+                    Text(l10n.t("settings.preview.autoResizeOnNavigate.desc"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section(l10n.t("settings.section.workflow")) {
                 VStack(alignment: .leading, spacing: 3) {
                     Toggle(

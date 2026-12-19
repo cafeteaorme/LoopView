@@ -413,5 +413,26 @@
   "folderGuard.loadAll": "全部加载（%d）",
   "folderGuard.topLevelOnly": "仅当前目录（%d）",
   "folderGuard.loadCapped": "仅加载前 %d 张",
-  "browser.streamingProgress": "正在载入 %d / %d 张图片…"
+  "browser.streamingProgress": "正在载入 %d / %d 张图片…",
+
+  "settings.section.preview": "极简灯箱预览模式",
+  "settings.preview.openInPreviewMode": "访达双击图片直接进入灯箱预览模式",
+  "settings.preview.openInPreviewMode.desc": "在访达中双击图片时，以贴合原图纵横比的极简无边灯箱窗口瞬间打开，零侧栏干扰。",
+  "settings.preview.autoResizeOnNavigate": "切换图片时自动适配窗口纵横比",
+  "settings.preview.autoResizeOnNavigate.desc": "在灯箱预览中切换上/下一张图片时，自动调整窗口尺寸以贴合当前图片比例。",
+  "preview.enter": "灯箱预览",
+  "preview.exit": "退出预览",
+  "preview.openWorkspace": "展开完整工作台",
+  "preview.toggleFilmstrip": "显示/隐藏底部胶片条",
+  "preview.toggleInfo": "图片信息与直方图",
+  "preview.zoomFit": "自适应窗口",
+  "preview.zoomActual": "实际像素（100%）",
+  "preview.rotateLeft": "左旋 90°",
+  "preview.rotateRight": "右旋 90°",
+  "preview.sendToCanvas": "发送到画布",
+  "preview.prevImage": "上一张",
+  "preview.nextImage": "下一张",
+  "preview.counter": "%d / %d",
+  "preview.hint.escClose": "按 Esc 关闭窗口 · Tab 展开工作台",
+  "preview.hint.escBack": "按 Esc 返回浏览网格 · Tab 展开工作台"
 }

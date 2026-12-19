@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.6.0-0A84FF?style=flat-square" alt="Version v1.6.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -85,7 +85,8 @@
 
 - **并排同步缩放 & 卷帘对比（`K`）**：支持双图同步缩放平移与可拖拽垂直卷帘滑块逐像素比对，内置一键互换左右、灰度明度观察（`G`）与底部胶片条快速指派左右图。
 - **无损裁剪另存与批量导出**：可视化比例锁定裁剪（`自由` / `1:1` / `4:3` / `16:9`，绝不覆盖原图）、快捷旋转翻转副本，以及支持 `JPEG` / `PNG` / `HEIC` / `TIFF`、质量调节与长边缩放的批量导出。
-- **解耦零卡顿引擎、递归子目录护盾 & 默认看图软件**：高频 HUD/检查器状态完全解耦、后台视图真休眠、4 路有界缩略图并发池、递归扫描子目录（流式分批加载 + 大目录预警弹窗）、支持「无颜色标签」精准筛选，访达双击秒开主流及 RAW 格式。
+- **极简灯箱预览模式 & 默认看图软件**：访达双击图片瞬间以贴合纵横比的极简无边灯箱窗口打开，在浏览网格中双击任意缩略图亦可直接进入全视口灯箱预览——配备 2 秒自动隐藏悬浮 HUD、按需底部胶片条、右上角悬浮 EXIF/直方图卡片（`I`）、完整妙控板缩放平移旋转、审片闪标与发送到画布（`C`），按 `Tab` 一键平滑展开完整工作台。
+- **解耦零卡顿引擎 & 递归子目录护盾**：高频 HUD/检查器状态完全解耦、后台视图真休眠、4 路有界缩略图并发池、递归扫描子目录（流式分批加载 + 大目录预警弹窗）、支持「无颜色标签」精准筛选，全面支持主流及 RAW 格式。
 - **多窗口独立工作区（`Cmd+N`）与会话自动恢复**：同时打开多个互不干扰的独立窗口，启动时自动恢复上次浏览目录、工作模式、分栏比例及未保存画布草稿。
 
 ## 安装与首次启动说明（macOS 门禁）

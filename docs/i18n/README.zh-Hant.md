@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.6.0-0A84FF?style=flat-square" alt="Version v1.6.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -85,7 +85,8 @@
 
 - **並排同步縮放 & 拉簾比較（`K`）**：支援雙圖同步縮放平移或拖曳垂直拉簾逐像素比對細節，附帶左右互換、灰階明度檢視（`G`）與底部底片列指派槽位。
 - **非破壞性快速編輯與批次匯出**：鎖定比例視覺裁切另存新檔（`自由` / `1:1` / `4:3` / `16:9`，絕不覆蓋原圖）、90° 旋轉／翻轉副本，以及支援 `JPEG` / `PNG` / `HEIC` / `TIFF` 與長邊縮放的批次匯出。
-- **解耦零卡頓引擎、遞迴子目錄防護 & 預設看圖軟體**：高頻 HUD／檢閱器狀態解耦、隱藏視圖真休眠、4 路有界縮圖解碼池、遞迴子目錄串流載入與大型資料夾防護視窗、支援「無標籤」篩選，於 Finder 連按兩下即時開啟主流與 RAW 影像。
+- **極簡燈箱預覽模式 & 預設看圖軟體**：在 Finder 連按圖片即以貼合長寬比的純淨燈箱視窗開啟，瀏覽格狀中連按任意縮圖亦可直入全視窗燈箱預覽——配備自動隱藏懸浮 HUD、按需底片列、右上角懸浮 EXIF／色階分佈卡（`I`）、完整軌跡板縮放平移旋轉與傳送至畫布（`C`），按 `Tab` 一鍵展開完整工作台。
+- **解耦零卡頓引擎 & 遞迴子目錄防護**：高頻 HUD／檢閱器狀態解耦、隱藏視圖真休眠、4 路有界縮圖解碼池、遞迴子目錄串流載入與大型資料夾防護視窗、支援「無標籤」篩選，全面支援主流與 RAW 影像。
 - **多視窗獨立工作區（`Cmd+N`）與工作階段還原**：同時開啟多個獨立視窗並行作業，啟動時自動還原上次資料夾、工作模式、分割比例與自動儲存的畫布草稿。
 
 ## 安裝與首次啟動（macOS Gatekeeper）

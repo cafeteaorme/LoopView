@@ -24,12 +24,12 @@ public struct MainWindowView: View {
     }
 
     private var isPureCanvasFullscreenActive: Bool {
-        store.workspaceMode == .canvas && store.isCanvasPureFullscreen
+        !store.isPreviewMode && store.workspaceMode == .canvas && store.isCanvasPureFullscreen
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            if !isPureCanvasFullscreenActive {
+            if !store.isPreviewMode && !isPureCanvasFullscreenActive {
                 topStudioToolbar
                 Divider().overlay(StudioTheme.subtleBorder(scheme))
             }
@@ -40,17 +40,24 @@ public struct MainWindowView: View {
                     persistentWorkspaceStage
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+                    if store.isPreviewMode {
+                        PreviewModeView(store: store)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .zIndex(10)
+                            .transition(store.animationsEnabled ? .opacity : .identity)
+                    }
+
                     // Decoupled high-frequency HUD/Toast overlay (never rebuilds MainWindowView on toast/import changes!)
                     StudioHUDToastOverlay(
                         hudState: store.hudState,
                         store: store,
-                        topPadding: isPureCanvasFullscreenActive ? 54 : (store.workspaceMode == .canvas ? 14 : 52)
+                        topPadding: store.isPreviewMode ? 66 : (isPureCanvasFullscreenActive ? 54 : (store.workspaceMode == .canvas ? 14 : 52))
                     )
                     .zIndex(50)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if store.showInspector && !isPureCanvasFullscreenActive {
+                if store.showInspector && !store.isPreviewMode && !isPureCanvasFullscreenActive {
                     Divider().overlay(StudioTheme.subtleBorder(scheme))
                     InspectorPanelView(store: store)
                         .frame(width: 284)
@@ -58,12 +65,17 @@ public struct MainWindowView: View {
                 }
             }
             .animation(store.animationsEnabled ? .spring(response: 0.26, dampingFraction: 0.86) : nil, value: store.showInspector)
+            .animation(store.animationsEnabled ? .easeOut(duration: 0.16) : nil, value: store.isPreviewMode)
         }
         .background(StudioTheme.windowBackground(scheme))
         .background(
             WindowLifecycleAccessor(
                 store: store,
                 isPureFullscreen: isPureCanvasFullscreenActive,
+                isPreviewMode: store.isPreviewMode,
+                previewOrigin: store.previewOrigin,
+                aspectFitTrigger: store.previewAspectFitTrigger,
+                closeWindowTrigger: store.previewCloseWindowTrigger,
                 onWindowResolved: { win in
                     if hostingWindow !== win {
                         hostingWindow = win
@@ -110,18 +122,19 @@ public struct MainWindowView: View {
     // MARK: - Persistent Sleep-Aware Workspace Stage
 
     private var persistentWorkspaceStage: some View {
-        ZStack {
-            BrowserView(store: store, isActive: store.workspaceMode == .browser)
-                .opacity(store.workspaceMode == .browser ? 1 : 0)
-                .allowsHitTesting(store.workspaceMode == .browser)
-                .zIndex(store.workspaceMode == .browser ? 2 : 0)
+        let studioVisible = !store.isPreviewMode
+        return ZStack {
+            BrowserView(store: store, isActive: studioVisible && store.workspaceMode == .browser)
+                .opacity((studioVisible && store.workspaceMode == .browser) ? 1 : 0)
+                .allowsHitTesting(studioVisible && store.workspaceMode == .browser)
+                .zIndex((studioVisible && store.workspaceMode == .browser) ? 2 : 0)
 
-            CanvasWorkspaceView(store: store, isActive: store.workspaceMode == .canvas)
-                .opacity(store.workspaceMode == .canvas ? 1 : 0)
-                .allowsHitTesting(store.workspaceMode == .canvas)
-                .zIndex(store.workspaceMode == .canvas ? 2 : 0)
+            CanvasWorkspaceView(store: store, isActive: studioVisible && store.workspaceMode == .canvas)
+                .opacity((studioVisible && store.workspaceMode == .canvas) ? 1 : 0)
+                .allowsHitTesting(studioVisible && store.workspaceMode == .canvas)
+                .zIndex((studioVisible && store.workspaceMode == .canvas) ? 2 : 0)
 
-            if store.workspaceMode == .compare {
+            if studioVisible && store.workspaceMode == .compare {
                 CompareWorkspaceView(store: store, isActive: true)
                     .zIndex(2)
             }
@@ -420,6 +433,11 @@ public struct MainWindowView: View {
 
         let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
 
+        // Dedicated Instant Lightbox Preview Mode key handling (zero NSBeep!)
+        if store.isPreviewMode {
+            return handlePreviewModeKeyEvent(event, mods: mods, store: store)
+        }
+
         // Escape priority: Quick Peek -> Eyedropper -> Canvas Pure Fullscreen -> Browser Expanded Preview
         if event.keyCode == 53 && mods.isEmpty {
             if store.canvasQuickPeekItemID != nil {
@@ -514,6 +532,136 @@ public struct MainWindowView: View {
             return nil
         }
 
+        return event
+    }
+
+    private func handlePreviewModeKeyEvent(
+        _ event: NSEvent,
+        mods: NSEvent.ModifierFlags,
+        store: AppStore
+    ) -> NSEvent? {
+        // Esc: Eyedropper off -> Info HUD off -> exit Preview Mode
+        if event.keyCode == 53 && mods.isEmpty {
+            if store.isColorPickerActive {
+                store.isColorPickerActive = false
+            } else if store.showPreviewInfoHUD {
+                store.showPreviewInfoHUD = false
+            } else {
+                store.exitPreviewMode()
+            }
+            return nil
+        }
+
+        // Tab: expand smoothly into full Studio Workspace
+        if event.keyCode == 48 && mods.isEmpty {
+            store.expandPreviewToWorkspace()
+            return nil
+        }
+
+        // Arrow navigation
+        if mods.isEmpty {
+            switch event.keyCode {
+            case 123, 126: // Left / Up
+                store.selectPreviousItem()
+                return nil
+            case 124, 125: // Right / Down
+                store.selectNextItem()
+                return nil
+            case 49: // Space: toggle 100% <-> Fit
+                store.previewToggle100Trigger += 1
+                return nil
+            default:
+                break
+            }
+        }
+
+        // Cmd+Delete: move current image to Trash (never in archives)
+        if mods == .command && (event.keyCode == 51 || event.keyCode == 117) {
+            if !store.selectedItems.isEmpty && !store.isArchiveContainer {
+                store.recycleSelectedToTrash()
+            }
+            return nil
+        }
+
+        // Cmd+0: Fit to Window
+        if mods == .command, event.charactersIgnoringModifiers == "0" {
+            store.previewResetFitTrigger += 1
+            return nil
+        }
+
+        // Cmd+N: new independent window
+        if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "n" {
+            openWindow(id: "workspace")
+            return nil
+        }
+
+        // Shift+0 or Option+0 clears rating to 0
+        if (mods == .shift || mods == .option), event.charactersIgnoringModifiers == "0" {
+            if !store.selectedItems.isEmpty {
+                store.setRating(0)
+            }
+            return nil
+        }
+
+        // '?' Help Guide
+        if (event.characters == "?" && mods.intersection([.command, .option, .control]).isEmpty) {
+            store.showHelpGuideSheet = true
+            return nil
+        }
+
+        if mods.isEmpty, let ch = event.charactersIgnoringModifiers?.lowercased() {
+            switch ch {
+            case "i":
+                store.showPreviewInfoHUD.toggle()
+                return nil
+            case "f":
+                store.showPreviewFilmstrip.toggle()
+                return nil
+            case "0":
+                store.previewResetFitTrigger += 1
+                return nil
+            case "[":
+                store.previewRotateCCWTrigger += 1
+                return nil
+            case "]":
+                store.previewRotateCWTrigger += 1
+                return nil
+            case "p":
+                if !store.selectedItems.isEmpty { store.setReviewStatus(.approved) }
+                return nil
+            case "u":
+                if !store.selectedItems.isEmpty { store.setReviewStatus(.maybe) }
+                return nil
+            case "x":
+                if !store.selectedItems.isEmpty { store.setReviewStatus(.rejected) }
+                return nil
+            case "1", "2", "3", "4", "5":
+                if !store.selectedItems.isEmpty, let rating = Int(ch) {
+                    store.setRating(rating)
+                }
+                return nil
+            case "c":
+                if !store.selectedItems.isEmpty { store.sendSelectedToCanvas() }
+                return nil
+            case "g":
+                store.toggleGrayscale()
+                return nil
+            case "e":
+                store.toggleColorPicker()
+                return nil
+            case "t":
+                store.toggleAlwaysOnTop()
+                return nil
+            default:
+                // Consume all unhandled bare keys in Preview Mode -> ZERO NSBeep!
+                return nil
+            }
+        }
+
+        // Allow Cmd/Ctrl system shortcuts (Cmd+W, Cmd+Q, Cmd+O, Cmd+,) to pass through cleanly
+        if mods.intersection([.command, .control]).isEmpty {
+            return nil
+        }
         return event
     }
 
@@ -857,6 +1005,10 @@ private struct LargeFolderGuardSheet: View {
 private struct WindowLifecycleAccessor: NSViewRepresentable {
     let store: AppStore
     let isPureFullscreen: Bool
+    let isPreviewMode: Bool
+    let previewOrigin: PreviewEntryOrigin
+    let aspectFitTrigger: Int
+    let closeWindowTrigger: Int
     let onWindowResolved: (NSWindow) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -868,7 +1020,13 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
         DispatchQueue.main.async {
             if let window = view.window {
                 context.coordinator.attach(to: window)
-                context.coordinator.syncNativeFullscreen(desired: isPureFullscreen)
+                context.coordinator.syncWindowState(
+                    isPureFullscreen: isPureFullscreen,
+                    isPreviewMode: isPreviewMode,
+                    previewOrigin: previewOrigin,
+                    aspectFitTrigger: aspectFitTrigger,
+                    closeWindowTrigger: closeWindowTrigger
+                )
             }
         }
         return view
@@ -879,7 +1037,13 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
         DispatchQueue.main.async {
             if let window = nsView.window {
                 context.coordinator.attach(to: window)
-                context.coordinator.syncNativeFullscreen(desired: isPureFullscreen)
+                context.coordinator.syncWindowState(
+                    isPureFullscreen: isPureFullscreen,
+                    isPreviewMode: isPreviewMode,
+                    previewOrigin: previewOrigin,
+                    aspectFitTrigger: aspectFitTrigger,
+                    closeWindowTrigger: closeWindowTrigger
+                )
             }
         }
     }
@@ -894,6 +1058,10 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
         private var didRestoreFrame = false
         private var didClearInitialFocus = false
         private var lastSyncedPureFullscreen = false
+        private var lastAspectFitTrigger = -1
+        private var lastCloseWindowTrigger = -1
+        private var wasInPreviewMode = false
+        private var wasFinderPreview = false
 
         init(store: AppStore, onWindowResolved: @escaping (NSWindow) -> Void) {
             self.store = store
@@ -922,7 +1090,8 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
                 }
             }
 
-            if store.isPrimaryWindow && !didRestoreFrame && store.settings.restoreLastSession,
+            // Skip saved studio frame restoration if cold-launching straight into Finder Preview Mode
+            if store.isPrimaryWindow && !didRestoreFrame && !store.isPreviewMode && store.settings.restoreLastSession,
                let savedFrame = store.savedWindowFrame(),
                savedFrame.width >= 900, savedFrame.height >= 560 {
                 let onAnyScreen = NSScreen.screens.contains { $0.visibleFrame.intersects(savedFrame) }
@@ -933,7 +1102,6 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
             }
 
             let nc = NotificationCenter.default
-            // Sync native macOS fullscreen exit back to AppStore so system exit cleanly restores toolbars!
             observers.append(
                 nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
                     Task { @MainActor in
@@ -950,7 +1118,8 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
                     guard let win = window, !win.styleMask.contains(.fullScreen) else { return }
                     let frame = win.frame
                     Task { @MainActor in
-                        self?.scheduleFrameSave(frame)
+                        guard let self, !self.store.isPreviewMode else { return }
+                        self.scheduleFrameSave(frame)
                     }
                 }
             )
@@ -959,22 +1128,102 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
                     guard let win = window, !win.styleMask.contains(.fullScreen) else { return }
                     let frame = win.frame
                     Task { @MainActor in
-                        self?.scheduleFrameSave(frame)
+                        guard let self, !self.store.isPreviewMode else { return }
+                        self.scheduleFrameSave(frame)
                     }
                 }
             )
         }
 
-        func syncNativeFullscreen(desired: Bool) {
-            guard desired != lastSyncedPureFullscreen else { return }
-            lastSyncedPureFullscreen = desired
+        func syncWindowState(
+            isPureFullscreen: Bool,
+            isPreviewMode: Bool,
+            previewOrigin: PreviewEntryOrigin,
+            aspectFitTrigger: Int,
+            closeWindowTrigger: Int
+        ) {
             guard let window = attachedWindow else { return }
-            let currentlyFullScreen = window.styleMask.contains(.fullScreen)
-            if desired && !currentlyFullScreen {
-                window.toggleFullScreen(nil)
-            } else if !desired && currentlyFullScreen {
-                window.toggleFullScreen(nil)
+
+            // 1. Close window request (Finder Preview Esc)
+            if lastCloseWindowTrigger == -1 {
+                lastCloseWindowTrigger = closeWindowTrigger
+            } else if closeWindowTrigger != lastCloseWindowTrigger {
+                lastCloseWindowTrigger = closeWindowTrigger
+                window.performClose(nil)
+                return
             }
+
+            // 2. Native macOS Fullscreen sync for Canvas Pure Fullscreen
+            if isPureFullscreen != lastSyncedPureFullscreen {
+                lastSyncedPureFullscreen = isPureFullscreen
+                let currentlyFullScreen = window.styleMask.contains(.fullScreen)
+                if isPureFullscreen && !currentlyFullScreen {
+                    window.toggleFullScreen(nil)
+                } else if !isPureFullscreen && currentlyFullScreen {
+                    window.toggleFullScreen(nil)
+                }
+            }
+
+            // 3. Preview Mode minSize & Expand-to-Workspace frame transition
+            if isPreviewMode {
+                window.minSize = NSSize(width: 420, height: 320)
+                if previewOrigin == .finderLaunch {
+                    wasFinderPreview = true
+                }
+            } else if wasInPreviewMode {
+                window.minSize = NSSize(width: 1020, height: 660)
+                if wasFinderPreview && !window.styleMask.contains(.fullScreen) {
+                    wasFinderPreview = false
+                    if window.frame.width < 1280 || window.frame.height < 780 {
+                        expandWindowForStudio(window)
+                    }
+                }
+            }
+            wasInPreviewMode = isPreviewMode
+
+            // 4. Aspect-Ratio-Fitted Window Resize on Finder launch / optional navigate
+            if lastAspectFitTrigger == -1 {
+                lastAspectFitTrigger = aspectFitTrigger
+                if isPreviewMode && previewOrigin == .finderLaunch && aspectFitTrigger > 0 {
+                    applyAspectFittedWindowFrame(window)
+                }
+            } else if aspectFitTrigger != lastAspectFitTrigger {
+                lastAspectFitTrigger = aspectFitTrigger
+                if isPreviewMode && previewOrigin == .finderLaunch {
+                    applyAspectFittedWindowFrame(window)
+                }
+            }
+        }
+
+        private func applyAspectFittedWindowFrame(_ window: NSWindow) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
+            let screenFrame = (window.screen ?? NSScreen.main)?.visibleFrame
+                ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+            let imgSize = store.activeItem?.pixelSize ?? CGSize(width: 1200, height: 800)
+            let targetSize = AppStore.computeAspectFittedWindowSize(imageSize: imgSize, visibleFrame: screenFrame)
+            let originX = screenFrame.origin.x + (screenFrame.width - targetSize.width) * 0.5
+            let originY = screenFrame.origin.y + (screenFrame.height - targetSize.height) * 0.5
+            let targetFrame = CGRect(x: originX.rounded(), y: originY.rounded(), width: targetSize.width, height: targetSize.height)
+            window.minSize = NSSize(width: 420, height: 320)
+            window.setFrame(targetFrame, display: true, animate: store.animationsEnabled)
+        }
+
+        private func expandWindowForStudio(_ window: NSWindow) {
+            let screenFrame = (window.screen ?? NSScreen.main)?.visibleFrame
+                ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+            let targetFrame: CGRect
+            if let saved = store.savedWindowFrame(),
+               saved.width >= 1020, saved.height >= 660,
+               NSScreen.screens.contains(where: { $0.visibleFrame.intersects(saved) }) {
+                targetFrame = saved
+            } else {
+                let w = min(1360, screenFrame.width * 0.92)
+                let h = min(840, screenFrame.height * 0.90)
+                let x = screenFrame.origin.x + (screenFrame.width - w) * 0.5
+                let y = screenFrame.origin.y + (screenFrame.height - h) * 0.5
+                targetFrame = CGRect(x: x.rounded(), y: y.rounded(), width: w.rounded(), height: h.rounded())
+            }
+            window.setFrame(targetFrame, display: true, animate: store.animationsEnabled)
         }
 
         private func scheduleFrameSave(_ frame: CGRect) {

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.6.0-0A84FF?style=flat-square" alt="Version v1.6.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -85,7 +85,8 @@
 
 - **Side-by-Side & Split Curtain Compare (`K`)**: Inspect fine differences between two images with synchronized zoom/pan or a draggable vertical split curtain, instant L/R swap, grayscale toggle (`G`), and bottom filmstrip slot assignment.
 - **Non-Destructive Quick Edit & Batch Export**: Aspect-locked visual Crop & Save As (`Free`, `1:1`, `4:3`, `16:9`—never overwrites originals), instant 90° rotate/flip copies, and multi-format Batch Export (`JPEG`, `PNG`, `HEIC`, `TIFF`) with quality and max long-edge resize.
-- **Decoupled Zero-Lag Engine, Recursive Folder Guard & Default Viewer**: Decoupled high-frequency HUD/Inspector state, sleeping hidden AppKit viewports, 4-way bounded thumbnail decoding, recursive subfolder scanning with streaming batches & Large-Folder Guard, explicit **No Color Tag** filtering, and instant Finder double-click opening across JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP, and RAW.
+- **Instant Lightbox Preview Mode & Default Viewer**: Double-clicking any image in Finder opens an aspect-ratio-fitted lightbox window with zero sidebar chrome—and double-clicking any thumbnail in the Browser grid expands straight into full-viewport Lightbox Preview with auto-hiding HUD controls, optional bottom filmstrip, floating EXIF/histogram card (`I`), full trackpad zoom/pan/rotate, rapid review flash, Send to Canvas (`C`), and one-key expansion into the full workspace (`Tab`).
+- **Decoupled Zero-Lag Engine & Recursive Folder Guard**: Decoupled high-frequency HUD/Inspector state, sleeping hidden AppKit viewports, 4-way bounded thumbnail decoding, recursive subfolder scanning with streaming batches & Large-Folder Guard, explicit **No Color Tag** filtering, and instant opening across JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP, and RAW.
 - **Multi-Window Workspaces (`Cmd+N`) & Session Restore**: Open independent windows side by side, restore your last folder, workspace mode, split ratio, and autosaved canvas draft automatically on launch.
 
 ## Installation & First Launch (macOS Gatekeeper)

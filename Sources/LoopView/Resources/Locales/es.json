@@ -413,5 +413,26 @@
   "folderGuard.loadAll": "Cargar todas (%d)",
   "folderGuard.topLevelOnly": "Solo carpeta principal (%d)",
   "folderGuard.loadCapped": "Cargar primeras %d",
-  "browser.streamingProgress": "Cargando %d de %d imágenes…"
+  "browser.streamingProgress": "Cargando %d de %d imágenes…",
+
+  "settings.section.preview": "Vista previa instantánea Lightbox",
+  "settings.preview.openInPreviewMode": "Abrir imágenes del Finder en modo vista previa",
+  "settings.preview.openInPreviewMode.desc": "Al hacer doble clic en una imagen del Finder se abre una ventana limpia ajustada a su proporción, sin barras laterales.",
+  "settings.preview.autoResizeOnNavigate": "Ajustar proporción de ventana al navegar",
+  "settings.preview.autoResizeOnNavigate.desc": "Redimensiona automáticamente la ventana de vista previa para adaptarla a las proporciones de cada imagen.",
+  "preview.enter": "Vista previa Lightbox",
+  "preview.exit": "Salir de vista previa",
+  "preview.openWorkspace": "Abrir espacio completo",
+  "preview.toggleFilmstrip": "Mostrar/ocultar tira",
+  "preview.toggleInfo": "Información e histograma",
+  "preview.zoomFit": "Ajustar a la ventana",
+  "preview.zoomActual": "Tamaño real (100%)",
+  "preview.rotateLeft": "Rotar 90° izquierda",
+  "preview.rotateRight": "Rotar 90° derecha",
+  "preview.sendToCanvas": "Enviar al lienzo",
+  "preview.prevImage": "Imagen anterior",
+  "preview.nextImage": "Imagen siguiente",
+  "preview.counter": "%d / %d",
+  "preview.hint.escClose": "Esc para cerrar · Tab para abrir el espacio completo",
+  "preview.hint.escBack": "Esc para volver · Tab para el espacio completo"
 }

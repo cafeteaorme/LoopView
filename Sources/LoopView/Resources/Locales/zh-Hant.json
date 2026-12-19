@@ -413,5 +413,26 @@
   "folderGuard.loadAll": "全部載入（%d）",
   "folderGuard.topLevelOnly": "僅最上層目錄（%d）",
   "folderGuard.loadCapped": "僅載入前 %d 張",
-  "browser.streamingProgress": "正在載入 %d / %d 張圖片…"
+  "browser.streamingProgress": "正在載入 %d / %d 張圖片…",
+
+  "settings.section.preview": "極簡燈箱預覽模式",
+  "settings.preview.openInPreviewMode": "Finder 連按圖片直接進入燈箱預覽模式",
+  "settings.preview.openInPreviewMode.desc": "在 Finder 連按兩下圖片時，以貼合原圖長寬比的純淨燈箱視窗瞬間開啟，無側邊欄干擾。",
+  "settings.preview.autoResizeOnNavigate": "切換圖片時自動調整視窗長寬比",
+  "settings.preview.autoResizeOnNavigate.desc": "於燈箱預覽切換上／下一張圖片時，自動調整視窗大小以貼合目前圖片比例。",
+  "preview.enter": "燈箱預覽",
+  "preview.exit": "結束預覽",
+  "preview.openWorkspace": "展開完整工作台",
+  "preview.toggleFilmstrip": "顯示／隱藏底片列",
+  "preview.toggleInfo": "圖片資訊與色階分佈",
+  "preview.zoomFit": "符合視窗",
+  "preview.zoomActual": "實際像素（100%）",
+  "preview.rotateLeft": "左轉 90°",
+  "preview.rotateRight": "右轉 90°",
+  "preview.sendToCanvas": "傳送到畫布",
+  "preview.prevImage": "上一張",
+  "preview.nextImage": "下一張",
+  "preview.counter": "%d / %d",
+  "preview.hint.escClose": "按 Esc 關閉視窗 · Tab 展開工作台",
+  "preview.hint.escBack": "按 Esc 返回瀏覽格狀 · Tab 展開工作台"
 }

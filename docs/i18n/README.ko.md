@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.6.0-0A84FF?style=flat-square" alt="Version v1.6.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -85,7 +85,8 @@
 
 - **나란히 비교 & 분할 커튼(`K`)**: 동기화된 줌/이동 또는 드래그 가능한 수직 분할 커튼으로 두 이미지의 미세한 차이를 확인하고, 좌우 교체, 흑백 보기(`G`), 하단 필름스트립 지정을 지원합니다.
 - **비파괴 빠른 편집 & 일괄 내보내기**: 비율 고정 시각 자르기 및 다른 이름으로 저장(`자유`, `1:1`, `4:3`, `16:9` — 원본 보존), 90° 회전/반전 사본 저장, `JPEG`/`PNG`/`HEIC`/`TIFF` 일괄 내보내기(품질 및 긴 변 리사이즈).
-- **분리형 제로-랙 엔진, 재귀 하위 폴더 가드 & 기본 뷰어**: 고빈도 HUD/인스펙터 상태 분리, 숨겨진 뷰포트 완전 절전, 4-way 썸네일 디코딩 제한, 스트리밍 재귀 하위 폴더 스캔 및 대용량 폴더 알림, '태그 없음' 색상 필터, Finder 즉시 열기를 제공합니다.
+- **인스턴트 라이트박스 미리보기 & 기본 뷰어**: Finder에서 이미지를 이중 클릭하면 비율에 맞춘 순수 라이트박스 창으로 즉시 열리며, 브라우저 그리드 썸네일 이중 클릭도 전체 뷰포트 라이트박스로 전환됩니다. 자동 숨김 HUD, 미니 필름스트립, 플로팅 EXIF/히스토그램 카드(`I`), 트랙패드 줌·이동·회전, 리뷰/캔버스 연동(`C`) 및 `Tab` 원클릭 작업 공간 전환을 지원합니다.
+- **분리형 제로-랙 엔진 & 재귀 하위 폴더 가드**: 고빈도 HUD/인스펙터 상태 분리, 숨겨진 뷰포트 완전 절전, 4-way 썸네일 디코딩 제한, 스트리밍 재귀 하위 폴더 스캔 및 대용량 폴더 알림, '태그 없음' 색상 필터를 제공합니다.
 - **다중 창(`Cmd+N`) & 세션 자동 복원**: 독립된 여러 창을 동시에 열고, 앱 재실행 시 마지막 폴더, 작업 모드, 분할 비율 및 자동 저장 캔버스 초안을 복원합니다.
 
 ## 설치 및 첫 실행 안내 (macOS Gatekeeper)

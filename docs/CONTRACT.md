@@ -67,7 +67,7 @@ This document is the single source of truth for module interfaces, shared models
 - `public enum ImageExportFormat`: `.jpeg`, `.png`, `.heic`, `.tiff`
 - `public struct BatchExportOptions`: `format`, `quality`, `maxEdgePixels`, `outputDirectory`, `filenamePrefix`, `filenameSuffix`
 - `public enum BrowserLayoutMode: String, Codable, CaseIterable, Identifiable, Sendable` (v1.2.0): `.justified` (default), `.uniformGrid`, `.masonry` (`sfSymbolName`, `localizationKey`)
-- `public struct AppSettings` (v1.3.0 backward-compatible Codable): `language`, `appearance`, `gesturePreset`, `invertZoom`, `enableTwoFingerRotate` (`true` default in v1.3.0), `alwaysOnTop`, `showCanvasGrid`, `compareSyncZoom`, `thumbnailSize`, `favoriteFolders`, `recentBoardPaths`, `enableTwoFingerDoubleTapRemove` (`true`), `autoAdvanceOnReview` (`false`), `autoCheckUpdates` (`true`), `autoDownloadUpdates` (`true`), `restoreLastSession` (`true`), `browserSplitRatio` (`0.58`), `browserLayoutMode` (`.justified`), `showBrowserCanvasDock` (`true`), `recentContainerPaths` (`[]`), `enableSoundEffects` (`true`), `soundEffectsVolume` (`0.65`, clamped `0.0...1.0`), `enableUIAnimations` (`true`)
+- `public struct AppSettings` (v1.6.0 backward-compatible Codable): `language`, `appearance`, `gesturePreset`, `invertZoom`, `enableTwoFingerRotate` (`true`), `alwaysOnTop`, `showCanvasGrid`, `compareSyncZoom`, `thumbnailSize`, `favoriteFolders`, `recentBoardPaths`, `enableTwoFingerDoubleTapRemove` (`true`), `autoAdvanceOnReview` (`false`), `autoCheckUpdates` (`true`), `autoDownloadUpdates` (`true`), `restoreLastSession` (`true`), `browserSplitRatio` (`0.58`), `browserLayoutMode` (`.justified`), `showBrowserCanvasDock` (`true`), `recentContainerPaths` (`[]`), `enableSoundEffects` (`true`), `soundEffectsVolume` (`0.65`, clamped `0.0...1.0`), `enableUIAnimations` (`true`), `openImageFilesInPreviewMode` (`true`), `previewAutoResizeWindowOnNavigate` (`false`)
 
 ### `ShortcutModels.swift` (v1.1.0)
 - `public enum ShortcutCategory`: `.navigation`, `.browserReview`, `.canvas`, `.viewTools`, `.fileWindow`
@@ -110,7 +110,7 @@ This document is the single source of truth for module interfaces, shared models
   - `@Published var isDefaultViewer: Bool`, `@Published var isApplying: Bool`
   - `isLoopViewDefaultForCommonImages() -> Bool`, `refreshStatus() -> Bool`, `setLoopViewAsDefault() async -> DefaultViewerResult`, `restoreSystemPreviewAsDefault() async -> DefaultViewerResult`
 - **`UpdateService`** (`UpdateService.swift`, v1.1.0+, `@MainActor ObservableObject`):
-  - Canonical repo: `cafeteaorme/LoopView` (`repositoryURL`, `releasesPageURL`, `latestReleaseAPIURL`), fallback version `"1.5.0"`
+  - Canonical repo: `cafeteaorme/LoopView` (`repositoryURL`, `releasesPageURL`, `latestReleaseAPIURL`), fallback version `"1.6.0"`
   - Progress callbacks throttled (`>= 1%` or `10 Hz`) to eliminate main-thread redraw storms during downloads.
 - **`FolderScannerService`** (`FolderScannerService.swift`, v1.5.0):
   - `FolderScannerService.shared`
@@ -180,14 +180,20 @@ This document is the single source of truth for module interfaces, shared models
 
 ## 4. Application State Store (`Sources/LoopView/State/AppStore.swift` & `LiveStateObjects.swift`)
 
-- **`LiveHUDState`** (`LiveStateObjects.swift`, v1.5.0, `@MainActor ObservableObject`, owned as `store.hudState`, NEVER forwarded into `AppStore.objectWillChange`):
-  - `canvasZoomPercent`, `compareZoomPercent`, `isCanvasImporting`, `loadingMessage`, `toastMessage`, `toastCanUndo`, `toastUndoLabel`, `toastUndoAction`.
+- **`PreviewReviewFlash`** (`LiveStateObjects.swift`, v1.6.0): `id`, `symbolName`, `labelKey`, `accentHex`, `starCount: Int?`.
+- **`LiveHUDState`** (`LiveStateObjects.swift`, v1.5.0+, `@MainActor ObservableObject`, owned as `store.hudState`, NEVER forwarded into `AppStore.objectWillChange`):
+  - `canvasZoomPercent`, `compareZoomPercent`, `previewZoomPercent`, `previewReviewFlash`, `isCanvasImporting`, `loadingMessage`, `toastMessage`, `toastCanUndo`, `toastUndoLabel`, `toastUndoAction`.
 - **`InspectorLiveState`** (`LiveStateObjects.swift`, v1.5.0, `@MainActor ObservableObject`, owned as `store.inspectorState`, NEVER forwarded into `AppStore.objectWillChange`):
   - `pickedColor`, `pickedColorHex`, `activeMetadata`, `activeHistogram`.
 
 `@MainActor public final class AppStore: ObservableObject`
+- `public enum PreviewEntryOrigin: String, Codable, Sendable`: `.finderLaunch`, `.browserGrid`.
 - Multi-window ready: instantiate `AppStore()` per window (sharing `SettingsStore.shared`, `L10n.shared`, `ShortcutManager.shared`, `UpdateService.shared`, `ImageLoaderService.shared`, `ReviewStore.shared`, `SessionStore.shared`), or use `AppStore.shared` for the primary window.
-- Holds `workspaceMode`, `isCanvasPureFullscreen` (`toggleCanvasPureFullscreen()`, `exitCanvasPureFullscreen()`), `pendingLargeFolderAlert: FolderScanSummary?` (`resolveLargeFolderAlert(_:)`), `currentContainerURL`, `isArchiveContainer`, `allItems`, `filteredItems`, `selectedItemIDs`, `selectionAnchorID`, `activeItemID`, `activeItem`, `inspectedMediaItem` (follows Browser/Canvas/Compare selection!), `selectedItems`, `isSinglePreviewExpanded`, `approvedCount`, `rejectedCount`, `maybeCount`.
+- Holds `workspaceMode`, `isCanvasPureFullscreen` (`toggleCanvasPureFullscreen()`, `exitCanvasPureFullscreen()`), `pendingLargeFolderAlert: FolderScanSummary?` (`resolveLargeFolderAlert(_:)`), `isPreviewMode`, `previewOrigin`, `showPreviewFilmstrip`, `showPreviewInfoHUD` (triggers Inspector refresh when toggled on), `previewAspectFitTrigger`, `previewCloseWindowTrigger`, `previewToggle100Trigger`, `previewResetFitTrigger`, `previewRotateCWTrigger`, `previewRotateCCWTrigger`, `currentContainerURL`, `isArchiveContainer`, `allItems`, `filteredItems`, `selectedItemIDs`, `selectionAnchorID`, `activeItemID`, `activeItem`, `inspectedMediaItem` (follows Browser/Canvas/Compare selection!), `selectedItems`, `isSinglePreviewExpanded`, `approvedCount`, `rejectedCount`, `maybeCount`.
+- Preview Mode helpers & actions (v1.6.0):
+  - `nonisolated static func computeAspectFittedWindowSize(imageSize: CGSize, visibleFrame: CGRect) -> CGSize` (bounded inside `42%...84%` of `visibleFrame`, min `420×320`).
+  - `enterPreviewMode(for:origin:)`, `exitPreviewMode()`, `expandPreviewToWorkspace()`.
+  - `openURLs(_:)` enters `.finderLaunch` Preview Mode when `settings.openImageFilesInPreviewMode` is true; `setReviewStatus`/`setRating` support `autoAdvanceOnReview` + 950ms `previewReviewFlash` in Preview Mode; `sendSelectedToCanvas()` & `compareSelectedItems()` cleanly exit Preview Mode.
 - `public enum BrowserSelectionMode`: `.replace`, `.toggle`, `.range`.
 - Holds filter/sort state: `filterStatus`, `filterMinRating`, `filterColor: BrowserColorFilter` (plus backward-compatible `filterColorTag: ColorTag`), `searchQuery`, `sortOrder`.
 - Holds tool/UI state: `showInspector` (skips Inspector extraction while hidden; refreshes on reveal), `showSettingsSheet`, `cropTargetItem: MediaItem?` + `openCropSheet(for:)` (safe `.sheet(item:)` binding preventing empty blocking sheets), `showCropSheet`, `showBatchExportSheet`, `showHelpGuideSheet`, `showAboutUpdateSheet`, `isGrayscalePreview`, `isColorPickerActive`, `settings`, `isLoadingFolder`, `errorMessage`, plus zero-cascade delegated properties to `hudState` & `inspectorState`.
@@ -652,3 +658,25 @@ All 10 JSON files under `Sources/LoopView/Resources/Locales/` (`zh-Hans.json`, `
 - `folderGuard.topLevelOnly` (format `%d`)
 - `folderGuard.loadCapped` (format `%d`)
 - `browser.streamingProgress` (format `%d`, `%d`)
+
+### v1.6.0 Instant Lightbox Preview Mode
+- `settings.section.preview`
+- `settings.preview.openInPreviewMode`
+- `settings.preview.openInPreviewMode.desc`
+- `settings.preview.autoResizeOnNavigate`
+- `settings.preview.autoResizeOnNavigate.desc`
+- `preview.enter`
+- `preview.exit`
+- `preview.openWorkspace`
+- `preview.toggleFilmstrip`
+- `preview.toggleInfo`
+- `preview.zoomFit`
+- `preview.zoomActual`
+- `preview.rotateLeft`
+- `preview.rotateRight`
+- `preview.sendToCanvas`
+- `preview.prevImage`
+- `preview.nextImage`
+- `preview.counter` (format `%d`, `%d`)
+- `preview.hint.escClose`
+- `preview.hint.escBack`

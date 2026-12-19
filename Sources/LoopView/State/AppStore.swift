@@ -14,6 +14,11 @@ public enum BrowserSelectionMode: Sendable {
     case range
 }
 
+public enum PreviewEntryOrigin: String, Codable, Sendable {
+    case finderLaunch
+    case browserGrid
+}
+
 /// Central reactive application store. Multi-window ready: each window can hold its own `AppStore()`
 /// while sharing `SettingsStore`, `L10n`, `ShortcutManager`, `UpdateService`, `ImageLoaderService`, `ReviewStore`, and `SessionStore`.
 @MainActor
@@ -57,6 +62,26 @@ public final class AppStore: ObservableObject {
     }
     @Published public var isCanvasPureFullscreen: Bool = false
     @Published public var pendingLargeFolderAlert: FolderScanSummary?
+
+    // MARK: - Instant Lightbox Preview Mode State (v1.6.0)
+    @Published public var isPreviewMode: Bool = false
+    @Published public var previewOrigin: PreviewEntryOrigin = .browserGrid
+    @Published public var showPreviewFilmstrip: Bool = false
+    @Published public var showPreviewInfoHUD: Bool = false {
+        didSet {
+            if showPreviewInfoHUD && !oldValue {
+                refreshActiveInspectorData()
+            } else if !showPreviewInfoHUD && !showInspector {
+                inspectorTask?.cancel()
+            }
+        }
+    }
+    @Published public var previewAspectFitTrigger: Int = 0
+    @Published public var previewCloseWindowTrigger: Int = 0
+    @Published public var previewToggle100Trigger: Int = 0
+    @Published public var previewResetFitTrigger: Int = 0
+    @Published public var previewRotateCWTrigger: Int = 0
+    @Published public var previewRotateCCWTrigger: Int = 0
     @Published public var currentContainerURL: URL? {
         didSet {
             if currentContainerURL != oldValue {
@@ -74,6 +99,9 @@ public final class AppStore: ObservableObject {
             if activeItemID != oldValue {
                 scheduleActiveItemSideEffects()
                 scheduleSessionSave()
+                if isPreviewMode && previewOrigin == .finderLaunch && settings.previewAutoResizeWindowOnNavigate {
+                    previewAspectFitTrigger += 1
+                }
             }
         }
     }
@@ -169,6 +197,10 @@ public final class AppStore: ObservableObject {
         get { hudState.compareZoomPercent }
         set { hudState.compareZoomPercent = newValue }
     }
+    public var previewZoomPercent: Int {
+        get { hudState.previewZoomPercent }
+        set { hudState.previewZoomPercent = newValue }
+    }
     public var pickedColor: PickedColor? {
         get { inspectorState.pickedColor }
         set { inspectorState.pickedColor = newValue }
@@ -215,6 +247,7 @@ public final class AppStore: ObservableObject {
     private var inspectorTask: Task<Void, Never>?
     private var activeItemSideEffectTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
+    private var previewFlashTask: Task<Void, Never>?
     private var sessionSaveTask: Task<Void, Never>?
     private var canvasAutosaveTask: Task<Void, Never>?
     private var containerLoadTask: Task<Void, Never>?
@@ -393,6 +426,93 @@ public final class AppStore: ObservableObject {
         }
     }
 
+    // MARK: - Instant Lightbox Preview Mode (v1.6.0)
+
+    /// Pure aspect-ratio window sizing helper bounded inside 42%...84% of `visibleFrame`
+    /// (minimum `420x320`, never exceeding 88% of visible frame; preserves landscape/portrait/square proportions).
+    public nonisolated static func computeAspectFittedWindowSize(imageSize: CGSize, visibleFrame: CGRect) -> CGSize {
+        let minFloorW: CGFloat = 420
+        let minFloorH: CGFloat = 320
+        let hardMaxW = max(minFloorW, (visibleFrame.width * 0.84).rounded(.down))
+        let hardMaxH = max(minFloorH, (visibleFrame.height * 0.84).rounded(.down))
+        let minTargetW = max(minFloorW, (visibleFrame.width * 0.42).rounded(.up))
+        let minTargetH = max(minFloorH, (visibleFrame.height * 0.42).rounded(.up))
+
+        guard imageSize.width > 0, imageSize.height > 0 else {
+            return CGSize(
+                width: min(max(960, minTargetW), hardMaxW),
+                height: min(max(680, minTargetH), hardMaxH)
+            )
+        }
+
+        var w = imageSize.width
+        var h = imageSize.height
+
+        // 1. Scale down to fit cleanly inside 84% of visibleFrame preserving exact aspect ratio
+        if w > hardMaxW || h > hardMaxH {
+            let downScale = min(hardMaxW / w, hardMaxH / h)
+            w *= downScale
+            h *= downScale
+        }
+
+        // 2. Scale up small images preserving exact aspect ratio so the window lands comfortably in 42%...72%
+        if w < minTargetW && h < minTargetH {
+            let comfortMaxW = max(minTargetW, visibleFrame.width * 0.68)
+            let comfortMaxH = max(minTargetH, visibleFrame.height * 0.68)
+            let upScale = min(comfortMaxW / w, comfortMaxH / h, hardMaxW / w, hardMaxH / h)
+            if upScale > 1.0 {
+                w *= upScale
+                h *= upScale
+            }
+        }
+
+        // 3. Enforce absolute floor (420x320) & ceiling (<= 84% visibleFrame) for extreme aspect ratios
+        let finalW = min(max(w.rounded(), minFloorW), hardMaxW)
+        let finalH = min(max(h.rounded(), minFloorH), hardMaxH)
+        return CGSize(width: finalW, height: finalH)
+    }
+
+    public func enterPreviewMode(for item: MediaItem? = nil, origin: PreviewEntryOrigin = .browserGrid) {
+        if let item {
+            selectItem(item, mode: .replace)
+        }
+        previewOrigin = origin
+        isPreviewMode = true
+        hudState.previewZoomPercent = 100
+        if origin == .finderLaunch {
+            previewAspectFitTrigger += 1
+        }
+    }
+
+    public func exitPreviewMode() {
+        guard isPreviewMode else { return }
+        if previewOrigin == .finderLaunch {
+            previewCloseWindowTrigger += 1
+        } else {
+            isPreviewMode = false
+            showPreviewFilmstrip = false
+            showPreviewInfoHUD = false
+        }
+    }
+
+    public func expandPreviewToWorkspace() {
+        isPreviewMode = false
+        previewOrigin = .browserGrid
+        showPreviewFilmstrip = false
+        showPreviewInfoHUD = false
+        workspaceMode = .browser
+    }
+
+    private func showPreviewReviewFlash(_ flash: PreviewReviewFlash) {
+        previewFlashTask?.cancel()
+        hudState.previewReviewFlash = flash
+        previewFlashTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 950_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.hudState.previewReviewFlash = nil
+        }
+    }
+
     // MARK: - Settings Forwarding
 
     public func updateSettings(_ mutate: (inout AppSettings) -> Void) {
@@ -554,7 +674,10 @@ public final class AppStore: ObservableObject {
             } else {
                 let firstImage = imageURLs[0]
                 let parentFolder = firstImage.deletingLastPathComponent()
-                openFolder(parentFolder, selectFileURL: firstImage)
+                openFolder(parentFolder, selectFileURL: firstImage, switchMode: true)
+                if settings.openImageFilesInPreviewMode {
+                    enterPreviewMode(origin: .finderLaunch)
+                }
             }
             return
         }
@@ -590,11 +713,12 @@ public final class AppStore: ObservableObject {
             recordRecentContainer(folderURL)
 
             let source = MediaSource.file(targetURL)
+            let probedSeedSize = imageLoader.probePixelSize(for: source)
             let seed = MediaItem(
                 source: source,
                 fileSize: 0,
                 modifiedDate: nil,
-                pixelSize: nil,
+                pixelSize: probedSeedSize,
                 review: reviewStore.metadata(for: source)
             )
             allItems = [seed]
@@ -602,6 +726,9 @@ public final class AppStore: ObservableObject {
             selectedItemIDs = [seed.id]
             activeItemID = seed.id
             selectionAnchorID = seed.id
+            if isPreviewMode && previewOrigin == .finderLaunch && probedSeedSize != nil {
+                previewAspectFitTrigger += 1
+            }
 
             let scanner = folderScanner
             containerLoadTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -827,6 +954,9 @@ public final class AppStore: ObservableObject {
                             self.selectedItemIDs = [targetKey]
                             self.activeItemID = targetKey
                             self.selectionAnchorID = targetKey
+                            if self.isPreviewMode && self.previewOrigin == .finderLaunch {
+                                self.previewAspectFitTrigger += 1
+                            }
                         } else if self.activeItemID == nil, let first = self.filteredItems.first {
                             self.selectedItemIDs = [first.id]
                             self.activeItemID = first.id
@@ -1317,7 +1447,7 @@ public final class AppStore: ObservableObject {
     public func setReviewStatus(_ status: ReviewStatus, for ids: Set<String>? = nil) {
         let targets = targetItemIDs(from: ids)
         guard !targets.isEmpty else { return }
-        let shouldAdvance = settings.autoAdvanceOnReview && workspaceMode == .browser && targets.count == 1 && ids == nil
+        let shouldAdvance = settings.autoAdvanceOnReview && (workspaceMode == .browser || isPreviewMode) && targets.count == 1 && ids == nil
         let previousIndex = activeItemID.flatMap { id in filteredItems.firstIndex(where: { $0.id == id }) }
 
         let updatedMap = reviewStore.setStatus(status, forIDs: targets)
@@ -1336,6 +1466,23 @@ public final class AppStore: ObservableObject {
         case .none: break
         }
 
+        if isPreviewMode {
+            let accentHex: String
+            switch status {
+            case .approved: accentHex = "#30D158"
+            case .maybe: accentHex = "#FF9F0A"
+            case .rejected: accentHex = "#FF453A"
+            case .none: accentHex = "#8E8E93"
+            }
+            showPreviewReviewFlash(
+                PreviewReviewFlash(
+                    symbolName: status.sfSymbolName,
+                    labelKey: status.localizationKey,
+                    accentHex: accentHex
+                )
+            )
+        }
+
         if shouldAdvance {
             advanceAfterReview(previousIndex: previousIndex, previousID: targets.first)
         }
@@ -1344,10 +1491,11 @@ public final class AppStore: ObservableObject {
     public func setRating(_ rating: Int, for ids: Set<String>? = nil) {
         let targets = targetItemIDs(from: ids)
         guard !targets.isEmpty else { return }
-        let shouldAdvance = settings.autoAdvanceOnReview && workspaceMode == .browser && targets.count == 1 && ids == nil
+        let shouldAdvance = settings.autoAdvanceOnReview && (workspaceMode == .browser || isPreviewMode) && targets.count == 1 && ids == nil
         let previousIndex = activeItemID.flatMap { id in filteredItems.firstIndex(where: { $0.id == id }) }
 
-        let updatedMap = reviewStore.setRating(rating, forIDs: targets)
+        let clampedRating = min(max(rating, 0), 5)
+        let updatedMap = reviewStore.setRating(clampedRating, forIDs: targets)
         for i in allItems.indices {
             if let updated = updatedMap[allItems[i].id] {
                 allItems[i].review = updated
@@ -1355,6 +1503,17 @@ public final class AppStore: ObservableObject {
         }
         applyFilters()
         objectWillChange.send()
+
+        if isPreviewMode {
+            showPreviewReviewFlash(
+                PreviewReviewFlash(
+                    symbolName: clampedRating > 0 ? "star.fill" : "star.slash",
+                    labelKey: "menu.review.rate",
+                    accentHex: clampedRating > 0 ? "#FFD60A" : "#8E8E93",
+                    starCount: clampedRating
+                )
+            )
+        }
 
         if shouldAdvance {
             advanceAfterReview(previousIndex: previousIndex, previousID: targets.first)
@@ -1539,6 +1698,12 @@ public final class AppStore: ObservableObject {
     public func sendSelectedToCanvas() {
         let items = selectedItems
         guard !items.isEmpty else { return }
+        if isPreviewMode {
+            isPreviewMode = false
+            previewOrigin = .browserGrid
+            showPreviewFilmstrip = false
+            showPreviewInfoHUD = false
+        }
         addMediaItemsToCanvas(items, switchToCanvas: true, showFeedback: true, autoFit: true)
     }
 
@@ -2117,6 +2282,12 @@ public final class AppStore: ObservableObject {
                 compareRightItem = other
             }
         }
+        if isPreviewMode {
+            isPreviewMode = false
+            previewOrigin = .browserGrid
+            showPreviewFilmstrip = false
+            showPreviewInfoHUD = false
+        }
         workspaceMode = .compare
     }
 
@@ -2195,7 +2366,7 @@ public final class AppStore: ObservableObject {
 
     private func refreshActiveInspectorData() {
         inspectorTask?.cancel()
-        guard showInspector else { return }
+        guard showInspector || (isPreviewMode && showPreviewInfoHUD) else { return }
         guard let item = inspectedMediaItem else {
             activeMetadata = nil
             activeHistogram = .empty

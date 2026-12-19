@@ -413,5 +413,26 @@
   "folderGuard.loadAll": "Load All (%d)",
   "folderGuard.topLevelOnly": "Top-Level Only (%d)",
   "folderGuard.loadCapped": "Load First %d",
-  "browser.streamingProgress": "Loading %d of %d images…"
+  "browser.streamingProgress": "Loading %d of %d images…",
+
+  "settings.section.preview": "Instant Lightbox Preview",
+  "settings.preview.openInPreviewMode": "Open Finder Images in Instant Preview Mode",
+  "settings.preview.openInPreviewMode.desc": "Double-clicking an image in Finder opens a clean, aspect-ratio-fitted lightbox window with zero sidebar chrome.",
+  "settings.preview.autoResizeOnNavigate": "Auto-Fit Window Aspect Ratio When Navigating",
+  "settings.preview.autoResizeOnNavigate.desc": "Automatically resize the preview window to match each image’s proportions when flipping between photos.",
+  "preview.enter": "Lightbox Preview",
+  "preview.exit": "Exit Preview",
+  "preview.openWorkspace": "Open Full Workspace",
+  "preview.toggleFilmstrip": "Toggle Filmstrip",
+  "preview.toggleInfo": "Image Info & Histogram",
+  "preview.zoomFit": "Fit to Window",
+  "preview.zoomActual": "Actual Size (100%)",
+  "preview.rotateLeft": "Rotate Left",
+  "preview.rotateRight": "Rotate Right",
+  "preview.sendToCanvas": "Send to Canvas",
+  "preview.prevImage": "Previous Image",
+  "preview.nextImage": "Next Image",
+  "preview.counter": "%d / %d",
+  "preview.hint.escClose": "Esc to close · Tab to open Workspace",
+  "preview.hint.escBack": "Esc to return · Tab for Workspace"
 }

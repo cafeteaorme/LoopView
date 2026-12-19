@@ -272,7 +272,10 @@ private struct WorkspaceWindowHost: View {
             .environmentObject(l10n)
             .focusedSceneValue(\.activeAppStore, store)
             .preferredColorScheme(resolvedColorScheme)
-            .frame(minWidth: 1020, minHeight: 660)
+            .frame(
+                minWidth: store.isPreviewMode ? 420 : 1020,
+                minHeight: store.isPreviewMode ? 320 : 660
+            )
             .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
             .onOpenURL { url in
                 let fresh = ActiveWindowTracker.filterFreshURLs([url])

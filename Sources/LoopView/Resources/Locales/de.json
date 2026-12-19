@@ -413,5 +413,26 @@
   "folderGuard.loadAll": "Alle laden (%d)",
   "folderGuard.topLevelOnly": "Nur oberste Ebene (%d)",
   "folderGuard.loadCapped": "Erste %d laden",
-  "browser.streamingProgress": "Lade %d von %d Bildern…"
+  "browser.streamingProgress": "Lade %d von %d Bildern…",
+
+  "settings.section.preview": "Sofort-Lightbox-Vorschau",
+  "settings.preview.openInPreviewMode": "Finder-Bilder direkt im Lightbox-Vorschaumodus öffnen",
+  "settings.preview.openInPreviewMode.desc": "Ein Doppelklick im Finder öffnet ein puristisches, an das Bildseitenverhältnis angepasstes Fenster ohne Seitenleisten.",
+  "settings.preview.autoResizeOnNavigate": "Fensterseitenverhältnis beim Blättern anpassen",
+  "settings.preview.autoResizeOnNavigate.desc": "Passt die Fenstergröße beim Wechseln zum nächsten oder vorherigen Bild automatisch an dessen Proportionen an.",
+  "preview.enter": "Lightbox-Vorschau",
+  "preview.exit": "Vorschau beenden",
+  "preview.openWorkspace": "Vollständigen Arbeitsbereich öffnen",
+  "preview.toggleFilmstrip": "Filmstreifen umschalten",
+  "preview.toggleInfo": "Bildinfos & Histogramm",
+  "preview.zoomFit": "An Fenster anpassen",
+  "preview.zoomActual": "Originalgröße (100 %)",
+  "preview.rotateLeft": "90° links drehen",
+  "preview.rotateRight": "90° rechts drehen",
+  "preview.sendToCanvas": "An Leinwand senden",
+  "preview.prevImage": "Vorheriges Bild",
+  "preview.nextImage": "Nächstes Bild",
+  "preview.counter": "%d / %d",
+  "preview.hint.escClose": "Esc zum Schließen · Tab für Arbeitsbereich",
+  "preview.hint.escBack": "Esc zurück zum Browser · Tab für Arbeitsbereich"
 }

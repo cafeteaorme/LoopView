@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.6.0-0A84FF?style=flat-square" alt="Version v1.6.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -85,7 +85,8 @@
 
 - **Comparación lado a lado y cortina dividida (`K`)**: Inspecciona diferencias con zoom/desplazamiento sincronizado o una cortina vertical arrastrable, intercambio instantáneo I/D, escala de grises (`G`) y tira inferior para asignar imágenes.
 - **Edición rápida no destructiva y exportación por lotes**: Recorte visual con proporción bloqueada (`Libre`, `1:1`, `4:3`, `16:9`—nunca sobrescribe el original), copias rotadas/volteadas y exportación masiva (`JPEG`, `PNG`, `HEIC`, `TIFF`) con calidad y redimensionado.
-- **Motor desacoplado sin retrasos, escaneo recursivo y visor predeterminado**: Estado de alta frecuencia separado (HUD/Inspector), suspensión real de vistas ocultas, decodificación de miniaturas acotada a 4 hilos, escaneo recursivo de subcarpetas con alerta de carpetas grandes, filtro **Sin etiqueta** y apertura instantánea desde el Finder.
+- **Vista previa instantánea Lightbox y visor predeterminado**: Al hacer doble clic en una imagen del Finder se abre una ventana ajustada a su proporción sin barras laterales, y el doble clic en cualquier miniatura del Explorador abre vista previa Lightbox a pantalla completa del visor—con HUD autoocultable, tira inferior, tarjeta flotante EXIF/histograma (`I`), gestos completos de trackpad, revisión y envío al lienzo (`C`), y expansión al espacio completo con `Tab`.
+- **Motor desacoplado sin retrasos y escaneo recursivo**: Estado de alta frecuencia separado (HUD/Inspector), suspensión real de vistas ocultas, decodificación de miniaturas acotada a 4 hilos, escaneo recursivo de subcarpetas con alerta de carpetas grandes y filtro **Sin etiqueta**.
 - **Múltiples ventanas (`Cmd+N`) y restauración de sesión**: Abre ventanas independientes en paralelo y recupera automáticamente tu última carpeta, modo de trabajo, división y borrador del lienzo.
 
 ## Instalación y primer inicio (macOS Gatekeeper)

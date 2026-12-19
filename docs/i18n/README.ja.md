@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.6.0-0A84FF?style=flat-square" alt="Version v1.6.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -85,7 +85,8 @@
 
 - **並べて比較＆分割カーテン（`K`）**：ズーム・パン同期またはドラッグ可能な垂直分割カーテンで微細な差分を確認。左右入れ替え、グレースケール表示（`G`）、下部フィルムストリップからの左右割り当てに対応。
 - **非破壊クイック編集＆一括書き出し**：比率固定トリミング別名保存（`自由` / `1:1` / `4:3` / `16:9`、元ファイル非破壊）、90° 回転・反転コピー、`JPEG` / `PNG` / `HEIC` / `TIFF` 一括書き出し（画質・長辺リサイズ対応）。
-- **疎結合ゼロラグエンジン・再帰サブフォルダ対応＆デフォルトビューア**：高頻度 HUD／インスペクタ状態の分離、非表示ビューの完全休止、4並列サムネイルデコード制限、再帰スキャン＋大規模フォルダ保護ダイアログ、「タグなし」カラーフィルター、Finder からの即時表示を実現。
+- **インスタントライトボックスプレビュー＆デフォルトビューア**：Finder で画像をダブルクリックすると縦横比フィットの純粋なライトボックスで即座に開き、ブラウザーのサムネイルをダブルクリックしても全画面ライトボックスへ移行。自動フェード HUD、ミニフィルムストリップ、浮遊 EXIF／ヒストグラムカード（`I`）、トラックパッド操作・レビュー・キャンバス送信（`C`）、`Tab` でのワンクリック展開に対応。
+- **疎結合ゼロラグエンジン＆再帰サブフォルダ対応**：高頻度 HUD／インスペクタ状態の分離、非表示ビューの完全休止、4並列サムネイルデコード制限、再帰スキャン＋大規模フォルダ保護ダイアログ、「タグなし」カラーフィルターを実現。
 - **マルチウィンドウ（`Cmd+N`）＆セッション自動復元**：独立した複数ウィンドウを同時に開け、前回フォルダ・表示モード・分割比・自動保存キャンバス下書きを次回起動時に復元できます。
 
 ## インストールと初回起動（macOS Gatekeeper）

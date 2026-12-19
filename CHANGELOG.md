@@ -2,6 +2,19 @@
 
 All notable changes to **LoopView** are documented in this file.
 
+## [1.6.0] - 2026-12-20
+
+### Added
+- **Instant Lightbox Preview Mode (`PreviewModeView`, `AppStore`, `SingleImageNSView`, `MainWindowView`, `LoopViewApp`)**:
+  - **Finder Aspect-Ratio-Fitted Window**: Opening an image file from Finder (or via `open`) launches directly into a full-viewport edge-to-edge Lightbox Preview Mode whose window dynamically sizes to match the image's exact aspect ratio (clamped cleanly within `42%–84%` of the visible screen with a `420×320` floor, preserving the user's saved Studio window frame).
+  - **Browser Double-Click & Context Menu Entry**: Double-clicking any thumbnail in Justified / Uniform Grid / Masonry layouts, selecting `Open Lightbox Preview` from the thumbnail context menu, or clicking the toolbar `viewfinder` button opens Instant Lightbox Preview over the full window; pressing `Esc` returns immediately to the Browser Grid (or closes the window when launched from Finder).
+  - **2.0s Auto-Hiding Translucent Glass HUD**: Edge-to-edge `2pt` viewport framing with top floating pill (filename, dimensions, file size, `idx / total` counter, decoupled `PreviewZoomBadge`, `Open Studio`, Info HUD `I`, Always-on-Top `T`, Grayscale `G`, Eyedropper `E`, Exit `Esc`) and bottom floating pill (Prev/Next, Fit / 100%, Rotate CCW/CW, Approve/Maybe/Reject, Send to Canvas `C`, Move to Trash `⌘⌫`, Mini Filmstrip `F`, context-aware `Esc` hint). Auto-hide pauses while hovering HUD controls, filmstrip, or info card.
+  - **On-Demand Mini Filmstrip (`F`) & Floating EXIF/Histogram Card (`I`)**: Toggle a `72×54` auto-scrolling thumbnail filmstrip with review status badges, or a top-right floating EXIF + live RGB Histogram + Eyedropper color card without shifting the centered image—refreshes metadata cleanly even when the main Studio Inspector is hidden.
+  - **950ms Review Flash Badge & Smooth Lightbox Animations**: Approving/rejecting/rating inside Preview Mode displays a non-blocking `PreviewReviewFlashOverlay` (decoupled via `LiveHUDState`) with optional `autoAdvanceOnReview`; Fit <-> 100% (`0` / `Space`), Reset Fit, and ±90° rotation (`[` / `]`) animate smoothly over 200ms (gated on `enableUIAnimations`), with zero `NSBeep` on preview hotkeys and full `isActive = false` sleep for hidden workspaces.
+  - **One-Key Studio Expansion (`Tab`) & Preview Settings**: Press `Tab` (or click `Open Studio`) to smoothly expand a Finder-launched Preview window into the full Browser + Canvas + Inspector workspace; added Preview Mode settings (`openImageFilesInPreviewMode`, `previewAutoResizeWindowOnNavigate`) under **Settings -> Gestures & Workflow**.
+- **10-Language Localization & Showcase READMEs**:
+  - Expanded all 10 locale dictionaries from 396 to **416 keys** (+20 v1.6.0 Preview Mode keys, 100% parity across 40 Swift files, 0 UI Emoji) and updated all 10 Showcase READMEs.
+
 ## [1.5.0] - 2026-12-19
 
 ### Added

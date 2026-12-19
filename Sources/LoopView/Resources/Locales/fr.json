@@ -413,5 +413,26 @@
   "folderGuard.loadAll": "Tout charger (%d)",
   "folderGuard.topLevelOnly": "Dossier racine uniquement (%d)",
   "folderGuard.loadCapped": "Charger les %d premières",
-  "browser.streamingProgress": "Chargement de %d sur %d images…"
+  "browser.streamingProgress": "Chargement de %d sur %d images…",
+
+  "settings.section.preview": "Aperçu instantané Lightbox",
+  "settings.preview.openInPreviewMode": "Ouvrir les images du Finder en mode aperçu",
+  "settings.preview.openInPreviewMode.desc": "Double-cliquer sur une image dans le Finder ouvre une fenêtre épurée ajustée au ratio de l’image, sans barre latérale.",
+  "settings.preview.autoResizeOnNavigate": "Adapter la fenêtre aux proportions en naviguant",
+  "settings.preview.autoResizeOnNavigate.desc": "Redimensionne automatiquement la fenêtre d’aperçu pour correspondre aux proportions de chaque photo.",
+  "preview.enter": "Aperçu Lightbox",
+  "preview.exit": "Quitter l’aperçu",
+  "preview.openWorkspace": "Ouvrir l’espace complet",
+  "preview.toggleFilmstrip": "Afficher/masquer la pellicule",
+  "preview.toggleInfo": "Infos image et histogramme",
+  "preview.zoomFit": "Ajuster à la fenêtre",
+  "preview.zoomActual": "Taille réelle (100 %)",
+  "preview.rotateLeft": "Pivoter 90° à gauche",
+  "preview.rotateRight": "Pivoter 90° à droite",
+  "preview.sendToCanvas": "Envoyer au canevas",
+  "preview.prevImage": "Image précédente",
+  "preview.nextImage": "Image suivante",
+  "preview.counter": "%d / %d",
+  "preview.hint.escClose": "Échap pour fermer · Tab pour ouvrir l’espace complet",
+  "preview.hint.escBack": "Échap pour revenir · Tab pour l’espace complet"
 }

@@ -808,6 +808,17 @@ public struct BrowserView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
 
+            // Enter Full-Window Lightbox Preview Mode
+            StudioIconButton(
+                systemImage: "viewfinder",
+                label: l10n.t("preview.enter"),
+                isDisabled: store.activeItem == nil
+            ) {
+                if let active = store.activeItem {
+                    store.enterPreviewMode(for: active, origin: .browserGrid)
+                }
+            }
+
             // Split / Full preview toggle
             StudioIconButton(
                 systemImage: store.isSinglePreviewExpanded ? "rectangle.split.1x2" : "arrow.up.left.and.arrow.down.right",

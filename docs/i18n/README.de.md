@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.6.0-0A84FF?style=flat-square" alt="Version v1.6.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -85,7 +85,8 @@
 
 - **Nebeneinander & Geteilter Vorhang (`K`)**: Vergleiche zwei Bilder mit synchronisiertem Zoom/Schwenken oder verschiebbarem Trennvorhang, L/R-Tausch, Graustufen (`G`) und Filmstreifen-Zuweisung.
 - **Nicht-destruktive Schnellbearbeitung & Stapelexport**: Visuelles Zuschneiden mit festem Seitenverhältnis (`Frei`, `1:1`, `4:3`, `16:9`—überschreibt niemals Originale), 90°-Dreh-/Spiegelkopien sowie Stapelexport (`JPEG`, `PNG`, `HEIC`, `TIFF`) mit Qualitäts- und Kantengrößenwahl.
-- **Entkoppelte Zero-Lag-Engine, rekursive Ordnerprüfung & Standard-Betrachter**: Getrennter HUD-/Inspektor-Status, Ruhezustand für ausgeblendete Ansichten, 4-fach begrenzter Vorschau-Pool, rekursiver Unterordner-Scan mit Großordner-Schutz, Filter **Ohne Farb-Tag** und sofortiges Doppelklick-Öffnen im Finder.
+- **Sofort-Lightbox-Vorschau & Standard-Betrachter**: Doppelklick im Finder öffnet ein puristisches, an das Bildseitenverhältnis angepasstes Fenster ohne Seitenleisten; Doppelklick auf eine Browser-Vorschau wechselt direkt in die randlose Lightbox—mit ausblendbarem HUD, Mini-Filmstreifen, schwebender EXIF-/Histogramm-Karte (`I`), vollen Trackpad-Gesten, Bewertung/Leinwand-Integration (`C`) und Wechsel in den Arbeitsbereich per `Tab`.
+- **Entkoppelte Zero-Lag-Engine & rekursive Ordnerprüfung**: Getrennter HUD-/Inspektor-Status, Ruhezustand für ausgeblendete Ansichten, 4-fach begrenzter Vorschau-Pool, rekursiver Unterordner-Scan mit Großordner-Schutz und Filter **Ohne Farb-Tag**.
 - **Mehrere Fenster (`Cmd+N`) & Sitzungswiederherstellung**: Öffne unabhängige Fenster nebeneinander und stelle beim Start automatisch Ordner, Modus, Trennverhältnis und Leinwand-Entwurf wieder her.
 
 ## Installation & Erststart (macOS Gatekeeper)

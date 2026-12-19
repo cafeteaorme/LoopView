@@ -389,6 +389,9 @@ struct BrowserGridContainerView: View {
             onInstantClick: {
                 handleCardClick(item)
             },
+            onEnterPreview: {
+                store.enterPreviewMode(for: item, origin: .browserGrid)
+            },
             onSendToCanvas: {
                 if !store.selectedItemIDs.contains(item.id) {
                     store.selectItem(item, mode: .replace)
@@ -439,10 +442,7 @@ struct BrowserGridContainerView: View {
            (now - lastClickTimestamp) <= NSEvent.doubleClickInterval {
             lastClickedItemID = nil
             lastClickTimestamp = 0
-            store.selectItem(item, mode: .replace)
-            withAnimation(store.animationsEnabled ? .spring(response: 0.24, dampingFraction: 0.86) : nil) {
-                store.isSinglePreviewExpanded = true
-            }
+            store.enterPreviewMode(for: item, origin: .browserGrid)
             return
         }
 
@@ -541,6 +541,7 @@ private struct BrowserThumbnailCard: View {
     let l10n: L10n
 
     let onInstantClick: () -> Void
+    let onEnterPreview: () -> Void
     let onSendToCanvas: () -> Void
     let onSetCompareLeft: () -> Void
     let onSetCompareRight: () -> Void
@@ -657,6 +658,12 @@ private struct BrowserThumbnailCard: View {
             )
         }
         .contextMenu {
+            Button {
+                onEnterPreview()
+            } label: {
+                Label(l10n.t("preview.enter"), systemImage: "viewfinder")
+            }
+
             Button {
                 onSendToCanvas()
             } label: {

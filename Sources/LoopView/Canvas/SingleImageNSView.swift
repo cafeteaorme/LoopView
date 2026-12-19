@@ -2,27 +2,43 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-/// Native AppKit single-image viewer for Browser mode.
-/// - Fit-to-window by default with zero-blur GPU-friendly studio framing & non-blocking loading spinner
+/// Native AppKit single-image viewer for Browser mode and Lightbox Preview Mode.
+/// - Fit-to-window by default (`2pt` edge-to-edge inset in Lightbox Preview Mode, `18pt` in Studio split)
 /// - Native `NSDraggingSource` when fitted: drag single or multi-selected image directly to Canvas Drop Dock / Canvas tab / Canvas view / Finder
 /// - Pinch-to-zoom anchored to cursor; on-demand full-res decode when zoomed in
+/// - Smooth 200ms cubic ease-out double-click 100% <-> Fit & 90° rotation animations (gated by `animationsEnabled`)
 /// - Two-finger scroll pans smoothly when zoomed; when fitted, horizontal two-finger swipe flips prev/next
 /// - Two-finger temporary preview rotate with ±3° 90° magnetic snap
-/// - Double-click toggles 100% actual pixels vs Fit; zero system beeps; grayscale & live eyedropper
+/// - Decoupled `LiveHUDState.previewZoomPercent` updates (<= 10Hz) & ~5Hz pointer activity wake callback
+/// - Zero system beeps; grayscale & live eyedropper; 0% CPU sleep when `isActive == false`
 @MainActor
 public final class SingleImageNSView: NSView, NSDraggingSource {
-    private struct ZoomPanAnimation {
+    private struct ViewTransformAnimation {
         let startZoom: CGFloat
         let targetZoom: CGFloat
         let startPan: CGPoint
         let targetPan: CGPoint
+        let startRotation: Double
+        let targetRotation: Double
         let startTime: CFTimeInterval
         let duration: CFTimeInterval
     }
 
-    // MARK: - State
+    // MARK: - Public Lightbox Configuration
 
     public weak var store: AppStore?
+    public var isPreviewLightbox: Bool = false {
+        didSet {
+            if oldValue != isPreviewLightbox && isViewActive {
+                needsDisplay = true
+                syncPreviewZoomPercent(deferToNextRunLoop: true, force: true)
+            }
+        }
+    }
+    public var onPointerActivity: (() -> Void)?
+
+    // MARK: - State
+
     private var isViewActive: Bool = true
     private var currentItem: MediaItem?
     private var currentItemID: String?
@@ -38,13 +54,22 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
     private var zoomMultiplier: CGFloat = 1.0
     /// Pan offset in view points from viewport center.
     private var pan: CGPoint = .zero
-    /// Temporary two-finger preview rotation (resets on next/prev image or Fit reset).
+    /// Temporary preview rotation in degrees clockwise (resets on next/prev image or Fit reset).
     private var previewRotationDegrees: Double = 0.0
     private var rawPreviewRotationDegrees: Double = 0.0
     private var lastRotateSnappedCardinal: Int?
     private var isRotatingPreview: Bool = false
     private var activeRotateHUDDegrees: Double?
     private var activeRotateHUDIsSnapped: Bool = false
+
+    // Preview trigger tracking (only fires on increment after initial attach)
+    private var hasInitializedPreviewTriggers: Bool = false
+    private var lastPreviewToggle100Trigger: Int = 0
+    private var lastPreviewResetFitTrigger: Int = 0
+    private var lastPreviewRotateCWTrigger: Int = 0
+    private var lastPreviewRotateCCWTrigger: Int = 0
+    private var lastPreviewZoomSyncTime: CFTimeInterval = 0
+    private var lastPointerActivityReportTime: CFTimeInterval = 0
 
     // Pan & Drag-out source state
     private var isPanning: Bool = false
@@ -61,11 +86,11 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
     private var lastSyncedPickedColor: PickedColor?
     private var lastSyncedAppearance: AppAppearance?
 
-    // Non-blocking loading spinner & smooth 200ms double-click zoom animation
+    // Non-blocking loading spinner & smooth 200ms transform animation
     private var spinnerTimer: Timer?
     private var spinnerPhase: CGFloat = 0
-    private var zoomAnimation: ZoomPanAnimation?
-    private var zoomAnimationTimer: Timer?
+    private var transformAnimation: ViewTransformAnimation?
+    private var transformAnimationTimer: Timer?
 
     private var hoverPoint: CGPoint?
     private var trackingAreaRef: NSTrackingArea?
@@ -79,7 +104,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
     private let minZoomMult: CGFloat = 0.5
     private let maxZoomMult: CGFloat = 32.0
     private let dragHysteresisPt: CGFloat = 4.0
-    private let zoomAnimationDuration: CFTimeInterval = 0.20
+    private let transformAnimationDuration: CFTimeInterval = 0.20
     private static let mediaIDsPasteboardPrefix = "loopview-media-ids:"
 
     // MARK: - Init
@@ -116,7 +141,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         loadTask?.cancel()
         fullResUpgradeTask?.cancel()
         spinnerTimer?.invalidate()
-        zoomAnimationTimer?.invalidate()
+        transformAnimationTimer?.invalidate()
         if let languageObserver {
             NotificationCenter.default.removeObserver(languageObserver)
         }
@@ -130,7 +155,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             isViewActive = false
             isHidden = true
             stopSpinner()
-            cancelZoomAnimation()
+            cancelTransformAnimation()
             isPanning = false
             panDidExceedThreshold = false
             dragOutStartEvent = nil
@@ -153,6 +178,9 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             updateTrackingAreas()
             updateSpinnerState()
             needsDisplay = true
+            if isPreviewLightbox {
+                syncPreviewZoomPercent(deferToNextRunLoop: true, force: true)
+            }
         }
     }
 
@@ -184,9 +212,59 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         if window != nil && isViewActive {
             window?.acceptsMouseMovedEvents = true
             updateSpinnerState()
+            if isPreviewLightbox {
+                syncPreviewZoomPercent(deferToNextRunLoop: true, force: true)
+            }
         } else {
             stopSpinner()
-            cancelZoomAnimation()
+            cancelTransformAnimation()
+        }
+    }
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if isPreviewLightbox && isViewActive && newSize.width > 20 && newSize.height > 20 {
+            syncPreviewZoomPercent(deferToNextRunLoop: true, force: false)
+        }
+    }
+
+    // MARK: - Pointer Activity & Decoupled Zoom Reporting
+
+    private func reportPointerActivity(force: Bool = false) {
+        guard let callback = onPointerActivity else { return }
+        let now = CACurrentMediaTime()
+        if force || (now - lastPointerActivityReportTime) >= 0.20 {
+            lastPointerActivityReportTime = now
+            callback()
+        }
+    }
+
+    private func currentZoomPercentForHUD() -> Int {
+        guard let img = cgImage, bounds.width > 20, bounds.height > 20 else {
+            return max(Int((zoomMultiplier * 100.0).rounded()), 1)
+        }
+        let backingScale = window?.backingScaleFactor ?? 2.0
+        let actualScale = fitScale(for: img) * zoomMultiplier * backingScale
+        return max(Int((actualScale * 100.0).rounded()), 1)
+    }
+
+    private func syncPreviewZoomPercent(deferToNextRunLoop: Bool = false, force: Bool = false) {
+        guard isPreviewLightbox, let store else { return }
+        let now = CACurrentMediaTime()
+        if !force && (now - lastPreviewZoomSyncTime) < 0.10 {
+            return
+        }
+        let pct = currentZoomPercentForHUD()
+        guard store.hudState.previewZoomPercent != pct else { return }
+        lastPreviewZoomSyncTime = now
+        if deferToNextRunLoop {
+            DispatchQueue.main.async { [weak store] in
+                if let store, store.hudState.previewZoomPercent != pct {
+                    store.hudState.previewZoomPercent = pct
+                }
+            }
+        } else {
+            store.hudState.previewZoomPercent = pct
         }
     }
 
@@ -222,14 +300,22 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         spinnerTimer = nil
     }
 
-    // MARK: - Sync from AppStore (Strict Dirty Check)
+    // MARK: - Sync from AppStore (Strict Dirty Check + Preview Triggers)
 
     public func syncFromStore(_ store: AppStore, item: MediaItem?) {
         self.store = store
         var dirty = false
 
+        if !hasInitializedPreviewTriggers {
+            hasInitializedPreviewTriggers = true
+            lastPreviewToggle100Trigger = store.previewToggle100Trigger
+            lastPreviewResetFitTrigger = store.previewResetFitTrigger
+            lastPreviewRotateCWTrigger = store.previewRotateCWTrigger
+            lastPreviewRotateCCWTrigger = store.previewRotateCCWTrigger
+        }
+
         if item?.id != currentItemID {
-            cancelZoomAnimation()
+            cancelTransformAnimation()
             currentItem = item
             currentItemID = item?.id
             zoomMultiplier = 1.0
@@ -241,9 +327,40 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             activeRotateHUDDegrees = nil
             activeRotateHUDIsSnapped = false
             loadImage(for: item)
+            syncPreviewZoomPercent(deferToNextRunLoop: true, force: true)
             dirty = true
         } else {
             currentItem = item
+        }
+
+        // Handle Lightbox Preview HUD action triggers (only fire on increment)
+        if isPreviewLightbox {
+            if store.previewToggle100Trigger != lastPreviewToggle100Trigger {
+                lastPreviewToggle100Trigger = store.previewToggle100Trigger
+                toggle100PercentOrFit(at: CGPoint(x: bounds.midX, y: bounds.midY), deferZoomSync: true)
+                dirty = true
+            }
+            if store.previewResetFitTrigger != lastPreviewResetFitTrigger {
+                lastPreviewResetFitTrigger = store.previewResetFitTrigger
+                resetToFit(animated: true, deferZoomSync: true)
+                dirty = true
+            }
+            if store.previewRotateCWTrigger != lastPreviewRotateCWTrigger {
+                lastPreviewRotateCWTrigger = store.previewRotateCWTrigger
+                rotateBy90(clockwise: true, deferZoomSync: true)
+                dirty = true
+            }
+            if store.previewRotateCCWTrigger != lastPreviewRotateCCWTrigger {
+                lastPreviewRotateCCWTrigger = store.previewRotateCCWTrigger
+                rotateBy90(clockwise: false, deferZoomSync: true)
+                dirty = true
+            }
+        } else {
+            // Keep trigger cursors synced when not in lightbox so later entry never replays stale triggers
+            lastPreviewToggle100Trigger = store.previewToggle100Trigger
+            lastPreviewResetFitTrigger = store.previewResetFitTrigger
+            lastPreviewRotateCWTrigger = store.previewRotateCWTrigger
+            lastPreviewRotateCCWTrigger = store.previewRotateCCWTrigger
         }
 
         if lastSyncedGrayscale != store.isGrayscalePreview {
@@ -294,7 +411,6 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         let targetID = item.id
         let needGray = store?.isGrayscalePreview ?? false
 
-        // Decode crisp screen-sized image (<= 2048px) when fitted; upgrade to full-res lazily on zoom!
         loadTask = Task { [weak self] in
             if let quick = await loader.loadCGImage(for: source, maxPixelSize: 1280) {
                 guard !Task.isCancelled else { return }
@@ -309,6 +425,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
                         self.grayCGImage = quickGray
                     }
                     self.updateSpinnerState()
+                    self.syncPreviewZoomPercent(force: true)
                     self.needsDisplay = true
                 }
             }
@@ -327,6 +444,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
                     self.grayCGImage = screenGray
                 }
                 self.updateSpinnerState()
+                self.syncPreviewZoomPercent(force: true)
                 self.needsDisplay = true
                 if self.zoomMultiplier > 1.35 {
                     self.upgradeToFullResolutionIfNeeded()
@@ -367,6 +485,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
                     self.grayCGImage = fullGray
                     self.grayIsFullRes = true
                 }
+                self.syncPreviewZoomPercent(force: true)
                 self.needsDisplay = true
             }
         }
@@ -403,11 +522,22 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         zoomMultiplier <= 1.02
     }
 
-    private func fitScale(for image: CGImage, inset: CGFloat = 18) -> CGFloat {
+    private func fitScale(for image: CGImage, rotationDegrees: Double? = nil) -> CGFloat {
+        let inset: CGFloat = isPreviewLightbox ? 2.0 : 18.0
         let availW = max(bounds.width - inset * 2, 20)
         let availH = max(bounds.height - inset * 2, 20)
         let imgW = max(CGFloat(image.width), 1)
         let imgH = max(CGFloat(image.height), 1)
+
+        let deg = rotationDegrees ?? previewRotationDegrees
+        if abs(deg.truncatingRemainder(dividingBy: 180.0)) > 0.01 {
+            let rad = deg * .pi / 180.0
+            let cosA = CGFloat(abs(cos(rad)))
+            let sinA = CGFloat(abs(sin(rad)))
+            let rotW = max(imgW * cosA + imgH * sinA, 1)
+            let rotH = max(imgW * sinA + imgH * cosA, 1)
+            return min(availW / rotW, availH / rotH)
+        }
         return min(availW / imgW, availH / imgH)
     }
 
@@ -420,23 +550,32 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         return CGRect(x: cx - w * 0.5, y: cy - h * 0.5, width: w, height: h)
     }
 
-    // MARK: - Smooth 200ms Cursor-Anchored Zoom Animation
+    // MARK: - Smooth 200ms Cursor-Anchored Zoom & Rotation Animation
 
-    private func cancelZoomAnimation() {
-        zoomAnimation = nil
-        zoomAnimationTimer?.invalidate()
-        zoomAnimationTimer = nil
+    private func cancelTransformAnimation() {
+        transformAnimation = nil
+        transformAnimationTimer?.invalidate()
+        transformAnimationTimer = nil
     }
 
-    private func animateZoomAndPan(toZoom targetZoom: CGFloat, toPan targetPan: CGPoint, animated: Bool) {
+    private func animateTransform(
+        toZoom targetZoom: CGFloat,
+        toPan targetPan: CGPoint,
+        toRotation targetRotation: Double,
+        animated: Bool,
+        deferZoomSync: Bool = false
+    ) {
         let shouldAnimate = animated && (store?.animationsEnabled ?? true) && bounds.width > 20 && bounds.height > 20
         guard shouldAnimate else {
-            cancelZoomAnimation()
+            cancelTransformAnimation()
             zoomMultiplier = targetZoom
             pan = targetPan
+            previewRotationDegrees = CanvasDrawingHelpers.normalizedAngle360(targetRotation)
+            rawPreviewRotationDegrees = previewRotationDegrees
             if targetZoom > 1.35 {
                 upgradeToFullResolutionIfNeeded()
             }
+            syncPreviewZoomPercent(deferToNextRunLoop: deferZoomSync, force: true)
             needsDisplay = true
             return
         }
@@ -445,35 +584,40 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             upgradeToFullResolutionIfNeeded()
         }
 
-        zoomAnimation = ZoomPanAnimation(
+        transformAnimation = ViewTransformAnimation(
             startZoom: max(zoomMultiplier, 0.01),
             targetZoom: max(targetZoom, 0.01),
             startPan: pan,
             targetPan: targetPan,
+            startRotation: previewRotationDegrees,
+            targetRotation: targetRotation,
             startTime: CACurrentMediaTime(),
-            duration: zoomAnimationDuration
+            duration: transformAnimationDuration
         )
-        if zoomAnimationTimer == nil {
+        if transformAnimationTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.stepZoomAnimation()
+                    self?.stepTransformAnimation()
                 }
             }
             RunLoop.main.add(timer, forMode: .common)
-            zoomAnimationTimer = timer
+            transformAnimationTimer = timer
         }
     }
 
-    private func stepZoomAnimation() {
-        guard let anim = zoomAnimation else {
-            cancelZoomAnimation()
+    private func stepTransformAnimation() {
+        guard let anim = transformAnimation else {
+            cancelTransformAnimation()
             return
         }
         let rawT = (CACurrentMediaTime() - anim.startTime) / max(anim.duration, 0.001)
         if rawT >= 1.0 {
             zoomMultiplier = anim.targetZoom
             pan = anim.targetPan
-            cancelZoomAnimation()
+            previewRotationDegrees = CanvasDrawingHelpers.normalizedAngle360(anim.targetRotation)
+            rawPreviewRotationDegrees = previewRotationDegrees
+            cancelTransformAnimation()
+            syncPreviewZoomPercent(force: true)
             needsDisplay = true
             return
         }
@@ -494,6 +638,8 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             x: (startRelX + (targetRelX - startRelX) * u) * currZoom,
             y: (startRelY + (targetRelY - startRelY) * u) * currZoom
         )
+        previewRotationDegrees = anim.startRotation + (anim.targetRotation - anim.startRotation) * Double(u)
+        syncPreviewZoomPercent(force: false)
         needsDisplay = true
     }
 
@@ -510,19 +656,41 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         )
     }
 
-    private func resetToFit(animated: Bool = true) {
-        previewRotationDegrees = 0.0
-        rawPreviewRotationDegrees = 0.0
+    private func resetToFit(animated: Bool = true, deferZoomSync: Bool = false) {
         lastRotateSnappedCardinal = nil
         isRotatingPreview = false
         activeRotateHUDDegrees = nil
         activeRotateHUDIsSnapped = false
-        animateZoomAndPan(toZoom: 1.0, toPan: .zero, animated: animated)
+        let currentRot = transformAnimation?.targetRotation ?? previewRotationDegrees
+        let shortestToZero = currentRot + CanvasDrawingHelpers.shortestAngleDelta(from: currentRot, to: 0.0)
+        animateTransform(
+            toZoom: 1.0,
+            toPan: .zero,
+            toRotation: shortestToZero,
+            animated: animated,
+            deferZoomSync: deferZoomSync
+        )
+    }
+
+    private func rotateBy90(clockwise: Bool, deferZoomSync: Bool = false) {
+        let baseRot = transformAnimation?.targetRotation ?? previewRotationDegrees
+        let baseZoom = transformAnimation?.targetZoom ?? zoomMultiplier
+        let basePan = transformAnimation?.targetPan ?? pan
+        let snappedBase = (baseRot / 90.0).rounded() * 90.0
+        let targetRot = snappedBase + (clockwise ? 90.0 : -90.0)
+        SoundEffectService.shared.play(.snap)
+        animateTransform(
+            toZoom: baseZoom,
+            toPan: basePan,
+            toRotation: targetRot,
+            animated: true,
+            deferZoomSync: deferZoomSync
+        )
     }
 
     private func applyZoom(factor: CGFloat, at viewPoint: CGPoint) {
         guard factor.isFinite, factor > 0 else { return }
-        cancelZoomAnimation()
+        cancelTransformAnimation()
         let oldZoom = zoomMultiplier
         let newZoom = min(max(oldZoom * factor, minZoomMult), maxZoomMult)
         let ratio = newZoom / max(oldZoom, 0.0001)
@@ -547,6 +715,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         } else {
             clampPan()
         }
+        syncPreviewZoomPercent(force: false)
         needsDisplay = true
     }
 
@@ -554,17 +723,27 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         pan = clampedPan(pan, forZoom: zoomMultiplier)
     }
 
-    private func toggle100PercentOrFit(at viewPoint: CGPoint) {
-        let effectiveZoom = zoomAnimation?.targetZoom ?? zoomMultiplier
+    private func toggle100PercentOrFit(at viewPoint: CGPoint, deferZoomSync: Bool = false) {
+        let effectiveZoom = transformAnimation?.targetZoom ?? zoomMultiplier
+        let currentRot = transformAnimation?.targetRotation ?? previewRotationDegrees
         if effectiveZoom > 1.02 {
-            resetToFit(animated: true)
+            animateTransform(
+                toZoom: 1.0,
+                toPan: .zero,
+                toRotation: currentRot,
+                animated: true,
+                deferZoomSync: deferZoomSync
+            )
             return
         }
         guard let image = cgImage else { return }
         let backingScale = window?.backingScaleFactor ?? 2.0
         let fitS = fitScale(for: image)
         let actualPixelScale = 1.0 / max(backingScale, 1.0)
-        let targetZoom = min(max(actualPixelScale / max(fitS, 0.001), 2.2), maxZoomMult)
+        let actualPixelMult = actualPixelScale / max(fitS, 0.001)
+        // Hit exact 100% actual pixels when image is downscaled to fit; otherwise zoom 2.0x for small images
+        let desiredZoom = actualPixelMult > 1.05 ? actualPixelMult : 2.0
+        let targetZoom = min(max(desiredZoom, 1.05), maxZoomMult)
 
         let ratio = targetZoom / max(zoomMultiplier, 0.001)
         let relX = viewPoint.x - bounds.midX
@@ -574,7 +753,13 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             y: relY - (relY - pan.y) * ratio
         )
         let finalPan = clampedPan(rawTargetPan, forZoom: targetZoom)
-        animateZoomAndPan(toZoom: targetZoom, toPan: finalPan, animated: true)
+        animateTransform(
+            toZoom: targetZoom,
+            toPan: finalPan,
+            toRotation: currentRot,
+            animated: true,
+            deferZoomSync: deferZoomSync
+        )
     }
 
     // MARK: - Eyedropper Sampling
@@ -623,13 +808,14 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             let drawRect = imageDrawRect(for: renderImg)
             let quality: CGInterpolationQuality = zoomMultiplier >= 3.5 ? .none : .medium
 
-            // Zero-blur GPU-friendly studio framing (no expensive CPU Gaussian blur)
-            CanvasDrawingHelpers.drawStudioFrameBackdrop(
-                in: drawRect,
-                context: ctx,
-                isDark: isDark,
-                rotationDegrees: previewRotationDegrees
-            )
+            if !isPreviewLightbox {
+                CanvasDrawingHelpers.drawStudioFrameBackdrop(
+                    in: drawRect,
+                    context: ctx,
+                    isDark: isDark,
+                    rotationDegrees: previewRotationDegrees
+                )
+            }
 
             CanvasDrawingHelpers.drawFlippedCGImage(
                 renderImg,
@@ -648,16 +834,15 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
                 let badgeW = (badge as NSString).size(withAttributes: [.font: font]).width + 34
                 CanvasDrawingHelpers.drawStudioBadge(
                     text: badge,
-                    at: CGPoint(x: max((bounds.width - badgeW) * 0.5, 16), y: 16),
+                    at: CGPoint(x: max((bounds.width - badgeW) * 0.5, 16), y: isPreviewLightbox ? 64 : 16),
                     accentColor: accent,
                     isDark: isDark
                 )
             }
 
-            if !isFitted {
-                let backingScale = window?.backingScaleFactor ?? 2.0
-                let actualPct = Int((fitScale(for: renderImg) * zoomMultiplier * backingScale * 100.0).rounded())
-                let label = "\(max(actualPct, 1))%"
+            // In split studio mode show corner zoom pill; Lightbox mode displays live PreviewZoomBadge in top glass pill
+            if !isFitted && !isPreviewLightbox {
+                let label = "\(currentZoomPercentForHUD())%"
                 CanvasDrawingHelpers.drawStudioBadge(
                     text: label,
                     at: CGPoint(x: bounds.maxX - 74, y: bounds.maxY - 36),
@@ -689,6 +874,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
     // MARK: - Magic Trackpad & Mouse Gestures
 
     public override func scrollWheel(with event: NSEvent) {
+        reportPointerActivity()
         let preset = store?.settings.gesturePreset ?? .macNative
         let invert = store?.settings.invertZoom ?? false
         let isTrackpad = event.hasPreciseScrollingDeltas
@@ -698,6 +884,9 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             if event.modifierFlags.contains(.option) || event.modifierFlags.contains(.command) {
                 let sign: CGFloat = invert ? -1.0 : 1.0
                 applyZoom(factor: exp(event.scrollingDeltaY * 0.008 * sign), at: cursor)
+                if event.phase == .ended || event.momentumPhase == .ended {
+                    syncPreviewZoomPercent(force: true)
+                }
                 return
             }
 
@@ -705,6 +894,9 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
                 let sign: CGFloat = invert ? -1.0 : 1.0
                 let clamped = min(max(event.scrollingDeltaY * 0.45, -40), 40)
                 applyZoom(factor: exp(clamped * 0.02 * sign), at: cursor)
+                if event.phase == .ended || event.momentumPhase == .ended {
+                    syncPreviewZoomPercent(force: true)
+                }
                 return
             }
 
@@ -735,7 +927,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
                     swipeConsumedInGesture = false
                 }
             } else {
-                cancelZoomAnimation()
+                cancelTransformAnimation()
                 pan.x += event.scrollingDeltaX
                 pan.y += event.scrollingDeltaY
                 clampPan()
@@ -743,7 +935,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             }
         } else {
             if event.modifierFlags.contains(.shift) && !isFitted {
-                cancelZoomAnimation()
+                cancelTransformAnimation()
                 pan.x += event.scrollingDeltaX
                 pan.y += event.scrollingDeltaY
                 clampPan()
@@ -758,16 +950,22 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
     }
 
     public override func magnify(with event: NSEvent) {
+        reportPointerActivity()
         let invert = store?.settings.invertZoom ?? false
         let sign: CGFloat = invert ? -1.0 : 1.0
         let cursor = convert(event.locationInWindow, from: nil)
         applyZoom(factor: exp(event.magnification * sign), at: cursor)
+        if event.phase == .ended || event.phase == .cancelled {
+            syncPreviewZoomPercent(force: true)
+        }
     }
 
     public override func rotate(with event: NSEvent) {
+        reportPointerActivity()
         guard store?.settings.enableTwoFingerRotate == true, cgImage != nil else { return }
 
         if event.phase == .began || !isRotatingPreview {
+            cancelTransformAnimation()
             isRotatingPreview = true
             rawPreviewRotationDegrees = previewRotationDegrees
             let (_, initSnap) = CanvasDrawingHelpers.magneticSnapRotation(previewRotationDegrees, threshold: 3.0)
@@ -798,6 +996,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             activeRotateHUDDegrees = nil
             activeRotateHUDIsSnapped = false
             lastRotateSnappedCardinal = nil
+            syncPreviewZoomPercent(force: true)
             needsDisplay = true
         }
     }
@@ -841,7 +1040,6 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
 
         let draggingItem = NSDraggingItem(pasteboardWriter: pbItem)
         let preview = CanvasDrawingHelpers.makeDragPreviewImage(from: cgImage, count: itemsToDrag.count)
-        // Center dragFrame strictly on current cursor `pt` matching `dragEvent` -> 0px cursor offset
         let dragFrame = CGRect(
             x: pt.x - preview.size.width * 0.5,
             y: pt.y - preview.size.height * 0.5,
@@ -856,6 +1054,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
     // MARK: - Mouse Events
 
     public override func mouseMoved(with event: NSEvent) {
+        reportPointerActivity()
         let pt = convert(event.locationInWindow, from: nil)
         hoverPoint = pt
         if store?.isColorPickerActive == true {
@@ -875,6 +1074,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
 
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        reportPointerActivity(force: true)
         let pt = convert(event.locationInWindow, from: nil)
         hoverPoint = pt
 
@@ -901,7 +1101,6 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             dragOutStartEvent = nil
             updateCursor()
         } else if currentItem != nil {
-            // Prepare drag-to-Canvas / Dock / Finder session (engages after 4pt hysteresis)
             dragOutStartEvent = event
             dragOutStartPoint = pt
             didStartDragSession = false
@@ -918,7 +1117,6 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             return
         }
 
-        // When fitted: drag past 4pt hysteresis starts a native NSDraggingSession using CURRENT event (0px offset)
         if isFitted, !didStartDragSession, dragOutStartEvent != nil, let item = currentItem {
             if hypot(pt.x - dragOutStartPoint.x, pt.y - dragOutStartPoint.y) >= dragHysteresisPt {
                 didStartDragSession = true
@@ -931,7 +1129,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         guard isPanning else { return }
         if !panDidExceedThreshold {
             guard hypot(pt.x - panStartPoint.x, pt.y - panStartPoint.y) >= dragHysteresisPt else { return }
-            cancelZoomAnimation()
+            cancelTransformAnimation()
             panDidExceedThreshold = true
             pan.x += pt.x - panStartPoint.x
             pan.y += pt.y - panStartPoint.y
@@ -976,14 +1174,40 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
     public override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
-        // Escape: exit Eyedropper -> or collapse expanded full-preview cleanly (never beep!)
+        // Escape handling: Preview Mode priority (Eyedropper -> Info HUD -> Exit Preview) vs Split Mode
         if event.keyCode == 53 {
-            if store?.isColorPickerActive == true {
+            if store?.isPreviewMode == true {
+                if store?.isColorPickerActive == true {
+                    store?.toggleColorPicker()
+                } else if store?.showPreviewInfoHUD == true {
+                    store?.showPreviewInfoHUD = false
+                } else {
+                    store?.exitPreviewMode()
+                }
+            } else if store?.isColorPickerActive == true {
                 store?.toggleColorPicker()
             } else if store?.isSinglePreviewExpanded == true {
                 store?.isSinglePreviewExpanded = false
             }
             return
+        }
+
+        // Tab in Preview Mode -> expand smoothly to full Studio Workspace
+        if event.keyCode == 48 && mods.intersection([.command, .control, .option]).isEmpty && store?.isPreviewMode == true {
+            store?.expandPreviewToWorkspace()
+            return
+        }
+
+        // Direct Left/Right arrow navigation without beeping
+        if mods.intersection([.command, .control, .option]).isEmpty {
+            if event.keyCode == 123 {
+                store?.selectPreviousItem()
+                return
+            }
+            if event.keyCode == 124 {
+                store?.selectNextItem()
+                return
+            }
         }
 
         if let action = ShortcutManager.shared.matchAction(
@@ -1011,7 +1235,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         if mods.isEmpty, let chars = event.charactersIgnoringModifiers?.lowercased() {
             switch chars {
             case "f", "0":
-                resetToFit()
+                resetToFit(animated: true)
                 return
             default:
                 break

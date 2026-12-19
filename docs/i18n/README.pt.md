@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.6.0-0A84FF?style=flat-square" alt="Version v1.6.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -85,7 +85,8 @@
 
 - **Lado a lado e cortina dividida (`K`)**: Compare duas imagens com zoom/pan sincronizado ou cortina vertical arrastável, troca E/D, tons de cinza (`G`) e faixa inferior para atribuir imagens.
 - **Edição rápida não destrutiva e exportação em lote**: Recorte visual com proporção travada (`Livre`, `1:1`, `4:3`, `16:9`—nunca sobrescreve o original), cópias giradas/espelhadas e exportação em lote (`JPEG`, `PNG`, `HEIC`, `TIFF`) com qualidade e redimensionamento.
-- **Motor desacoplado sem atrasos, varredura recursiva e visualizador padrão**: Estado de HUD/Inspetor separado, suspensão real de viewports ocultos, pool de 4 decodificações simultâneas, leitura recursiva de subpastas com proteção para pastas grandes, filtro **Sem etiqueta** e abertura instantânea pelo Finder.
+- **Pré-visualização Lightbox instantânea e visualizador padrão**: Clicar duas vezes no Finder abre uma janela limpa ajustada à proporção sem barras laterais, e clicar duas vezes em qualquer miniatura do Navegador entra em Lightbox de tela inteira na janela—com HUD auto-ocultável, mini-faixa, cartão flutuante EXIF/histograma (`I`), gestos completos do Trackpad, revisão/envio à tela (`C`) e expansão imediata para o espaço completo (`Tab`).
+- **Motor desacoplado sem atrasos e varredura recursiva**: Estado de HUD/Inspetor separado, suspensão real de viewports ocultos, pool de 4 decodificações simultâneas, leitura recursiva de subpastas com proteção para pastas grandes e filtro **Sem etiqueta**.
 - **Múltiplas janelas (`Cmd+N`) e restauração de sessão**: Abra janelas independentes lado a lado e restaure automaticamente a última pasta, modo, proporção dividida e rascunho da tela.
 
 ## Instalação e primeira execução (macOS Gatekeeper)

@@ -413,5 +413,26 @@
   "folderGuard.loadAll": "모두 불러오기 (%d)",
   "folderGuard.topLevelOnly": "최상위 폴더만 (%d)",
   "folderGuard.loadCapped": "처음 %d개만 불러오기",
-  "browser.streamingProgress": "이미지 %d / %d개 불러오는 중…"
+  "browser.streamingProgress": "이미지 %d / %d개 불러오는 중…",
+
+  "settings.section.preview": "인스턴트 라이트박스 미리보기",
+  "settings.preview.openInPreviewMode": "Finder 이미지를 라이트박스 미리보기 모드로 바로 열기",
+  "settings.preview.openInPreviewMode.desc": "Finder에서 이미지를 이중 클릭하면 사이드바 없이 이미지 비율에 맞춘 깔끔한 라이트박스 창으로 즉시 엽니다.",
+  "settings.preview.autoResizeOnNavigate": "이미지 이동 시 창 비율 자동 맞춤",
+  "settings.preview.autoResizeOnNavigate.desc": "미리보기 모드에서 이전/다음 사진으로 넘길 때 이미지 비율에 맞춰 창 크기를 자동으로 조절합니다.",
+  "preview.enter": "라이트박스 미리보기",
+  "preview.exit": "미리보기 종료",
+  "preview.openWorkspace": "전체 작업 공간 열기",
+  "preview.toggleFilmstrip": "필름스트립 보기/숨기기",
+  "preview.toggleInfo": "이미지 정보 및 히스토그램",
+  "preview.zoomFit": "창에 맞추기",
+  "preview.zoomActual": "실제 크기 (100%)",
+  "preview.rotateLeft": "왼쪽으로 90° 회전",
+  "preview.rotateRight": "오른쪽으로 90° 회전",
+  "preview.sendToCanvas": "캔버스로 보내기",
+  "preview.prevImage": "이전 이미지",
+  "preview.nextImage": "다음 이미지",
+  "preview.counter": "%d / %d",
+  "preview.hint.escClose": "Esc 닫기 · Tab 작업 공간 펼치기",
+  "preview.hint.escBack": "Esc 브라우저로 돌아가기 · Tab 작업 공간"
 }
