@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    name: macOS arm64 Build, i18n & XCTest
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show toolchain versions
+        run: |
+          sw_vers
+          xcode-select -p
+          swift --version
+          python3 --version
+
+      - name: Verify 10-language i18n parity & Zero UI Emoji
+        run: python3 scripts/check_i18n.py
+
+      - name: Run XCTest suite
+        run: swift test
+
+      - name: Build release binary (arm64)
+        run: swift build -c release --arch arm64

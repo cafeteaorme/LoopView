@@ -214,8 +214,14 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
 </plist>
 EOF
 
-echo "==> [4/6] Ad-hoc codesigning ${APP_BUNDLE}"
-codesign --force --deep --sign - "${APP_BUNDLE}"
+echo "==> [4/6] Codesigning ${APP_BUNDLE}"
+if [[ -n "${DEVELOPER_ID:-}" ]]; then
+  echo "    Using Developer ID identity: ${DEVELOPER_ID} (hardened runtime + timestamp)"
+  codesign --force --deep --options runtime --timestamp --sign "${DEVELOPER_ID}" "${APP_BUNDLE}"
+else
+  echo "    Using default free ad-hoc signature (--sign -)"
+  codesign --force --deep --sign - "${APP_BUNDLE}"
+fi
 codesign --verify --deep --strict "${APP_BUNDLE}"
 
 echo "==> [5/6] Building DMG & SHA256: ${DMG_PATH}"
@@ -223,6 +229,34 @@ rm -rf "${DMG_STAGING}" "${DMG_PATH}" "${SHA256_PATH}"
 mkdir -p "${DMG_STAGING}"
 ditto "${APP_BUNDLE}" "${DMG_STAGING}/${APP_NAME}.app"
 ln -s /Applications "${DMG_STAGING}/Applications"
+
+cat > "${DMG_STAGING}/FIRST_LAUNCH_READ_ME.txt" <<'READMEEOF'
+LoopView — First-Launch Guide / 首次启动说明
+============================================================
+
+[English]
+1. Drag LoopView.app into the Applications folder.
+2. LoopView is open-source software distributed with free ad-hoc signing.
+   On first launch on a new Mac, macOS Gatekeeper may warn that the app
+   cannot be verified or is "damaged". This is normal for unnotarized
+   open-source macOS apps.
+3. Run once in Terminal:
+      xattr -cr /Applications/LoopView.app
+      open /Applications/LoopView.app
+   Or open: System Settings -> Privacy & Security -> click "Open Anyway".
+
+[简体中文]
+1. 将 LoopView.app 拖入右侧 Applications（应用程序）文件夹。
+2. LoopView 为开源免费应用，默认采用 ad-hoc 本地签名。在其他 Mac 上首次
+   打开时，macOS Gatekeeper 可能提示「无法验证开发者」或「应用已损坏」，
+   此为系统隔离属性机制，并非文件损坏。
+3. 在「终端」执行一次以下命令即可正常打开：
+      xattr -cr /Applications/LoopView.app
+      open /Applications/LoopView.app
+   或者前往：系统设置 -> 隐私与安全性 -> 点击「仍要打开」。
+
+Project & Releases: https://github.com/cafeteaorme/LoopView
+READMEEOF
 
 hdiutil create \
   -volname "${APP_NAME}" \
@@ -232,6 +266,13 @@ hdiutil create \
   "${DMG_PATH}"
 
 rm -rf "${DMG_STAGING}"
+
+if [[ -n "${DEVELOPER_ID:-}" && -n "${NOTARY_PROFILE:-}" ]]; then
+  echo "    Submitting DMG for Apple notarization (profile: ${NOTARY_PROFILE})..."
+  xcrun notarytool submit "${DMG_PATH}" --keychain-profile "${NOTARY_PROFILE}" --wait
+  echo "    Stapling notarization ticket..."
+  xcrun stapler staple "${DMG_PATH}"
+fi
 
 (cd "${DIST_DIR}" && shasum -a 256 "${DMG_NAME}" > "${DMG_NAME}.sha256")
 if [[ ! -s "${SHA256_PATH}" ]]; then
