@@ -11,9 +11,19 @@ import Foundation
 /// - Double-click toggles 100% actual pixels vs Fit; zero system beeps; grayscale & live eyedropper
 @MainActor
 public final class SingleImageNSView: NSView, NSDraggingSource {
+    private struct ZoomPanAnimation {
+        let startZoom: CGFloat
+        let targetZoom: CGFloat
+        let startPan: CGPoint
+        let targetPan: CGPoint
+        let startTime: CFTimeInterval
+        let duration: CFTimeInterval
+    }
+
     // MARK: - State
 
     public weak var store: AppStore?
+    private var isViewActive: Bool = true
     private var currentItem: MediaItem?
     private var currentItemID: String?
     private var cgImage: CGImage?
@@ -51,9 +61,11 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
     private var lastSyncedPickedColor: PickedColor?
     private var lastSyncedAppearance: AppAppearance?
 
-    // Non-blocking loading spinner (active only while currentItemID != nil && cgImage == nil)
+    // Non-blocking loading spinner & smooth 200ms double-click zoom animation
     private var spinnerTimer: Timer?
     private var spinnerPhase: CGFloat = 0
+    private var zoomAnimation: ZoomPanAnimation?
+    private var zoomAnimationTimer: Timer?
 
     private var hoverPoint: CGPoint?
     private var trackingAreaRef: NSTrackingArea?
@@ -67,6 +79,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
     private let minZoomMult: CGFloat = 0.5
     private let maxZoomMult: CGFloat = 32.0
     private let dragHysteresisPt: CGFloat = 4.0
+    private let zoomAnimationDuration: CFTimeInterval = 0.20
     private static let mediaIDsPasteboardPrefix = "loopview-media-ids:"
 
     // MARK: - Init
@@ -103,8 +116,43 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         loadTask?.cancel()
         fullResUpgradeTask?.cancel()
         spinnerTimer?.invalidate()
+        zoomAnimationTimer?.invalidate()
         if let languageObserver {
             NotificationCenter.default.removeObserver(languageObserver)
+        }
+    }
+
+    // MARK: - Active / Sleep Lifecycle
+
+    public func setActiveMode(_ active: Bool) {
+        if !active {
+            let wasActive = isViewActive
+            isViewActive = false
+            isHidden = true
+            stopSpinner()
+            cancelZoomAnimation()
+            isPanning = false
+            panDidExceedThreshold = false
+            dragOutStartEvent = nil
+            didStartDragSession = false
+            hoverPoint = nil
+            if let existing = trackingAreaRef {
+                removeTrackingArea(existing)
+                trackingAreaRef = nil
+            }
+            if wasActive {
+                NSCursor.arrow.set()
+            }
+            return
+        }
+
+        let wasInactive = !isViewActive
+        isViewActive = true
+        isHidden = false
+        if wasInactive {
+            updateTrackingAreas()
+            updateSpinnerState()
+            needsDisplay = true
         }
     }
 
@@ -118,7 +166,9 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         super.updateTrackingAreas()
         if let existing = trackingAreaRef {
             removeTrackingArea(existing)
+            trackingAreaRef = nil
         }
+        guard isViewActive else { return }
         let area = NSTrackingArea(
             rect: bounds,
             options: [.activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect],
@@ -131,18 +181,19 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        if window != nil && isViewActive {
             window?.acceptsMouseMovedEvents = true
             updateSpinnerState()
         } else {
             stopSpinner()
+            cancelZoomAnimation()
         }
     }
 
     // MARK: - Loading Spinner Lifecycle
 
     private var needsLoadingSpinner: Bool {
-        currentItemID != nil && cgImage == nil
+        isViewActive && currentItemID != nil && cgImage == nil
     }
 
     private func updateSpinnerState() {
@@ -178,6 +229,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         var dirty = false
 
         if item?.id != currentItemID {
+            cancelZoomAnimation()
             currentItem = item
             currentItemID = item?.id
             zoomMultiplier = 1.0
@@ -368,20 +420,109 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         return CGRect(x: cx - w * 0.5, y: cy - h * 0.5, width: w, height: h)
     }
 
-    private func resetToFit() {
-        zoomMultiplier = 1.0
-        pan = .zero
+    // MARK: - Smooth 200ms Cursor-Anchored Zoom Animation
+
+    private func cancelZoomAnimation() {
+        zoomAnimation = nil
+        zoomAnimationTimer?.invalidate()
+        zoomAnimationTimer = nil
+    }
+
+    private func animateZoomAndPan(toZoom targetZoom: CGFloat, toPan targetPan: CGPoint, animated: Bool) {
+        let shouldAnimate = animated && (store?.animationsEnabled ?? true) && bounds.width > 20 && bounds.height > 20
+        guard shouldAnimate else {
+            cancelZoomAnimation()
+            zoomMultiplier = targetZoom
+            pan = targetPan
+            if targetZoom > 1.35 {
+                upgradeToFullResolutionIfNeeded()
+            }
+            needsDisplay = true
+            return
+        }
+
+        if targetZoom > 1.35 {
+            upgradeToFullResolutionIfNeeded()
+        }
+
+        zoomAnimation = ZoomPanAnimation(
+            startZoom: max(zoomMultiplier, 0.01),
+            targetZoom: max(targetZoom, 0.01),
+            startPan: pan,
+            targetPan: targetPan,
+            startTime: CACurrentMediaTime(),
+            duration: zoomAnimationDuration
+        )
+        if zoomAnimationTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.stepZoomAnimation()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            zoomAnimationTimer = timer
+        }
+    }
+
+    private func stepZoomAnimation() {
+        guard let anim = zoomAnimation else {
+            cancelZoomAnimation()
+            return
+        }
+        let rawT = (CACurrentMediaTime() - anim.startTime) / max(anim.duration, 0.001)
+        if rawT >= 1.0 {
+            zoomMultiplier = anim.targetZoom
+            pan = anim.targetPan
+            cancelZoomAnimation()
+            needsDisplay = true
+            return
+        }
+        let t = min(max(rawT, 0.0), 1.0)
+        let u = CGFloat(1.0 - pow(1.0 - t, 3.0))
+
+        let logStart = log(Double(anim.startZoom))
+        let logTarget = log(Double(anim.targetZoom))
+        let currZoom = CGFloat(exp(logStart * (1.0 - Double(u)) + logTarget * Double(u)))
+
+        let startRelX = anim.startPan.x / anim.startZoom
+        let startRelY = anim.startPan.y / anim.startZoom
+        let targetRelX = anim.targetPan.x / anim.targetZoom
+        let targetRelY = anim.targetPan.y / anim.targetZoom
+
+        zoomMultiplier = currZoom
+        pan = CGPoint(
+            x: (startRelX + (targetRelX - startRelX) * u) * currZoom,
+            y: (startRelY + (targetRelY - startRelY) * u) * currZoom
+        )
+        needsDisplay = true
+    }
+
+    private func clampedPan(_ candidate: CGPoint, forZoom targetZoom: CGFloat) -> CGPoint {
+        guard let image = cgImage else { return candidate }
+        let scale = fitScale(for: image) * targetZoom
+        let drawnW = CGFloat(image.width) * scale
+        let drawnH = CGFloat(image.height) * scale
+        let maxOffsetX = max((drawnW - bounds.width) * 0.5 + 48, 0)
+        let maxOffsetY = max((drawnH - bounds.height) * 0.5 + 48, 0)
+        return CGPoint(
+            x: min(max(candidate.x, -maxOffsetX), maxOffsetX),
+            y: min(max(candidate.y, -maxOffsetY), maxOffsetY)
+        )
+    }
+
+    private func resetToFit(animated: Bool = true) {
         previewRotationDegrees = 0.0
         rawPreviewRotationDegrees = 0.0
         lastRotateSnappedCardinal = nil
         isRotatingPreview = false
         activeRotateHUDDegrees = nil
         activeRotateHUDIsSnapped = false
-        needsDisplay = true
+        animateZoomAndPan(toZoom: 1.0, toPan: .zero, animated: animated)
     }
 
     private func applyZoom(factor: CGFloat, at viewPoint: CGPoint) {
         guard factor.isFinite, factor > 0 else { return }
+        cancelZoomAnimation()
         let oldZoom = zoomMultiplier
         let newZoom = min(max(oldZoom * factor, minZoomMult), maxZoomMult)
         let ratio = newZoom / max(oldZoom, 0.0001)
@@ -410,28 +551,30 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
     }
 
     private func clampPan() {
-        guard let image = cgImage else { return }
-        let scale = fitScale(for: image) * zoomMultiplier
-        let drawnW = CGFloat(image.width) * scale
-        let drawnH = CGFloat(image.height) * scale
-        let maxOffsetX = max((drawnW - bounds.width) * 0.5 + 48, 0)
-        let maxOffsetY = max((drawnH - bounds.height) * 0.5 + 48, 0)
-        pan.x = min(max(pan.x, -maxOffsetX), maxOffsetX)
-        pan.y = min(max(pan.y, -maxOffsetY), maxOffsetY)
+        pan = clampedPan(pan, forZoom: zoomMultiplier)
     }
 
     private func toggle100PercentOrFit(at viewPoint: CGPoint) {
-        if !isFitted {
-            resetToFit()
+        let effectiveZoom = zoomAnimation?.targetZoom ?? zoomMultiplier
+        if effectiveZoom > 1.02 {
+            resetToFit(animated: true)
             return
         }
         guard let image = cgImage else { return }
         let backingScale = window?.backingScaleFactor ?? 2.0
         let fitS = fitScale(for: image)
         let actualPixelScale = 1.0 / max(backingScale, 1.0)
-        let targetMult = max(actualPixelScale / max(fitS, 0.001), 2.2)
-        let factor = min(targetMult, maxZoomMult) / max(zoomMultiplier, 0.001)
-        applyZoom(factor: factor, at: viewPoint)
+        let targetZoom = min(max(actualPixelScale / max(fitS, 0.001), 2.2), maxZoomMult)
+
+        let ratio = targetZoom / max(zoomMultiplier, 0.001)
+        let relX = viewPoint.x - bounds.midX
+        let relY = viewPoint.y - bounds.midY
+        let rawTargetPan = CGPoint(
+            x: relX - (relX - pan.x) * ratio,
+            y: relY - (relY - pan.y) * ratio
+        )
+        let finalPan = clampedPan(rawTargetPan, forZoom: targetZoom)
+        animateZoomAndPan(toZoom: targetZoom, toPan: finalPan, animated: true)
     }
 
     // MARK: - Eyedropper Sampling
@@ -592,6 +735,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
                     swipeConsumedInGesture = false
                 }
             } else {
+                cancelZoomAnimation()
                 pan.x += event.scrollingDeltaX
                 pan.y += event.scrollingDeltaY
                 clampPan()
@@ -599,6 +743,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             }
         } else {
             if event.modifierFlags.contains(.shift) && !isFitted {
+                cancelZoomAnimation()
                 pan.x += event.scrollingDeltaX
                 pan.y += event.scrollingDeltaY
                 clampPan()
@@ -675,7 +820,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         return .copy
     }
 
-    private func beginImageDragSession(at pt: CGPoint, startEvent: NSEvent, activeItem: MediaItem) {
+    private func beginImageDragSession(at pt: CGPoint, dragEvent: NSEvent, activeItem: MediaItem) {
         let itemsToDrag: [MediaItem]
         if let store, store.selectedItemIDs.contains(activeItem.id), !store.selectedItems.isEmpty {
             itemsToDrag = store.selectedItems
@@ -696,6 +841,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
 
         let draggingItem = NSDraggingItem(pasteboardWriter: pbItem)
         let preview = CanvasDrawingHelpers.makeDragPreviewImage(from: cgImage, count: itemsToDrag.count)
+        // Center dragFrame strictly on current cursor `pt` matching `dragEvent` -> 0px cursor offset
         let dragFrame = CGRect(
             x: pt.x - preview.size.width * 0.5,
             y: pt.y - preview.size.height * 0.5,
@@ -704,7 +850,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         )
         draggingItem.setDraggingFrame(dragFrame, contents: preview)
 
-        beginDraggingSession(with: [draggingItem], event: startEvent, source: self)
+        beginDraggingSession(with: [draggingItem], event: dragEvent, source: self)
     }
 
     // MARK: - Mouse Events
@@ -772,12 +918,12 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             return
         }
 
-        // When fitted: drag past 4pt hysteresis starts a native NSDraggingSession
-        if isFitted, !didStartDragSession, let startEvent = dragOutStartEvent, let item = currentItem {
+        // When fitted: drag past 4pt hysteresis starts a native NSDraggingSession using CURRENT event (0px offset)
+        if isFitted, !didStartDragSession, dragOutStartEvent != nil, let item = currentItem {
             if hypot(pt.x - dragOutStartPoint.x, pt.y - dragOutStartPoint.y) >= dragHysteresisPt {
                 didStartDragSession = true
                 dragOutStartEvent = nil
-                beginImageDragSession(at: pt, startEvent: startEvent, activeItem: item)
+                beginImageDragSession(at: pt, dragEvent: event, activeItem: item)
             }
             return
         }
@@ -785,6 +931,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         guard isPanning else { return }
         if !panDidExceedThreshold {
             guard hypot(pt.x - panStartPoint.x, pt.y - panStartPoint.y) >= dragHysteresisPt else { return }
+            cancelZoomAnimation()
             panDidExceedThreshold = true
             pan.x += pt.x - panStartPoint.x
             pan.y += pt.y - panStartPoint.y

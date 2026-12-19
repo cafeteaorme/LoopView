@@ -2,35 +2,35 @@
 
 All notable changes to **LoopView** are documented in this file.
 
-## [1.4.0] - 2026-12-19
+## [1.5.0] - 2026-12-19
 
 ### Added
-- **One-Click macOS Default Image Viewer (`DefaultViewerService`, `SettingsView`, `Info.plist`)**:
-  - Added `Settings -> General -> Default Image Viewer` with live status pill, **Set as Default Image Viewer** (`NSWorkspace.shared.setDefaultApplication` across JPEG/PNG/WebP/HEIC/AVIF/GIF/TIFF/BMP/RAW), and **Restore System Preview** (`/System/Applications/Preview.app`).
-  - Expanded `MediaItem.isSupportedImage` via `UTType.conforms(to: .image)` + `CGImageSourceCopyTypeIdentifiers()` (supporting `jp2`, `jxl`, `exr`, `tga`, `ico`, `icns`, `jfif`, `jpe`, `rw2`, `pef`, `srw`, `nrw`, `3fr`, `svg`, etc. while excluding non-image documents).
-  - Upgraded `Info.plist` with `LSHandlerRank = Default`, `UTImportedTypeDeclarations` for `public.cbz`, and native Desktop/Documents/Downloads/Removable Volumes usage descriptions.
-- **Apple-Grade Fluid Motion & Non-Blocking Loading States (`UI/**`, `Canvas/**`)**:
-  - Added `@Namespace` `matchedGeometryEffect` sliding capsule pills across Top Toolbar Mode Switcher, Browser Layout Switcher, Settings Tabs, and Help Guide Tabs, plus spring press feedback (`0.96`) — all gated on `store.animationsEnabled`.
-  - Added `StudioShimmerPlaceholder` for loading thumbnails, animated non-blocking loading spinner in `SingleImageNSView` & `CompareViewportNSView`, non-blocking `isLoadingFolder` / `isCanvasImporting` loading pills, and instant Finder target-image preview while streaming large parent folders.
-- **Full Single & Multi-Image Drag-to-Canvas (`BrowserGridViews`, `SingleImageNSView`, `CanvasNSView`, `StudioTheme`)**:
-  - Added `NSDraggingSource` on `SingleImageNSView` (dragging fitted preview past 4pt carries dual `loopview-media-ids` + `.fileURL` with stacked thumbnail + count badge preview) and enabled `CanvasNSView` to receive both internal drags and Finder URLs.
-  - Isolated `CanvasDropDockView` with auto-expand & magnetic cyan glow on drag hover without re-rendering the thumbnail grid.
-- **10-Language Localization Expansion**:
-  - Expanded all 10 locale dictionaries from 365 to **377 keys** (+12 v1.4.0 keys, 100% parity, 0 UI Emoji) and updated all 10 Showcase READMEs.
+- **Canvas Borderless Pure Fullscreen Mode (`AppStore`, `MainWindowView`, `CanvasWorkspaceView`, `CanvasNSView`, `LoopViewApp`)**:
+  - Toggle edge-to-edge pure fullscreen Canvas via `Cmd+Shift+F` (`ShortcutAction.toggleCanvasPureFullscreen`), Canvas floating pill button, or View Menu; syncs native macOS fullscreen and hides top toolbar, right Inspector, and bottom Canvas pill.
+  - Added a 22pt top-edge hover zone sliding down a translucent HUD pill (item count | live `CanvasZoomBadge` | `Exit Fullscreen (Esc)`) plus `Esc` exit and `NSWindow.didExitFullScreenNotification` sync.
+- **Recursive Subdirectory Scanner, Large-Folder Guard & Streaming Batches (`FolderScannerService`, `AppStore`, `MainWindowView`)**:
+  - Lightweight metadata-only recursive scanning (skips hidden files and macOS `.app`/package bundles, zero pixel decoding) with Browser (`500` images / `2 GB`) and Canvas (`60` images / `500 MB`) thresholds.
+  - Added `LargeFolderGuardSheet` (`pendingLargeFolderAlert`) allowing **Load All**, **Top-Level Only**, **Load First K**, or **Cancel**, plus cooperative streaming (first 60 items immediately, then 150-item batches) so massive folders open instantaneously.
+- **Decoupled High-Frequency State & 4-Way Bounded Decode Pool (`LiveStateObjects`, `ImageLoaderService`)**:
+  - Split `LiveHUDState` (zoom %, loading/import pills, toasts) and `InspectorLiveState` (picked color, EXIF metadata, RGB histogram) out of `AppStore.objectWillChange` so zoom/pan, eyedropper hover, and toast animations re-render only leaf HUD/Inspector views with zero full-window rebuilds.
+  - Added `AsyncConcurrencyLimiter(limit: 4)` actor bounding background thumbnail decodes so large grids never starve UI clicks.
+- **Canvas Interactive Fast-LOD & 200ms Cursor-Anchored Double-Click Zoom (`CanvasNSView`, `SingleImageNSView`, `CompareViewportNSView`)**:
+  - Added `isInteractivelyNavigating` + 80ms settle timer in `CanvasNSView` serving cached LOD bitmaps during pan/zoom/drag and sharpening cleanly after settle.
+  - Upgraded `SingleImageNSView` & `CompareViewportNSView` double-click 100%/Fit and Reset View to smooth 200ms cubic ease-out cursor-anchored log-zoom animations (gated on `store.animationsEnabled`).
+- **Color Tag Filter "None" (`BrowserColorFilter`, `BrowserView`)**:
+  - Added explicit `All` / `None` (untagged-only `nosign`) / 6-color filter row with full `22×22` `.contentShape(Rectangle())` hit targets.
+- **10-Language Localization & READMEs**:
+  - Expanded all 10 locale dictionaries from 377 to **396 keys** (+19 v1.5.0 keys, 100% parity, 0 UI Emoji) and updated all 10 Showcase READMEs.
 
 ### Fixed
-- **Zero System Beeps (`NSBeep` Eliminated)**:
-  - Consumed unhandled non-command/non-control keys in `CanvasNSView`, `SingleImageNSView`, and `CompareViewportNSView`; mapped `Esc` in Browser preview to collapse expanded view; implemented `copy(_:)` & `selectAll(_:)`.
-  - Exempted only editable `NSTextView` in key monitor so clicking Inspector metadata never breaks shortcuts or beeps; consumed matched bound shortcuts unconditionally.
-  - Replaced `.sheet(isPresented: $store.showCropSheet)` with `.sheet(item: $store.cropTargetItem)` so a zero-content blocking sheet can never freeze clicks or beep.
-- **Zero Main-Thread Freeze & GPU-Fast Rendering**:
-  - Replaced expensive per-frame CPU Gaussian `ctx.setShadow(blur:)` across all 3 AppKit views with zero-blur 2-pass studio framing; added strict dirty-checks in `syncFromStore`; stopped 120Hz `board.viewport` publish storms; added bounded 180 MB / 72-entry LRU `CanvasNSView.imageCache` + 30s negative failure cache.
-  - Switched `ImageLoaderService.prefetchAround` to cooperative cancellable screen-sized (`1600px`, concurrency `<= 2`) prefetching, off-main-thread disk cache hashing, and alpha-preserving grayscale conversion.
-  - Throttled `UpdateService` download progress (`>= 1%` / 10 Hz) and stopped forwarding `updateService.objectWillChange` into `AppStore`.
-  - Moved `ReviewStore` JSON persistence to a 150ms debounced background serial queue with batch APIs (`setStatus/setRating/setColorTag(_:forIDs:)`), plus background `SessionStore` & `Cmd+S` board saves, cached `CanvasItem.fileSize`, hidden-Inspector skip, and detached Canvas import I/O.
-  - Fixed `marqueeDragGesture` stealing thumbnail `.onDrag`, eliminated `PreferenceKey` scroll loops, quantized thumbnail decode buckets, and kept persistent `SingleImageViewRepresentable` / `BrowserView` / `CanvasWorkspaceView` instances across switches.
-- **Safety & Edge Cases**:
-  - Prevented `Cmd+Delete` in Canvas mode from trashing Browser files; fixed `ActiveWindowTracker` multi-window Finder open routing; fixed `BatchExportSheet` Cancel to cancel the running export `Task`; locked `CanvasNSView.rotate` targets on gesture `.began`; added `ArchiveService` mtime/size cache invalidation, encryption detection, and GB18030/CP437 filename fallback.
+- **100% Full-Area Hit Targets & Zero-Lag Mode Switching**: Fixed `StudioPressButtonStyle` to apply `.contentShape(Rectangle())` on the outer unscaled frame, audited every `.buttonStyle(.plain)` / tab / sidebar / dock / modal button across the app for full-area `.contentShape(Rectangle())`, and removed blocking root `withAnimation` on workspace tab switches.
+- **True Sleep / Hide for Inactive AppKit Views**: Added `isActive` + `setActiveMode(_:)` across `CanvasNSView`, `SingleImageNSView`, and `CompareViewportNSView` (`isHidden = true`, invalidating timers & tracking areas when hidden so inactive tabs consume 0% CPU and never steal cursors/events).
+- **0px Drag-to-Cursor Alignment**: Passed the current `mouseDragged` event to `SingleImageNSView.beginDraggingSession` with symmetrically centered `96×96` preview + tightened `DragThumbnailPreviewView` (`88×68`).
+
+## [1.4.0] - 2026-12-19
+
+### Added & Fixed
+- One-click **Default macOS Image Viewer** (`DefaultViewerService`, `LSHandlerRank = Default`, expanded ImageIO/UTType support), zero system beeps (`NSBeep` eliminated across all AppKit views/key monitor/Crop `.sheet(item:)`), GPU-fast zero-blur framing, bounded 180 MB LRU Canvas cache, off-main-thread `ReviewStore`/`SessionStore`/`Cmd+S`/Canvas import I/O, `SingleImageNSView` drag source + auto-expanding `CanvasDropDockView`, `matchedGeometryEffect` sliding pills, shimmer & loading states, and `Cmd+Delete` Canvas safety fix.
 
 ## [1.3.0] - 2026-12-19
 
@@ -45,7 +45,7 @@ All notable changes to **LoopView** are documented in this file.
 ## [1.1.0] - 2026-12-19
 
 ### Added
-- Customizable 28-action Shortcut Engine (`ShortcutManager`), 3-tab User Guide & Dynamic Shortcuts Cheat Sheet (`HelpGuideView`), self-hosted `cafeteaorme/LoopView` GitHub Releases auto-updater with SHA256 verification, 180ms smooth double-click zoom-fit/restore, 220ms two-finger double-tap remove, hover mini action pill, Canvas Quick Peek, multi-window workspaces (`Cmd+N`), session persistence, and ~200 MB LRU disk thumbnail cache.
+- Customizable Shortcut Engine (`ShortcutManager`), 3-tab User Guide & Dynamic Shortcuts Cheat Sheet (`HelpGuideView`), self-hosted `cafeteaorme/LoopView` GitHub Releases auto-updater with SHA256 verification, 180ms smooth double-click zoom-fit/restore, 220ms two-finger double-tap remove, hover mini action pill, Canvas Quick Peek, multi-window workspaces (`Cmd+N`), session persistence, and ~200 MB LRU disk thumbnail cache.
 
 ## [1.0.0] - 2026-12-19
 

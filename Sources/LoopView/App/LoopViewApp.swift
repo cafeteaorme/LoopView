@@ -502,6 +502,14 @@ struct LoopViewCommands: Commands {
                 }
             }
             .keyboardShortcut("0", modifiers: [.command])
+
+            Button(l10n.t("canvas.toolbar.pureFullscreen")) {
+                if store.workspaceMode != .canvas {
+                    store.workspaceMode = .canvas
+                }
+                store.toggleCanvasPureFullscreen()
+            }
+            .keyboardShortcut("f", modifiers: [.command, .shift])
         }
 
         CommandMenu(l10n.t("menu.review")) {

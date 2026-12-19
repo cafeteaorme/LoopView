@@ -4,11 +4,13 @@ import SwiftUI
 /// Collapsible right studio inspector (~284pt) showing RGB Histogram, File & EXIF details, live Color Picker, Review controls, and Quick Edit actions.
 public struct InspectorPanelView: View {
     @ObservedObject public var store: AppStore
+    @ObservedObject private var inspectorState: InspectorLiveState
     @ObservedObject private var l10n: L10n
     @Environment(\.colorScheme) private var scheme
 
     public init(store: AppStore) {
         self.store = store
+        self._inspectorState = ObservedObject(wrappedValue: store.inspectorState)
         self._l10n = ObservedObject(wrappedValue: store.l10n)
     }
 
@@ -26,6 +28,7 @@ public struct InspectorPanelView: View {
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -74,7 +77,7 @@ public struct InspectorPanelView: View {
 
     private var histogramSection: some View {
         inspectorCard(title: l10n.t("inspector.section.histogram")) {
-            RGBHistogramView(histogram: store.activeHistogram)
+            RGBHistogramView(histogram: inspectorState.activeHistogram)
                 .frame(height: 86)
         }
     }
@@ -84,7 +87,7 @@ public struct InspectorPanelView: View {
     private var colorPickerSection: some View {
         inspectorCard(title: l10n.t("inspector.section.colorPicker")) {
             VStack(alignment: .leading, spacing: 8) {
-                if let picked = store.pickedColor {
+                if let picked = inspectorState.pickedColor {
                     HStack(spacing: 10) {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .fill(Color(nsColor: picked.nsColor))
@@ -145,6 +148,7 @@ public struct InspectorPanelView: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1)
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -174,6 +178,7 @@ public struct InspectorPanelView: View {
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                                         .strokeBorder(isActive ? StudioTheme.statusColor(for: status).opacity(0.5) : StudioTheme.subtleBorder(scheme), lineWidth: 1)
                                 )
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(l10n.t(status.localizationKey))
@@ -192,33 +197,37 @@ public struct InspectorPanelView: View {
                                 .foregroundStyle(filled ? StudioTheme.maybeAmber : Color.secondary.opacity(0.45))
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 24)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
 
                 // Color tags
-                HStack(spacing: 7) {
+                HStack(spacing: 6) {
                     ForEach(ColorTag.allCases) { tag in
                         let isSelected = item.review.colorTag == tag
                         Button {
                             store.setColorTag(tag)
                         } label: {
-                            if tag == .none {
-                                Image(systemName: "nosign")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(isSelected ? .primary : .tertiary)
-                                    .frame(width: 17, height: 17)
-                            } else {
-                                Circle()
-                                    .fill(StudioTheme.swiftUIColor(for: tag))
-                                    .frame(width: 15, height: 15)
-                                    .overlay(
-                                        Circle()
-                                            .strokeBorder(Color.white, lineWidth: isSelected ? 2 : 0)
-                                    )
-                                    .scaleEffect(isSelected ? 1.15 : 1.0)
+                            ZStack {
+                                if tag == .none {
+                                    Image(systemName: "nosign")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(isSelected ? .primary : .tertiary)
+                                } else {
+                                    Circle()
+                                        .fill(StudioTheme.swiftUIColor(for: tag))
+                                        .frame(width: 15, height: 15)
+                                        .overlay(
+                                            Circle()
+                                                .strokeBorder(Color.white, lineWidth: isSelected ? 2 : 0)
+                                        )
+                                        .scaleEffect(isSelected ? 1.15 : 1.0)
+                                }
                             }
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(l10n.t(tag.localizationKey))
@@ -278,6 +287,7 @@ public struct InspectorPanelView: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1)
                 )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(tooltip)
@@ -304,6 +314,7 @@ public struct InspectorPanelView: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1)
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -311,7 +322,7 @@ public struct InspectorPanelView: View {
     // MARK: - File & EXIF Details
 
     private func fileDetailsSection(item: MediaItem) -> some View {
-        let meta = store.activeMetadata
+        let meta = inspectorState.activeMetadata
         return inspectorCard(title: l10n.t("inspector.section.file")) {
             VStack(spacing: 6) {
                 metaRow(l10n.t("inspector.field.name"), item.name)
@@ -339,7 +350,7 @@ public struct InspectorPanelView: View {
 
     @ViewBuilder
     private var exifSection: some View {
-        if let meta = store.activeMetadata, hasEXIFData(meta) {
+        if let meta = inspectorState.activeMetadata, hasEXIFData(meta) {
             inspectorCard(title: l10n.t("inspector.section.exif")) {
                 VStack(spacing: 6) {
                     if let cam = meta.formattedCamera {

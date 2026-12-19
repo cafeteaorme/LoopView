@@ -409,9 +409,9 @@ internal enum CanvasDrawingHelpers {
             return out
         }
 
-        // Stacked back card when dragging multiple selected items
+        // Stacked back card when dragging multiple selected items (centered symmetrically in 96x96)
         if count > 1 {
-            let backRect = CGRect(x: 14, y: 14, width: 68, height: 68)
+            let backRect = CGRect(x: 16, y: 16, width: 68, height: 68)
             let backPath = NSBezierPath(roundedRect: backRect, xRadius: 10, yRadius: 10)
             NSColor(calibratedRed: 0.16, green: 0.18, blue: 0.24, alpha: 0.85).setFill()
             backPath.fill()
@@ -420,7 +420,7 @@ internal enum CanvasDrawingHelpers {
             backPath.stroke()
         }
 
-        let cardRect = CGRect(x: 8, y: 8, width: 72, height: 72)
+        let cardRect = CGRect(x: 12, y: 12, width: 72, height: 72)
         let cardPath = NSBezierPath(roundedRect: cardRect, xRadius: 10, yRadius: 10)
         NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.16, alpha: 0.95).setFill()
         cardPath.fill()

@@ -33,7 +33,12 @@ public final class AppStore: ObservableObject {
     public let sessionStore: SessionStore
     public let soundService: SoundEffectService
     public let defaultViewerService: DefaultViewerService
+    public let folderScanner: FolderScannerService
     public let isPrimaryWindow: Bool
+
+    // MARK: - Decoupled High-Frequency Live State (Never forwarded into AppStore.objectWillChange)
+    public let hudState = LiveHUDState()
+    public let inspectorState = InspectorLiveState()
 
     // MARK: - Workspace & Browser State
     @Published public var workspaceMode: AppWorkspaceMode = .browser {
@@ -41,12 +46,17 @@ public final class AppStore: ObservableObject {
             if workspaceMode != oldValue {
                 if workspaceMode != .canvas {
                     canvasQuickPeekItemID = nil
+                    if isCanvasPureFullscreen {
+                        isCanvasPureFullscreen = false
+                    }
                 }
                 refreshActiveInspectorData()
                 scheduleSessionSave()
             }
         }
     }
+    @Published public var isCanvasPureFullscreen: Bool = false
+    @Published public var pendingLargeFolderAlert: FolderScanSummary?
     @Published public var currentContainerURL: URL? {
         didSet {
             if currentContainerURL != oldValue {
@@ -69,15 +79,19 @@ public final class AppStore: ObservableObject {
     }
     @Published public var isSinglePreviewExpanded: Bool = false
     @Published public var isLoadingFolder: Bool = false
-    @Published public var isCanvasImporting: Bool = false
-    @Published public var loadingMessage: String?
 
     // MARK: - Filters & Sort
     @Published public var filterStatus: BrowserFilterStatus = .all { didSet { applyFilters() } }
     @Published public var filterMinRating: Int = 0 { didSet { applyFilters() } }
-    @Published public var filterColorTag: ColorTag = .none { didSet { applyFilters() } }
+    @Published public var filterColor: BrowserColorFilter = .all { didSet { applyFilters() } }
     @Published public var searchQuery: String = "" { didSet { applyFilters() } }
     @Published public var sortOrder: BrowserSortOrder = .nameAsc { didSet { applyFilters() } }
+
+    /// Backward-compatible bridge for legacy callers/tests (`ColorTag.none` maps to `.all`).
+    public var filterColorTag: ColorTag {
+        get { filterColor.colorTag ?? .none }
+        set { filterColor = BrowserColorFilter(legacyTag: newValue) }
+    }
 
     // MARK: - Inspector, View Flags & Modals
     @Published public var showInspector: Bool = true {
@@ -118,15 +132,55 @@ public final class AppStore: ObservableObject {
     @Published public var showAboutUpdateSheet: Bool = false
     @Published public var isGrayscalePreview: Bool = false
     @Published public var isColorPickerActive: Bool = false
-    @Published public var pickedColor: PickedColor?
-    @Published public var activeMetadata: ImageMetadata?
-    @Published public var activeHistogram: ImageHistogram = .empty
     @Published public var settings: AppSettings
-    @Published public var toastMessage: String?
-    @Published public var toastCanUndo: Bool = false
-    @Published public var toastUndoLabel: String?
-    public var toastUndoAction: (() -> Void)?
     @Published public var errorMessage: String?
+
+    // Backward-compatible computed delegates into decoupled `hudState` & `inspectorState`
+    // (mutations never trigger `AppStore.objectWillChange`).
+    public var isCanvasImporting: Bool {
+        get { hudState.isCanvasImporting }
+        set { hudState.isCanvasImporting = newValue }
+    }
+    public var loadingMessage: String? {
+        get { hudState.loadingMessage }
+        set { hudState.loadingMessage = newValue }
+    }
+    public var toastMessage: String? {
+        get { hudState.toastMessage }
+        set { hudState.toastMessage = newValue }
+    }
+    public var toastCanUndo: Bool {
+        get { hudState.toastCanUndo }
+        set { hudState.toastCanUndo = newValue }
+    }
+    public var toastUndoLabel: String? {
+        get { hudState.toastUndoLabel }
+        set { hudState.toastUndoLabel = newValue }
+    }
+    public var toastUndoAction: (() -> Void)? {
+        get { hudState.toastUndoAction }
+        set { hudState.toastUndoAction = newValue }
+    }
+    public var canvasZoomPercent: Int {
+        get { hudState.canvasZoomPercent }
+        set { hudState.canvasZoomPercent = newValue }
+    }
+    public var compareZoomPercent: Int {
+        get { hudState.compareZoomPercent }
+        set { hudState.compareZoomPercent = newValue }
+    }
+    public var pickedColor: PickedColor? {
+        get { inspectorState.pickedColor }
+        set { inspectorState.pickedColor = newValue }
+    }
+    public var activeMetadata: ImageMetadata? {
+        get { inspectorState.activeMetadata }
+        set { inspectorState.activeMetadata = newValue }
+    }
+    public var activeHistogram: ImageHistogram {
+        get { inspectorState.activeHistogram }
+        set { inspectorState.activeHistogram = newValue }
+    }
 
     // MARK: - Canvas State
     @Published public var board: CanvasBoardDocument = CanvasBoardDocument()
@@ -138,7 +192,6 @@ public final class AppStore: ObservableObject {
             }
         }
     }
-    @Published public var canvasZoomPercent: Int = 100
     @Published public var canvasFitSceneTrigger: Int = 0
     @Published public var canvasResetZoomTrigger: Int = 0
     @Published public var canvasQuickPeekItemID: UUID?
@@ -156,7 +209,6 @@ public final class AppStore: ObservableObject {
     @Published public var compareRightItem: MediaItem?
     @Published public var compareLayoutMode: CompareLayoutMode = .sideBySide
     @Published public var compareCurtainPosition: Double = 0.5
-    @Published public var compareZoomPercent: Int = 100
     @Published public var compareResetViewTrigger: Int = 0
 
     // MARK: - Internals
@@ -264,6 +316,7 @@ public final class AppStore: ObservableObject {
         sessionStore: SessionStore = .shared,
         soundService: SoundEffectService? = nil,
         defaultViewerService: DefaultViewerService? = nil,
+        folderScanner: FolderScannerService = .shared,
         isPrimaryWindow: Bool = false
     ) {
         let resolvedL10n = l10n ?? L10n.shared
@@ -286,6 +339,7 @@ public final class AppStore: ObservableObject {
         self.sessionStore = sessionStore
         self.soundService = resolvedSoundService
         self.defaultViewerService = resolvedDefaultViewerService
+        self.folderScanner = folderScanner
         self.isPrimaryWindow = isPrimaryWindow
         self.settings = resolvedSettingsStore.settings
 
@@ -320,6 +374,23 @@ public final class AppStore: ObservableObject {
     public func openCropSheet(for item: MediaItem? = nil) {
         guard let target = item ?? inspectedMediaItem ?? activeItem else { return }
         cropTargetItem = target
+    }
+
+    public func toggleCanvasPureFullscreen() {
+        if isCanvasPureFullscreen {
+            isCanvasPureFullscreen = false
+        } else {
+            if workspaceMode != .canvas {
+                workspaceMode = .canvas
+            }
+            isCanvasPureFullscreen = true
+        }
+    }
+
+    public func exitCanvasPureFullscreen() {
+        if isCanvasPureFullscreen {
+            isCanvasPureFullscreen = false
+        }
     }
 
     // MARK: - Settings Forwarding
@@ -506,17 +577,18 @@ public final class AppStore: ObservableObject {
         let isDifferentContainer = currentContainerURL?.standardizedFileURL != folderURL.standardizedFileURL
         isLoadingFolder = true
         loadingMessage = l10n.t("browser.loading")
-        currentContainerURL = folderURL
-        isArchiveContainer = false
         errorMessage = nil
         if switchMode {
             workspaceMode = .browser
         }
-        recordRecentContainer(folderURL)
 
-        // Instant single-image preview when opening a specific image (e.g. Finder double-click)
-        // while the full parent directory enumerates and probes on a background thread.
+        // Fast path when opening a specific image (e.g. Finder double-click):
+        // show the target image immediately and scan parent top-level without triggering a large-folder modal.
         if let targetURL = selectFileURL, MediaItem.isSupportedImage(url: targetURL) {
+            currentContainerURL = folderURL
+            isArchiveContainer = false
+            recordRecentContainer(folderURL)
+
             let source = MediaSource.file(targetURL)
             let seed = MediaItem(
                 source: source,
@@ -530,41 +602,193 @@ public final class AppStore: ObservableObject {
             selectedItemIDs = [seed.id]
             activeItemID = seed.id
             selectionAnchorID = seed.id
-        } else if isDifferentContainer {
-            allItems = []
-            filteredItems = []
-            selectedItemIDs = []
-            activeItemID = nil
-            selectionAnchorID = nil
+
+            let scanner = folderScanner
+            containerLoadTask = Task.detached(priority: .userInitiated) { [weak self] in
+                let entries = scanner.scanTopLevelOnly(at: folderURL)
+                guard !Task.isCancelled else { return }
+                await self?.streamScannedEntriesIntoBrowser(
+                    entries,
+                    rootURL: folderURL,
+                    selectFileURL: targetURL,
+                    isDifferentContainer: isDifferentContainer,
+                    loadToken: loadToken
+                )
+            }
+            return
         }
 
+        // Recursive scan path with large-folder guard (>500 images or >2 GB)
+        let scanner = folderScanner
+        containerLoadTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let summary = scanner.scanFolder(
+                at: folderURL,
+                targetMode: .browser,
+                selectFileURL: nil,
+                switchMode: switchMode
+            )
+            guard !Task.isCancelled else { return }
+
+            if summary.exceedsThreshold {
+                await MainActor.run { [weak self] in
+                    guard let self, self.containerLoadToken == loadToken else { return }
+                    self.isLoadingFolder = false
+                    if !self.isCanvasImporting {
+                        self.loadingMessage = nil
+                    }
+                    self.pendingLargeFolderAlert = summary
+                }
+                return
+            }
+
+            await MainActor.run { [weak self] in
+                guard let self, self.containerLoadToken == loadToken else { return }
+                self.currentContainerURL = folderURL
+                self.isArchiveContainer = false
+                self.recordRecentContainer(folderURL)
+                if isDifferentContainer {
+                    self.allItems = []
+                    self.filteredItems = []
+                    self.selectedItemIDs = []
+                    self.activeItemID = nil
+                    self.selectionAnchorID = nil
+                }
+            }
+
+            await self?.streamScannedEntriesIntoBrowser(
+                summary.recursiveEntries,
+                rootURL: folderURL,
+                selectFileURL: nil,
+                isDifferentContainer: isDifferentContainer,
+                loadToken: loadToken
+            )
+        }
+    }
+
+    /// Resolves a pending large-folder guard prompt for either Browser or Canvas target.
+    public func resolveLargeFolderAlert(_ choice: LargeFolderLoadChoice) {
+        guard let summary = pendingLargeFolderAlert else { return }
+        pendingLargeFolderAlert = nil
+
+        let chosenEntries: [ScannedImageEntry]
+        switch choice {
+        case .cancel:
+            return
+        case .loadAll:
+            chosenEntries = summary.recursiveEntries
+        case .topLevelOnly:
+            chosenEntries = summary.topLevelEntries
+        case .loadCapped(let limit):
+            chosenEntries = Array(summary.recursiveEntries.prefix(max(limit, 1)))
+        }
+
+        switch summary.targetMode {
+        case .browser:
+            containerLoadTask?.cancel()
+            containerLoadToken &+= 1
+            let loadToken = containerLoadToken
+            let isDifferentContainer = currentContainerURL?.standardizedFileURL != summary.rootURL.standardizedFileURL
+
+            isLoadingFolder = true
+            loadingMessage = l10n.t("browser.loading")
+            currentContainerURL = summary.rootURL
+            isArchiveContainer = false
+            if summary.switchMode {
+                workspaceMode = .browser
+            }
+            recordRecentContainer(summary.rootURL)
+            if isDifferentContainer {
+                allItems = []
+                filteredItems = []
+                selectedItemIDs = []
+                activeItemID = nil
+                selectionAnchorID = nil
+            }
+
+            containerLoadTask = Task.detached(priority: .userInitiated) { [weak self] in
+                await self?.streamScannedEntriesIntoBrowser(
+                    chosenEntries,
+                    rootURL: summary.rootURL,
+                    selectFileURL: summary.selectFileURL,
+                    isDifferentContainer: isDifferentContainer,
+                    loadToken: loadToken
+                )
+            }
+
+        case .canvas:
+            guard !chosenEntries.isEmpty else { return }
+            let mediaItems = chosenEntries.map { entry in
+                MediaItem(
+                    source: .file(entry.url),
+                    fileSize: entry.fileSize,
+                    modifiedDate: entry.modifiedDate
+                )
+            }
+            addMediaItemsToCanvas(
+                mediaItems,
+                at: summary.canvasWorldPoint,
+                switchToCanvas: false,
+                showFeedback: summary.showFeedback,
+                autoFit: summary.autoFitCanvas
+            )
+        }
+    }
+
+    /// Probes and streams scanned entries into Browser: first 60 immediately, then batches of 150 cooperatively.
+    private nonisolated func streamScannedEntriesIntoBrowser(
+        _ entries: [ScannedImageEntry],
+        rootURL: URL,
+        selectFileURL: URL?,
+        isDifferentContainer: Bool,
+        loadToken: UInt64
+    ) async {
         let reviewSnapshot = reviewStore
         let loader = imageLoader
-        containerLoadTask = Task.detached(priority: .userInitiated) {
-            let fm = FileManager.default
-            let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .isHiddenKey]
-            let rawURLs = (try? fm.contentsOfDirectory(
-                at: folderURL,
-                includingPropertiesForKeys: keys,
-                options: [.skipsHiddenFiles, .skipsPackageDescendants]
-            )) ?? []
+        let totalCount = entries.count
 
-            var loaded: [MediaItem] = []
-            loaded.reserveCapacity(rawURLs.count)
+        if entries.isEmpty {
+            await MainActor.run { [weak self] in
+                guard let self, self.containerLoadToken == loadToken else { return }
+                self.allItems = []
+                self.isLoadingFolder = false
+                if !self.isCanvasImporting {
+                    self.loadingMessage = nil
+                }
+                self.applyFilters()
+                self.selectedItemIDs = []
+                self.activeItemID = nil
+                self.selectionAnchorID = nil
+                if isDifferentContainer {
+                    self.compareLeftItem = nil
+                    self.compareRightItem = nil
+                }
+            }
+            return
+        }
 
-            for fileURL in rawURLs where MediaItem.isSupportedImage(url: fileURL) {
+        let firstBatchSize = 60
+        let subsequentBatchSize = 150
+        var offset = 0
+        var isFirstBatch = true
+
+        while offset < totalCount {
+            if Task.isCancelled { return }
+            let batchLimit = isFirstBatch ? firstBatchSize : subsequentBatchSize
+            let end = min(offset + batchLimit, totalCount)
+            var batch: [MediaItem] = []
+            batch.reserveCapacity(end - offset)
+
+            for idx in offset..<end {
                 if Task.isCancelled { return }
-                let values = try? fileURL.resourceValues(forKeys: Set(keys))
-                let size = Int64(values?.fileSize ?? 0)
-                let modDate = values?.contentModificationDate
-                let source = MediaSource.file(fileURL)
+                let entry = entries[idx]
+                let source = MediaSource.file(entry.url)
                 let review = reviewSnapshot.metadata(for: source)
                 let probedSize = loader.probePixelSize(for: source)
-                loaded.append(
+                batch.append(
                     MediaItem(
                         source: source,
-                        fileSize: size,
-                        modifiedDate: modDate,
+                        fileSize: entry.fileSize,
+                        modifiedDate: entry.modifiedDate,
                         pixelSize: probedSize,
                         review: review
                     )
@@ -572,42 +796,57 @@ public final class AppStore: ObservableObject {
             }
 
             if Task.isCancelled { return }
-            let finalLoaded = loaded
+            let committedBatch = batch
+            let loadedSoFar = end
+            let isDone = end >= totalCount
+            let firstBatchFlag = isFirstBatch
+
             await MainActor.run { [weak self] in
                 guard let self, self.containerLoadToken == loadToken else { return }
-                self.allItems = finalLoaded
-                self.isLoadingFolder = false
-                if !self.isCanvasImporting {
-                    self.loadingMessage = nil
+                if firstBatchFlag {
+                    self.allItems = committedBatch
+                } else {
+                    self.allItems.append(contentsOf: committedBatch)
                 }
+
+                if isDone {
+                    self.isLoadingFolder = false
+                    if !self.isCanvasImporting {
+                        self.loadingMessage = nil
+                    }
+                } else {
+                    self.loadingMessage = self.l10n.t("browser.streamingProgress", loadedSoFar, totalCount)
+                }
+
                 self.applyFilters()
 
-                if let targetURL = selectFileURL {
-                    let targetKey = MediaSource.file(targetURL).canonicalKey
-                    if self.filteredItems.contains(where: { $0.id == targetKey }) {
-                        self.selectedItemIDs = [targetKey]
-                        self.activeItemID = targetKey
-                        self.selectionAnchorID = targetKey
-                    } else if let first = self.filteredItems.first {
+                if firstBatchFlag || (isDone && selectFileURL != nil) {
+                    if let targetURL = selectFileURL {
+                        let targetKey = MediaSource.file(targetURL).canonicalKey
+                        if self.filteredItems.contains(where: { $0.id == targetKey }) {
+                            self.selectedItemIDs = [targetKey]
+                            self.activeItemID = targetKey
+                            self.selectionAnchorID = targetKey
+                        } else if self.activeItemID == nil, let first = self.filteredItems.first {
+                            self.selectedItemIDs = [first.id]
+                            self.activeItemID = first.id
+                            self.selectionAnchorID = first.id
+                        }
+                    } else if self.activeItemID == nil, let first = self.filteredItems.first {
                         self.selectedItemIDs = [first.id]
                         self.activeItemID = first.id
                         self.selectionAnchorID = first.id
                     }
-                } else if let first = self.filteredItems.first {
-                    self.selectedItemIDs = [first.id]
-                    self.activeItemID = first.id
-                    self.selectionAnchorID = first.id
-                } else {
-                    self.selectedItemIDs = []
-                    self.activeItemID = nil
-                    self.selectionAnchorID = nil
-                }
 
-                if isDifferentContainer || self.compareLeftItem == nil {
-                    self.compareLeftItem = self.filteredItems.first
-                    self.compareRightItem = self.filteredItems.count >= 2 ? self.filteredItems[1] : nil
+                    if firstBatchFlag && (isDifferentContainer || self.compareLeftItem == nil) {
+                        self.compareLeftItem = self.filteredItems.first
+                        self.compareRightItem = self.filteredItems.count >= 2 ? self.filteredItems[1] : nil
+                    }
                 }
             }
+
+            offset = end
+            isFirstBatch = false
         }
     }
 
@@ -900,7 +1139,7 @@ public final class AppStore: ObservableObject {
     public func resetFilters() {
         filterStatus = .all
         filterMinRating = 0
-        filterColorTag = .none
+        filterColor = .all
         searchQuery = ""
     }
 
@@ -920,8 +1159,15 @@ public final class AppStore: ObservableObject {
                 return false
             }
 
-            if filterColorTag != .none && item.review.colorTag != filterColorTag {
-                return false
+            switch filterColor {
+            case .all:
+                break
+            case .none:
+                if item.review.colorTag != .none { return false }
+            default:
+                if let targetTag = filterColor.colorTag, item.review.colorTag != targetTag {
+                    return false
+                }
             }
 
             if !query.isEmpty && !item.name.lowercased().contains(query) {
@@ -1310,6 +1556,7 @@ public final class AppStore: ObservableObject {
 
         let archive = archiveService
         let loader = imageLoader
+        let scanner = folderScanner
         let wasEmpty = board.items.isEmpty
         isCanvasImporting = true
         loadingMessage = l10n.t("canvas.importing")
@@ -1319,27 +1566,87 @@ public final class AppStore: ObservableObject {
             let fm = FileManager.default
             let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
 
-            for url in urls {
-                if MediaItem.isSupportedArchive(url: url) {
-                    if let entries = try? archive.listImageEntries(in: url) {
-                        for entry in entries {
-                            let source = MediaSource.archiveEntry(archiveURL: url, entryPath: entry.path)
-                            collected.append(MediaItem(source: source, name: entry.name, fileSize: Int64(entry.uncompressedSize)))
-                        }
-                    }
-                    continue
-                }
+            // Check if a single folder was dropped/selected -> scan recursively with canvas large-folder guard
+            if urls.count == 1 {
                 var isDir: ObjCBool = false
-                if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-                    let files = (try? fm.contentsOfDirectory(
-                        at: url,
-                        includingPropertiesForKeys: Array(keys),
-                        options: [.skipsHiddenFiles]
-                    )) ?? []
-                    for file in files.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending })
-                    where MediaItem.isSupportedImage(url: file) {
-                        let vals = try? file.resourceValues(forKeys: keys)
-                        let source = MediaSource.file(file)
+                if fm.fileExists(atPath: urls[0].path, isDirectory: &isDir), isDir.boolValue {
+                    let summary = scanner.scanFolder(
+                        at: urls[0],
+                        targetMode: .canvas,
+                        canvasWorldPoint: worldPoint,
+                        autoFitCanvas: autoFitIfEmptyOrRequested || wasEmpty,
+                        showFeedback: showFeedback
+                    )
+                    if summary.exceedsThreshold {
+                        await MainActor.run { [weak self] in
+                            guard let self else { return }
+                            self.isCanvasImporting = false
+                            if !self.isLoadingFolder {
+                                self.loadingMessage = nil
+                            }
+                            self.pendingLargeFolderAlert = summary
+                        }
+                        return
+                    }
+                    collected = summary.recursiveEntries.map { entry in
+                        let source = MediaSource.file(entry.url)
+                        let probed = loader.probePixelSize(for: source)
+                        return MediaItem(
+                            source: source,
+                            fileSize: entry.fileSize,
+                            modifiedDate: entry.modifiedDate,
+                            pixelSize: probed
+                        )
+                    }
+                }
+            }
+
+            if collected.isEmpty {
+                for url in urls {
+                    if MediaItem.isSupportedArchive(url: url) {
+                        if let entries = try? archive.listImageEntries(in: url) {
+                            for entry in entries {
+                                let source = MediaSource.archiveEntry(archiveURL: url, entryPath: entry.path)
+                                collected.append(MediaItem(source: source, name: entry.name, fileSize: Int64(entry.uncompressedSize)))
+                            }
+                        }
+                        continue
+                    }
+                    var isDir: ObjCBool = false
+                    if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                        let summary = scanner.scanFolder(
+                            at: url,
+                            targetMode: .canvas,
+                            canvasWorldPoint: worldPoint,
+                            autoFitCanvas: autoFitIfEmptyOrRequested || wasEmpty,
+                            showFeedback: showFeedback
+                        )
+                        if summary.exceedsThreshold {
+                            await MainActor.run { [weak self] in
+                                guard let self else { return }
+                                self.isCanvasImporting = false
+                                if !self.isLoadingFolder {
+                                    self.loadingMessage = nil
+                                }
+                                self.pendingLargeFolderAlert = summary
+                            }
+                            return
+                        }
+                        for entry in summary.recursiveEntries {
+                            let source = MediaSource.file(entry.url)
+                            let probed = loader.probePixelSize(for: source)
+                            collected.append(
+                                MediaItem(
+                                    source: source,
+                                    fileSize: entry.fileSize,
+                                    modifiedDate: entry.modifiedDate,
+                                    pixelSize: probed
+                                )
+                            )
+                        }
+                    } else if MediaItem.isSupportedImage(url: url) {
+                        let vals = try? url.resourceValues(forKeys: keys)
+                        let source = MediaSource.file(url)
                         let probed = loader.probePixelSize(for: source)
                         collected.append(
                             MediaItem(
@@ -1350,18 +1657,6 @@ public final class AppStore: ObservableObject {
                             )
                         )
                     }
-                } else if MediaItem.isSupportedImage(url: url) {
-                    let vals = try? url.resourceValues(forKeys: keys)
-                    let source = MediaSource.file(url)
-                    let probed = loader.probePixelSize(for: source)
-                    collected.append(
-                        MediaItem(
-                            source: source,
-                            fileSize: Int64(vals?.fileSize ?? 0),
-                            modifiedDate: vals?.contentModificationDate,
-                            pixelSize: probed
-                        )
-                    )
                 }
             }
 

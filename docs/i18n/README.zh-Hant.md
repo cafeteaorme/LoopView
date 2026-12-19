@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -55,18 +55,18 @@
 
 - **原生 AppKit 軌跡板手勢體驗**：雙指慣性流暢平移、游標定點開合縮放、**游標懸停雙指旋轉**（無須先點擊選取，於 `0° / 90° / 180° / 270°` 自動 `±3°` 磁吸對齊，按住 `Option` 可暫時關閉吸附），以及 180ms 緩動單指連點兩下縮放符合 ↔ 還原視角。
 - **流暢 120fps 非阻塞動態回饋**：在畫布圖片上雙指點兩下即可快速移出畫布（220ms 智慧分流，絕不刪除磁碟原檔，頂部支援一鍵還原）並帶有縮放淡出動畫；滑鼠懸停即現 `1:1` / `×` 迷你控制膠囊，按空白鍵開啟全解析度 **Quick Peek**。
-- **可攜式 `.looop` 畫布與檢閱器連動**：支援格狀排列、智慧緊湊排列、統一寬／高／視覺面積、儲存與開啟 `.looop` 畫布、視窗置頂（`T`）與滴管取色（`E`）；在畫布點選圖片時，右側檢閱器即時同步色階分佈圖、EXIF 與審片標籤。
+- **可攜式 `.looop` 畫布、純淨全螢幕（`⌘⇧F`）與檢閱器連動**：支援格狀排列、智慧緊湊排列、統一寬／高／視覺面積、無邊框 **純淨畫布全螢幕**（`⌘⇧F`，滑鼠移至頂部邊緣喚出極簡 HUD）、視窗置頂（`T`）與滴管取色（`E`）；在畫布點選圖片時，右側檢閱器即時同步色階分佈圖、EXIF 與審片標籤。
 
 ---
 
-### 3. 內建軌跡板指南與 28 項自訂快速鍵
+### 3. 內建軌跡板指南與 29 項自訂快速鍵
 
 <p align="center">
   <img src="../assets/screenshot-help.png" alt="LoopView 說明與軌跡板手勢指南" width="100%">
 </p>
 
 - **一鍵 `?` 隨時查閱**：透過工具列、選單列或 `?` 快速鍵開啟內建說明指南，完整瀏覽軌跡板手勢、工作室實戰流程，以及即時反映目前自訂設定的動態快速鍵總覽。
-- **28 項動作自由錄製**：於設定面板中自訂導覽、瀏覽審片、畫布、顯示工具與視窗快速鍵，內建即時衝突偵測、單項重設與全部恢復預設。
+- **29 項動作自由錄製**：於設定面板中自訂導覽、瀏覽審片、畫布（含純淨全螢幕 `⌘⇧F`）、顯示工具與視窗快速鍵，內建即時衝突偵測、單項重設與全部恢復預設。
 
 ---
 
@@ -85,7 +85,7 @@
 
 - **並排同步縮放 & 拉簾比較（`K`）**：支援雙圖同步縮放平移或拖曳垂直拉簾逐像素比對細節，附帶左右互換、灰階明度檢視（`G`）與底部底片列指派槽位。
 - **非破壞性快速編輯與批次匯出**：鎖定比例視覺裁切另存新檔（`自由` / `1:1` / `4:3` / `16:9`，絕不覆蓋原圖）、90° 旋轉／翻轉副本，以及支援 `JPEG` / `PNG` / `HEIC` / `TIFF` 與長邊縮放的批次匯出。
-- **零卡頓非同步引擎 & 預設看圖軟體**：全鏈路背景解碼、有界 LRU 影像快取與非阻塞載入動畫，於 Finder 連按兩下即時開啟 JPEG/PNG/WebP/HEIC/AVIF/GIF/TIFF/BMP/RAW。
+- **解耦零卡頓引擎、遞迴子目錄防護 & 預設看圖軟體**：高頻 HUD／檢閱器狀態解耦、隱藏視圖真休眠、4 路有界縮圖解碼池、遞迴子目錄串流載入與大型資料夾防護視窗、支援「無標籤」篩選，於 Finder 連按兩下即時開啟主流與 RAW 影像。
 - **多視窗獨立工作區（`Cmd+N`）與工作階段還原**：同時開啟多個獨立視窗並行作業，啟動時自動還原上次資料夾、工作模式、分割比例與自動儲存的畫布草稿。
 
 ## 安裝與首次啟動（macOS Gatekeeper）

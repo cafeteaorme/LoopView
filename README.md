@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -55,18 +55,18 @@
 
 - **Built for Apple Magic Trackpad**: Pure AppKit `NSView` viewport delivering silky inertial two-finger pan, cursor-anchored pinch zoom, **hover-to-rotate** with magnetic `±3°` snapping at `0° / 90° / 180° / 270°` (hold `Option` to bypass), and smooth 180ms single-finger double-click zoom-fit ↔ restore.
 - **Effortless Staging & Non-Blocking Motion**: Two-finger double-tap on any canvas image removes it from the board (220ms smart disambiguation, never deletes disk files, one-click Undo) with a 120fps scale-out animation; hover any item for the translucent `1:1` / `×` mini pill, or tap `Space` for full-resolution **Quick Peek**.
-- **Portable `.looop` Boards & Live Inspector Sync**: Arrange in Grid, Pack Optimal, Normalize Width/Height/Size, save/open `.looop` boards, toggle **Always on Top** (`T`), sample exact HEX/RGB with **Eyedropper** (`E`), and watch the right Inspector live-sync Histogram, EXIF, and Review metadata to your selected Canvas item.
+- **Portable `.looop` Boards, Pure Fullscreen (`⌘⇧F`) & Live Inspector Sync**: Arrange in Grid, Pack Optimal, Normalize Width/Height/Size, save/open `.looop` boards, toggle borderless **Pure Fullscreen Canvas** (`⌘⇧F`) with top-edge hover HUD, toggle **Always on Top** (`T`), sample exact HEX/RGB with **Eyedropper** (`E`), and watch the right Inspector live-sync Histogram, EXIF, and Review metadata to your selected Canvas item.
 
 ---
 
-### 3. Magic Trackpad Guide & 28 Customizable Shortcuts
+### 3. Magic Trackpad Guide & 29 Customizable Shortcuts
 
 <p align="center">
   <img src="docs/assets/screenshot-help.png" alt="LoopView Built-In Help and Magic Trackpad Guide" width="100%">
 </p>
 
 - **Always One Key Away (`?`)**: Open the built-in **Help & Trackpad Guide** anytime from the toolbar, Menu Bar, or `?` shortcut to review gestures, studio workflows, and a live cheat sheet reflecting your current key bindings.
-- **28 Rebindable Actions**: Customize every Navigation, Browser/Review, Canvas, View/Tool, and File/Window shortcut in Settings using the native key recorder—complete with real-time conflict detection, single-row reset, and Reset All.
+- **29 Rebindable Actions**: Customize every Navigation, Browser/Review, Canvas (including Pure Fullscreen `⌘⇧F`), View/Tool, and File/Window shortcut in Settings using the native key recorder—complete with real-time conflict detection, single-row reset, and Reset All.
 
 ---
 
@@ -85,7 +85,7 @@
 
 - **Side-by-Side & Split Curtain Compare (`K`)**: Inspect fine differences between two images with synchronized zoom/pan or a draggable vertical split curtain, instant L/R swap, grayscale toggle (`G`), and bottom filmstrip slot assignment.
 - **Non-Destructive Quick Edit & Batch Export**: Aspect-locked visual Crop & Save As (`Free`, `1:1`, `4:3`, `16:9`—never overwrites originals), instant 90° rotate/flip copies, and multi-format Batch Export (`JPEG`, `PNG`, `HEIC`, `TIFF`) with quality and max long-edge resize.
-- **Zero-Freeze Async Engine & Default Image Viewer**: Fully off-main-thread decoding, bounded LRU image caching, cooperative prefetching, non-blocking loading indicators, and instant Finder double-click opening across JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP, and RAW.
+- **Decoupled Zero-Lag Engine, Recursive Folder Guard & Default Viewer**: Decoupled high-frequency HUD/Inspector state, sleeping hidden AppKit viewports, 4-way bounded thumbnail decoding, recursive subfolder scanning with streaming batches & Large-Folder Guard, explicit **No Color Tag** filtering, and instant Finder double-click opening across JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP, and RAW.
 - **Multi-Window Workspaces (`Cmd+N`) & Session Restore**: Open independent windows side by side, restore your last folder, workspace mode, split ratio, and autosaved canvas draft automatically on launch.
 
 ## Installation & First Launch (macOS Gatekeeper)

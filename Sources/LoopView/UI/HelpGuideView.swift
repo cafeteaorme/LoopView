@@ -125,6 +125,7 @@ public struct HelpGuideView: View {
                                     .matchedGeometryEffect(id: "helpTabPill", in: helpTabNS)
                             }
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }

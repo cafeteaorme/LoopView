@@ -31,6 +31,56 @@ private final class DecodeCancelBox: @unchecked Sendable {
     }
 }
 
+/// Bounded FIFO async concurrency limiter (4-way default) that honors task cancellation so large grids never saturate CPU.
+private actor AsyncConcurrencyLimiter {
+    private let maxConcurrent: Int
+    private var activeCount: Int = 0
+    private var waiters: [(id: UUID, continuation: CheckedContinuation<Bool, Never>)] = []
+
+    init(limit: Int = 4) {
+        self.maxConcurrent = max(limit, 1)
+    }
+
+    func withPermit<T: Sendable>(_ operation: @Sendable () async -> T?) async -> T? {
+        guard await acquire() else { return nil }
+        defer { release() }
+        guard !Task.isCancelled else { return nil }
+        return await operation()
+    }
+
+    private func acquire() async -> Bool {
+        if Task.isCancelled { return false }
+        if activeCount < maxConcurrent {
+            activeCount += 1
+            return true
+        }
+        let waiterID = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waiters.append((waiterID, continuation))
+            }
+        } onCancel: {
+            Task { await self.cancelWaiter(id: waiterID) }
+        }
+    }
+
+    private func cancelWaiter(id: UUID) {
+        if let idx = waiters.firstIndex(where: { $0.id == id }) {
+            let entry = waiters.remove(at: idx)
+            entry.continuation.resume(returning: false)
+        }
+    }
+
+    private func release() {
+        while !waiters.isEmpty {
+            let next = waiters.removeFirst()
+            next.continuation.resume(returning: true)
+            return
+        }
+        activeCount = max(activeCount - 1, 0)
+    }
+}
+
 /// High-performance asynchronous image loader with in-memory + ~200 MB LRU disk thumbnail cache,
 /// cancellable decoding, neighbor prefetching, EXIF/histogram analyzer, and pixel color sampler.
 public final class ImageLoaderService: @unchecked Sendable {
@@ -45,6 +95,7 @@ public final class ImageLoaderService: @unchecked Sendable {
     private let maxDiskCacheBytes: Int64
     private let diskQueue = DispatchQueue(label: "com.ayanamid.loopview.thumbDiskCache", qos: .utility)
     private let decodeQueue = DispatchQueue(label: "com.ayanamid.loopview.imageDecode", qos: .userInitiated, attributes: .concurrent)
+    private let thumbnailLimiter = AsyncConcurrencyLimiter(limit: 4)
     private let prefetchLock = NSLock()
     private var prefetchTask: Task<Void, Never>?
     private var diskWritesSincePrune: Int = 0
@@ -180,7 +231,7 @@ public final class ImageLoaderService: @unchecked Sendable {
         }
         guard !Task.isCancelled else { return nil }
 
-        let loaded: CGImage? = await runCancellableDecode { [archiveService] in
+        let decodeClosure: @Sendable () -> CGImage? = { [archiveService] in
             let imageSource: CGImageSource?
             switch source {
             case .file(let url):
@@ -196,6 +247,17 @@ public final class ImageLoaderService: @unchecked Sendable {
 
             guard let src = imageSource else { return nil }
             return Self.decodeCGImage(from: src, maxPixelSize: maxPixelSize)
+        }
+
+        // Throttle thumbnail/downsampled decodes through the 4-way concurrency pool so massive grids
+        // never saturate all CPU cores or starve main-thread UI interactions.
+        let loaded: CGImage?
+        if maxPixelSize != nil {
+            loaded = await thumbnailLimiter.withPermit { [self] in
+                await self.runCancellableDecode(decodeClosure)
+            }
+        } else {
+            loaded = await runCancellableDecode(decodeClosure)
         }
 
         guard !Task.isCancelled else { return nil }

@@ -98,6 +98,7 @@ public struct SettingsView: View {
                                         .matchedGeometryEffect(id: "settingsTabPill", in: settingsTabNS)
                                 }
                             }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }

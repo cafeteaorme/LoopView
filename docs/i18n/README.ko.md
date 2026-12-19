@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -55,18 +55,18 @@
 
 - **네이티브 AppKit 트랙패드 엔진**: 관성이 살아있는 두 손가락 이동, 커서 기준 핀치 줌, **호버 두 손가락 회전**(미리 클릭할 필요 없이 `0° / 90° / 180° / 270°`에서 `±3°` 자석 스냅, `Option` 키로 해제), 180ms 이징 기반 단일 더블클릭 줌 맞춤↔복원을 지원합니다.
 - **부드러운 120fps 논블로킹 모션**: 캔버스 이미지 위에서 두 손가락으로 두 번 탭하면 보드에서 즉시 제거되며(220ms 스마트 판별, 디스크 원본 보존, 원클릭 실행 취소), 호버 시 나타나는 미니 필(`1:1` / `×`)과 `Space` 키 기반 고해상도 **Quick Peek**를 제공합니다.
-- **`.looop` 보드 및 실시간 인스펙터 동기화**: 격자 정렬, 최적 패킹, 너비/높이/크기 균일화, `.looop` 보드 저장/열기, 항상 위에 표시(`T`), 스포이드(`E`)를 지원하며, 캔버스에서 이미지를 선택하면 우측 인스펙터에 히스토그램과 EXIF가 실시간 반영됩니다.
+- **`.looop` 보드, 순수 전체 화면(`⌘⇧F`) 및 실시간 인스펙터 동기화**: 격자 정렬, 최적 패킹, 크기 균일화, 보더리스 **순수 캔버스 전체 화면**(`⌘⇧F`, 상단 호버 HUD), 항상 위에 표시(`T`), 스포이드(`E`)를 지원하며, 캔버스에서 이미지를 선택하면 우측 인스펙터에 히스토그램과 EXIF가 실시간 반영됩니다.
 
 ---
 
-### 3. Magic Trackpad 가이드 및 28종 사용자 지정 단축키
+### 3. Magic Trackpad 가이드 및 29종 사용자 지정 단축키
 
 <p align="center">
   <img src="../assets/screenshot-help.png" alt="LoopView 내장 도움말 및 트랙패드 가이드" width="100%">
 </p>
 
 - **언제든 `?` 키로 여는 내장 가이드**: 툴바, 메뉴 막대 또는 `?` 단축키로 트랙패드 제스처, 스튜디오 워크플로, 그리고 현재 사용자 바인딩이 실시간 반영되는 단축키 치트시트를 확인할 수 있습니다.
-- **28개 단축키 자유 설정**: 탐색, 브라우저/리뷰, 캔버스, 보기/도구, 파일/창 영역의 단축키를 네이티브 레코더로 변경하고 실시간 충돌 감지 및 개별/전체 초기화를 지원합니다.
+- **29개 단축키 자유 설정**: 탐색, 브라우저/리뷰, 캔버스(순수 전체 화면 `⌘⇧F` 포함), 보기/도구, 파일/창 영역의 단축키를 네이티브 레코더로 변경하고 실시간 충돌 감지 및 개별/전체 초기화를 지원합니다.
 
 ---
 
@@ -85,7 +85,7 @@
 
 - **나란히 비교 & 분할 커튼(`K`)**: 동기화된 줌/이동 또는 드래그 가능한 수직 분할 커튼으로 두 이미지의 미세한 차이를 확인하고, 좌우 교체, 흑백 보기(`G`), 하단 필름스트립 지정을 지원합니다.
 - **비파괴 빠른 편집 & 일괄 내보내기**: 비율 고정 시각 자르기 및 다른 이름으로 저장(`자유`, `1:1`, `4:3`, `16:9` — 원본 보존), 90° 회전/반전 사본 저장, `JPEG`/`PNG`/`HEIC`/`TIFF` 일괄 내보내기(품질 및 긴 변 리사이즈).
-- **프리징 없는 비동기 엔진 & 기본 이미지 뷰어**: 완전한 백그라운드 디코딩, 제한된 LRU 캐시, 논블로킹 로딩 표시로 Finder 이중 클릭 시 JPEG/PNG/WebP/HEIC/AVIF/GIF/TIFF/BMP/RAW를 즉시 엽니다.
+- **분리형 제로-랙 엔진, 재귀 하위 폴더 가드 & 기본 뷰어**: 고빈도 HUD/인스펙터 상태 분리, 숨겨진 뷰포트 완전 절전, 4-way 썸네일 디코딩 제한, 스트리밍 재귀 하위 폴더 스캔 및 대용량 폴더 알림, '태그 없음' 색상 필터, Finder 즉시 열기를 제공합니다.
 - **다중 창(`Cmd+N`) & 세션 자동 복원**: 독립된 여러 창을 동시에 열고, 앱 재실행 시 마지막 폴더, 작업 모드, 분할 비율 및 자동 저장 캔버스 초안을 복원합니다.
 
 ## 설치 및 첫 실행 안내 (macOS Gatekeeper)

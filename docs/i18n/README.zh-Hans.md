@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -55,18 +55,18 @@
 
 - **原生 AppKit 妙控板手势引擎**：双指惯性丝滑平移、光标定点捏合缩放、**悬停即双指旋转**（无需先点选，在 `0° / 90° / 180° / 270°` 自动 `±3°` 磁吸对齐，按住 `Option` 临时关闭吸附），以及 180ms 丝滑缓动的单指双击自适应缩放 ↔ 还原视角。
 - **轻盈的 120fps 非阻塞交互**：双指轻点两下图片即可快速移出画布（220ms 智能分流，绝不删除磁盘原文件，顶部可一键撤销）并伴随轻快缩放退场动效；悬停图片右上角浮现 `1:1` / `×` 迷你胶囊，按空格键可随时全屏无损 **Quick Peek**。
-- **便携 `.looop` 画布与检查器实时联动**：支持网格排列、智能紧凑排布、统一宽/高/视觉面积、保存/打开 `.looop` 画布、窗口置顶（`T`）与屏幕取色器（`E`）；在画布中点选任意参考图，右侧检查器立即联动显示直方图、EXIF 与审片状态。
+- **便携 `.looop` 画布、纯净全屏（`⌘⇧F`）与检查器实时联动**：支持网格排列、智能紧凑排布、统一宽/高/视觉面积、保存/打开 `.looop` 画布、无边框 **纯净画布全屏**（`⌘⇧F`，顶部边缘悬停呼出极简 HUD）、窗口置顶（`T`）与屏幕取色器（`E`）；在画布中点选任意参考图，右侧检查器立即联动显示直方图、EXIF 与审片状态。
 
 ---
 
-### 3. 内置妙控板指南与 28 项自定义快捷键
+### 3. 内置妙控板指南与 29 项自定义快捷键
 
 <p align="center">
   <img src="../assets/screenshot-help.png" alt="LoopView 帮助与妙控板手势指南" width="100%">
 </p>
 
 - **随时按 `?` 唤出使用指南**：从工具栏、菜单栏或 `?` 快捷键打开内置指南，一览全部妙控板手势、工作室流派技巧，以及与当前绑定实时同步的动态快捷键速查表。
-- **28 项全流程快捷键自定义**：在设置中自由录制导航、浏览审片、画布、视图工具与窗口快捷键，内置实时冲突检测、单项还原与一键恢复默认。
+- **29 项全流程快捷键自定义**：在设置中自由录制导航、浏览审片、画布（含纯净全屏 `⌘⇧F`）、视图工具与窗口快捷键，内置实时冲突检测、单项还原与一键恢复默认。
 
 ---
 
@@ -85,7 +85,7 @@
 
 - **并排同步缩放 & 卷帘对比（`K`）**：支持双图同步缩放平移与可拖拽垂直卷帘滑块逐像素比对，内置一键互换左右、灰度明度观察（`G`）与底部胶片条快速指派左右图。
 - **无损裁剪另存与批量导出**：可视化比例锁定裁剪（`自由` / `1:1` / `4:3` / `16:9`，绝不覆盖原图）、快捷旋转翻转副本，以及支持 `JPEG` / `PNG` / `HEIC` / `TIFF`、质量调节与长边缩放的批量导出。
-- **零卡顿异步解码引擎 & 默认看图软件**：全链路后台解码与可取消预取、有界 LRU 图像缓存、非阻塞加载动效，支持在访达中双击秒开 JPEG/PNG/WebP/HEIC/AVIF/GIF/TIFF/BMP/RAW。
+- **解耦零卡顿引擎、递归子目录护盾 & 默认看图软件**：高频 HUD/检查器状态完全解耦、后台视图真休眠、4 路有界缩略图并发池、递归扫描子目录（流式分批加载 + 大目录预警弹窗）、支持「无颜色标签」精准筛选，访达双击秒开主流及 RAW 格式。
 - **多窗口独立工作区（`Cmd+N`）与会话自动恢复**：同时打开多个互不干扰的独立窗口，启动时自动恢复上次浏览目录、工作模式、分栏比例及未保存画布草稿。
 
 ## 安装与首次启动说明（macOS 门禁）

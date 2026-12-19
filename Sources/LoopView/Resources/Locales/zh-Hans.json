@@ -393,5 +393,25 @@
   "toast.unsupportedFiles": "部分文件不受支持，已自动跳过",
   "browser.loading": "正在载入图片…",
   "canvas.importing": "正在导入图片到画布…",
-  "canvas.importingCount": "正在导入 %d 张图片到画布…"
+  "canvas.importingCount": "正在导入 %d 张图片到画布…",
+
+  "shortcut.action.toggleCanvasPureFullscreen": "切换画布纯净全屏",
+  "canvas.toolbar.pureFullscreen": "纯净全屏",
+  "canvas.pureFullscreen.exit": "退出纯净模式",
+  "canvas.pureFullscreen.hint": "按 Esc 或 ⌘⇧F 退出纯净全屏",
+  "filter.color.all": "全部颜色",
+  "filter.color.none": "无标签",
+  "filter.color.red": "红色",
+  "filter.color.orange": "橙色",
+  "filter.color.yellow": "黄色",
+  "filter.color.green": "绿色",
+  "filter.color.blue": "蓝色",
+  "filter.color.purple": "紫色",
+  "folderGuard.title": "检测到超大规模目录",
+  "folderGuard.browserMessage": "该目录共包含 %d 张图片（分布在 %d 个子目录中，总计 %@），请选择加载方式。",
+  "folderGuard.canvasMessage": "该目录包含 %d 张图片（涉及 %d 个子目录，共 %@）。一次性全部铺入画布可能会影响交互流畅度，请选择导入方式。",
+  "folderGuard.loadAll": "全部加载（%d）",
+  "folderGuard.topLevelOnly": "仅当前目录（%d）",
+  "folderGuard.loadCapped": "仅加载前 %d 张",
+  "browser.streamingProgress": "正在载入 %d / %d 张图片…"
 }

@@ -393,5 +393,25 @@
   "toast.unsupportedFiles": "Algunos archivos no son formatos de imagen compatibles y se omitieron",
   "browser.loading": "Cargando carpeta…",
   "canvas.importing": "Importando imágenes al lienzo…",
-  "canvas.importingCount": "Importando %d imagen(es) al lienzo…"
+  "canvas.importingCount": "Importando %d imagen(es) al lienzo…",
+
+  "shortcut.action.toggleCanvasPureFullscreen": "Alternar lienzo en pantalla completa pura",
+  "canvas.toolbar.pureFullscreen": "Pantalla completa pura",
+  "canvas.pureFullscreen.exit": "Salir del modo puro",
+  "canvas.pureFullscreen.hint": "Pulsa Esc o ⌘⇧F para salir de pantalla completa pura",
+  "filter.color.all": "Todos los colores",
+  "filter.color.none": "Sin etiqueta",
+  "filter.color.red": "Rojo",
+  "filter.color.orange": "Naranja",
+  "filter.color.yellow": "Amarillo",
+  "filter.color.green": "Verde",
+  "filter.color.blue": "Azul",
+  "filter.color.purple": "Morado",
+  "folderGuard.title": "Carpeta muy grande detectada",
+  "folderGuard.browserMessage": "Esta carpeta contiene %d imágenes en %d subcarpeta(s) (%@). Elige cómo deseas cargarlas.",
+  "folderGuard.canvasMessage": "Esta carpeta contiene %d imágenes en %d subcarpeta(s) (%@). Colocar demasiadas imágenes en el lienzo a la vez puede reducir la fluidez.",
+  "folderGuard.loadAll": "Cargar todas (%d)",
+  "folderGuard.topLevelOnly": "Solo carpeta principal (%d)",
+  "folderGuard.loadCapped": "Cargar primeras %d",
+  "browser.streamingProgress": "Cargando %d de %d imágenes…"
 }

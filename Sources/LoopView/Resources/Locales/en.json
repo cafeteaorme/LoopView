@@ -393,5 +393,25 @@
   "toast.unsupportedFiles": "Some dropped or opened files are not supported image formats",
   "browser.loading": "Loading folder…",
   "canvas.importing": "Importing images to Canvas…",
-  "canvas.importingCount": "Importing %d image(s) to Canvas…"
+  "canvas.importingCount": "Importing %d image(s) to Canvas…",
+
+  "shortcut.action.toggleCanvasPureFullscreen": "Toggle Pure Canvas Fullscreen",
+  "canvas.toolbar.pureFullscreen": "Pure Fullscreen",
+  "canvas.pureFullscreen.exit": "Exit Pure Mode",
+  "canvas.pureFullscreen.hint": "Press Esc or ⌘⇧F to exit Pure Fullscreen",
+  "filter.color.all": "All Colors",
+  "filter.color.none": "No Color Tag",
+  "filter.color.red": "Red",
+  "filter.color.orange": "Orange",
+  "filter.color.yellow": "Yellow",
+  "filter.color.green": "Green",
+  "filter.color.blue": "Blue",
+  "filter.color.purple": "Purple",
+  "folderGuard.title": "Large Folder Detected",
+  "folderGuard.browserMessage": "This folder contains %d images across %d subfolder(s) (%@). Choose how you want to load them.",
+  "folderGuard.canvasMessage": "This folder contains %d images across %d subfolder(s) (%@). Placing too many high-res images onto the Canvas at once may reduce responsiveness.",
+  "folderGuard.loadAll": "Load All (%d)",
+  "folderGuard.topLevelOnly": "Top-Level Only (%d)",
+  "folderGuard.loadCapped": "Load First %d",
+  "browser.streamingProgress": "Loading %d of %d images…"
 }

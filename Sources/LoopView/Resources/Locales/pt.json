@@ -393,5 +393,25 @@
   "toast.unsupportedFiles": "Alguns arquivos não são formatos de imagem compatíveis",
   "browser.loading": "Carregando pasta…",
   "canvas.importing": "Importando imagens para a tela…",
-  "canvas.importingCount": "Importando %d imagem(ns) para a tela…"
+  "canvas.importingCount": "Importando %d imagem(ns) para a tela…",
+
+  "shortcut.action.toggleCanvasPureFullscreen": "Alternar tela cheia pura da tela",
+  "canvas.toolbar.pureFullscreen": "Tela cheia pura",
+  "canvas.pureFullscreen.exit": "Sair do modo puro",
+  "canvas.pureFullscreen.hint": "Pressione Esc ou ⌘⇧F para sair da tela cheia pura",
+  "filter.color.all": "Todas as cores",
+  "filter.color.none": "Sem etiqueta",
+  "filter.color.red": "Vermelho",
+  "filter.color.orange": "Laranja",
+  "filter.color.yellow": "Amarelo",
+  "filter.color.green": "Verde",
+  "filter.color.blue": "Azul",
+  "filter.color.purple": "Roxo",
+  "folderGuard.title": "Pasta grande detectada",
+  "folderGuard.browserMessage": "Esta pasta contém %d imagens em %d subpasta(s) (%@). Escolha como deseja carregá-las.",
+  "folderGuard.canvasMessage": "Esta pasta contém %d imagens em %d subpasta(s) (%@). Importar muitas imagens de alta resolução de uma vez na tela pode reduzir a fluidez.",
+  "folderGuard.loadAll": "Carregar todas (%d)",
+  "folderGuard.topLevelOnly": "Apenas pasta principal (%d)",
+  "folderGuard.loadCapped": "Carregar primeiras %d",
+  "browser.streamingProgress": "Carregando %d de %d imagens…"
 }

@@ -393,5 +393,25 @@
   "toast.unsupportedFiles": "部分檔案格式不受支援，已略過",
   "browser.loading": "正在載入資料夾…",
   "canvas.importing": "正在匯入圖片至畫布…",
-  "canvas.importingCount": "正在匯入 %d 張圖片至畫布…"
+  "canvas.importingCount": "正在匯入 %d 張圖片至畫布…",
+
+  "shortcut.action.toggleCanvasPureFullscreen": "切換畫布純淨全螢幕",
+  "canvas.toolbar.pureFullscreen": "純淨全螢幕",
+  "canvas.pureFullscreen.exit": "結束純淨模式",
+  "canvas.pureFullscreen.hint": "按 Esc 或 ⌘⇧F 結束純淨全螢幕",
+  "filter.color.all": "全部顏色",
+  "filter.color.none": "無標籤",
+  "filter.color.red": "紅色",
+  "filter.color.orange": "橘色",
+  "filter.color.yellow": "黃色",
+  "filter.color.green": "綠色",
+  "filter.color.blue": "藍色",
+  "filter.color.purple": "紫色",
+  "folderGuard.title": "偵測到大型資料夾",
+  "folderGuard.browserMessage": "此資料夾包含 %d 張圖片（涵蓋 %d 個子資料夾，共 %@），請選擇載入方式。",
+  "folderGuard.canvasMessage": "此資料夾包含 %d 張圖片（涵蓋 %d 個子資料夾，共 %@）。一次全部匯入畫布可能會影響流暢度，請選擇匯入方式。",
+  "folderGuard.loadAll": "全部載入（%d）",
+  "folderGuard.topLevelOnly": "僅最上層目錄（%d）",
+  "folderGuard.loadCapped": "僅載入前 %d 張",
+  "browser.streamingProgress": "正在載入 %d / %d 張圖片…"
 }

@@ -61,6 +61,7 @@ public enum StudioTheme {
 }
 
 /// Subtle Apple-grade press scale button style (0.96 spring on press when animations are enabled).
+/// Keeps `.contentShape(Rectangle())` on the OUTER unscaled bounds so the clickable hit box never shrinks.
 struct StudioPressButtonStyle: ButtonStyle {
     let animationsEnabled: Bool
 
@@ -71,6 +72,7 @@ struct StudioPressButtonStyle: ButtonStyle {
                 animationsEnabled ? .spring(response: 0.20, dampingFraction: 0.72) : nil,
                 value: configuration.isPressed
             )
+            .contentShape(Rectangle())
     }
 }
 
@@ -113,6 +115,7 @@ struct StudioIconButton: View {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .strokeBorder(borderColor, lineWidth: 1)
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(StudioPressButtonStyle(animationsEnabled: animationsEnabled))
         .disabled(isDisabled)
@@ -296,6 +299,7 @@ struct DragThumbnailPreviewView: View {
                     .shadow(color: .black.opacity(0.45), radius: 3, x: 0, y: 1)
             }
         }
+        .frame(width: 88, height: 68)
     }
 }
 

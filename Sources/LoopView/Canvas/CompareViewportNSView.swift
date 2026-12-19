@@ -21,9 +21,20 @@ public final class CompareViewportNSView: NSView {
         case panRight(startPoint: CGPoint, lastPoint: CGPoint, didMove: Bool)
     }
 
+    private struct DualCameraAnimation {
+        let startLeft: PaneCamera
+        let targetLeft: PaneCamera
+        let startRight: PaneCamera
+        let targetRight: PaneCamera
+        let startTime: CFTimeInterval
+        let duration: CFTimeInterval
+        let deferStoreSync: Bool
+    }
+
     // MARK: - State
 
     public weak var store: AppStore?
+    private var isViewActive: Bool = true
 
     private var leftItemID: String?
     private var rightItemID: String?
@@ -57,9 +68,11 @@ public final class CompareViewportNSView: NSView {
     private var lastSyncedPickedColor: PickedColor?
     private var lastSyncedAppearance: AppAppearance?
 
-    // Non-blocking loading spinner timer (runs only while an image slot is decoding)
+    // Non-blocking loading spinner & 200ms smooth double-click zoom animation
     private var spinnerTimer: Timer?
     private var spinnerPhase: CGFloat = 0
+    private var cameraAnimation: DualCameraAnimation?
+    private var cameraAnimationTimer: Timer?
 
     private var dragMode: DragMode = .none
     private var isSpacePressed: Bool = false
@@ -71,6 +84,7 @@ public final class CompareViewportNSView: NSView {
     private let maxZoomMult: CGFloat = 32.0
     private let curtainHitHalfWidth: CGFloat = 14.0
     private let dragHysteresisPt: CGFloat = 4.0
+    private let zoomAnimationDuration: CFTimeInterval = 0.20
 
     // MARK: - Init
 
@@ -106,8 +120,41 @@ public final class CompareViewportNSView: NSView {
         leftLoadTask?.cancel()
         rightLoadTask?.cancel()
         spinnerTimer?.invalidate()
+        cameraAnimationTimer?.invalidate()
         if let languageObserver {
             NotificationCenter.default.removeObserver(languageObserver)
+        }
+    }
+
+    // MARK: - Active / Sleep Lifecycle
+
+    public func setActiveMode(_ active: Bool) {
+        if !active {
+            let wasActive = isViewActive
+            isViewActive = false
+            isHidden = true
+            stopSpinner()
+            cancelCameraAnimation()
+            dragMode = .none
+            isSpacePressed = false
+            hoverPoint = nil
+            if let existing = trackingAreaRef {
+                removeTrackingArea(existing)
+                trackingAreaRef = nil
+            }
+            if wasActive {
+                NSCursor.arrow.set()
+            }
+            return
+        }
+
+        let wasInactive = !isViewActive
+        isViewActive = true
+        isHidden = false
+        if wasInactive {
+            updateTrackingAreas()
+            updateSpinnerState()
+            needsDisplay = true
         }
     }
 
@@ -121,7 +168,9 @@ public final class CompareViewportNSView: NSView {
         super.updateTrackingAreas()
         if let existing = trackingAreaRef {
             removeTrackingArea(existing)
+            trackingAreaRef = nil
         }
+        guard isViewActive else { return }
         let area = NSTrackingArea(
             rect: bounds,
             options: [.activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect],
@@ -134,18 +183,19 @@ public final class CompareViewportNSView: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        if window != nil && isViewActive {
             window?.acceptsMouseMovedEvents = true
             updateSpinnerState()
         } else {
             stopSpinner()
+            cancelCameraAnimation()
         }
     }
 
     // MARK: - Loading Spinner Lifecycle
 
     private var needsLoadingSpinner: Bool {
-        (leftItemID != nil && leftCGImage == nil) || (rightItemID != nil && rightCGImage == nil)
+        isViewActive && ((leftItemID != nil && leftCGImage == nil) || (rightItemID != nil && rightCGImage == nil))
     }
 
     private func updateSpinnerState() {
@@ -199,7 +249,7 @@ public final class CompareViewportNSView: NSView {
         }
 
         if (leftChanged && rightChanged) || (containerChanged && (leftChanged || rightChanged)) {
-            resetView(deferStoreSync: true)
+            resetView(deferStoreSync: true, animated: false)
             dirty = true
         }
 
@@ -213,7 +263,7 @@ public final class CompareViewportNSView: NSView {
 
         if store.compareResetViewTrigger != lastResetTrigger {
             lastResetTrigger = store.compareResetViewTrigger
-            resetView(deferStoreSync: true)
+            resetView(deferStoreSync: true, animated: true)
             dirty = true
         }
 
@@ -461,17 +511,102 @@ public final class CompareViewportNSView: NSView {
         }
     }
 
-    // MARK: - Camera Manipulation
+    // MARK: - Camera Manipulation & Smooth 200ms Zoom Animation
 
-    private func resetView(deferStoreSync: Bool = false) {
-        leftCamera = PaneCamera()
-        rightCamera = PaneCamera()
-        syncZoomPercentToStore(deferToNextRunLoop: deferStoreSync, force: true)
+    private func cancelCameraAnimation() {
+        cameraAnimation = nil
+        cameraAnimationTimer?.invalidate()
+        cameraAnimationTimer = nil
+    }
+
+    private func animateCameras(
+        toLeft targetLeft: PaneCamera,
+        toRight targetRight: PaneCamera,
+        animated: Bool,
+        deferStoreSync: Bool = false
+    ) {
+        let shouldAnimate = animated && (store?.animationsEnabled ?? true) && bounds.width > 20 && bounds.height > 20
+        guard shouldAnimate else {
+            cancelCameraAnimation()
+            leftCamera = targetLeft
+            rightCamera = targetRight
+            syncZoomPercentToStore(deferToNextRunLoop: deferStoreSync, force: true)
+            needsDisplay = true
+            return
+        }
+
+        cameraAnimation = DualCameraAnimation(
+            startLeft: leftCamera,
+            targetLeft: targetLeft,
+            startRight: rightCamera,
+            targetRight: targetRight,
+            startTime: CACurrentMediaTime(),
+            duration: zoomAnimationDuration,
+            deferStoreSync: deferStoreSync
+        )
+        if cameraAnimationTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.stepCameraAnimation()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            cameraAnimationTimer = timer
+        }
+    }
+
+    private func interpolateCamera(from start: PaneCamera, to target: PaneCamera, u: CGFloat) -> PaneCamera {
+        let sZ = max(start.zoomMultiplier, 0.01)
+        let tZ = max(target.zoomMultiplier, 0.01)
+        let currZ = CGFloat(exp(log(Double(sZ)) * (1.0 - Double(u)) + log(Double(tZ)) * Double(u)))
+        let sRX = start.pan.x / sZ
+        let sRY = start.pan.y / sZ
+        let tRX = target.pan.x / tZ
+        let tRY = target.pan.y / tZ
+        return PaneCamera(
+            zoomMultiplier: currZ,
+            pan: CGPoint(
+                x: (sRX + (tRX - sRX) * u) * currZ,
+                y: (sRY + (tRY - sRY) * u) * currZ
+            )
+        )
+    }
+
+    private func stepCameraAnimation() {
+        guard let anim = cameraAnimation else {
+            cancelCameraAnimation()
+            return
+        }
+        let rawT = (CACurrentMediaTime() - anim.startTime) / max(anim.duration, 0.001)
+        if rawT >= 1.0 {
+            leftCamera = anim.targetLeft
+            rightCamera = anim.targetRight
+            let deferSync = anim.deferStoreSync
+            cancelCameraAnimation()
+            syncZoomPercentToStore(deferToNextRunLoop: deferSync, force: true)
+            needsDisplay = true
+            return
+        }
+        let t = min(max(rawT, 0.0), 1.0)
+        let u = CGFloat(1.0 - pow(1.0 - t, 3.0))
+        leftCamera = interpolateCamera(from: anim.startLeft, to: anim.targetLeft, u: u)
+        rightCamera = interpolateCamera(from: anim.startRight, to: anim.targetRight, u: u)
+        syncZoomPercentToStore(deferToNextRunLoop: anim.deferStoreSync, force: false)
         needsDisplay = true
+    }
+
+    private func resetView(deferStoreSync: Bool = false, animated: Bool = true) {
+        animateCameras(
+            toLeft: PaneCamera(),
+            toRight: PaneCamera(),
+            animated: animated,
+            deferStoreSync: deferStoreSync
+        )
     }
 
     private func applyZoom(factor: CGFloat, at viewPoint: CGPoint) {
         guard factor.isFinite, factor > 0 else { return }
+        cancelCameraAnimation()
 
         if isSynced {
             let pane = isPointInLeftPane(viewPoint) ? leftPaneRect() : rightPaneRect()
@@ -505,6 +640,7 @@ public final class CompareViewportNSView: NSView {
     }
 
     private func applyPan(dx: CGFloat, dy: CGFloat, at viewPoint: CGPoint) {
+        cancelCameraAnimation()
         if isSynced {
             leftCamera.pan.x += dx
             leftCamera.pan.y += dy
@@ -523,30 +659,38 @@ public final class CompareViewportNSView: NSView {
         let targetLeft = isSynced || isPointInLeftPane(viewPoint)
         let pane = targetLeft ? leftPaneRect() : rightPaneRect()
         let refImage = targetLeft ? (leftCGImage ?? rightCGImage) : (rightCGImage ?? leftCGImage)
-        let activeCamera = targetLeft ? leftCamera : rightCamera
+        let activeCamera = targetLeft
+            ? (cameraAnimation?.targetLeft ?? leftCamera)
+            : (cameraAnimation?.targetRight ?? rightCamera)
 
         if abs(activeCamera.zoomMultiplier - 1.0) > 0.08 {
             if isSynced {
-                leftCamera = PaneCamera()
-                rightCamera = PaneCamera()
+                animateCameras(toLeft: PaneCamera(), toRight: PaneCamera(), animated: true)
             } else if targetLeft {
-                leftCamera = PaneCamera()
+                animateCameras(toLeft: PaneCamera(), toRight: rightCamera, animated: true)
             } else {
-                rightCamera = PaneCamera()
+                animateCameras(toLeft: leftCamera, toRight: PaneCamera(), animated: true)
             }
-        } else if let img = refImage {
-            let backingScale = window?.backingScaleFactor ?? 2.0
-            let fitS = fitScale(for: img, in: pane)
-            let actualPixelScale = 1.0 / max(backingScale, 1.0)
-            let desiredMult = max(actualPixelScale / max(fitS, 0.001), 2.2)
-            let clampedTarget = min(desiredMult, maxZoomMult)
-            let factor = clampedTarget / max(activeCamera.zoomMultiplier, 0.001)
-            applyZoom(factor: factor, at: viewPoint)
             return
         }
 
-        syncZoomPercentToStore(force: true)
-        needsDisplay = true
+        guard let img = refImage else { return }
+        let backingScale = window?.backingScaleFactor ?? 2.0
+        let fitS = fitScale(for: img, in: pane)
+        let actualPixelScale = 1.0 / max(backingScale, 1.0)
+        let targetZoom = min(max(actualPixelScale / max(fitS, 0.001), 2.2), maxZoomMult)
+
+        var nextCam = activeCamera
+        let factor = targetZoom / max(activeCamera.zoomMultiplier, 0.001)
+        zoomCamera(&nextCam, in: pane, at: viewPoint, factor: factor)
+
+        if isSynced {
+            animateCameras(toLeft: nextCam, toRight: nextCam, animated: true)
+        } else if targetLeft {
+            animateCameras(toLeft: nextCam, toRight: rightCamera, animated: true)
+        } else {
+            animateCameras(toLeft: leftCamera, toRight: nextCam, animated: true)
+        }
     }
 
     private func syncZoomPercentToStore(deferToNextRunLoop: Bool = false, force: Bool = false) {
@@ -556,16 +700,16 @@ public final class CompareViewportNSView: NSView {
             return
         }
         let pct = max(Int((leftCamera.zoomMultiplier * 100.0).rounded()), 1)
-        guard store.compareZoomPercent != pct else { return }
+        guard store.hudState.compareZoomPercent != pct else { return }
         lastZoomStoreSyncTime = now
         if deferToNextRunLoop {
             DispatchQueue.main.async { [weak store] in
-                if let store, store.compareZoomPercent != pct {
-                    store.compareZoomPercent = pct
+                if let store, store.hudState.compareZoomPercent != pct {
+                    store.hudState.compareZoomPercent = pct
                 }
             }
         } else {
-            store.compareZoomPercent = pct
+            store.hudState.compareZoomPercent = pct
         }
     }
 
@@ -943,6 +1087,7 @@ public final class CompareViewportNSView: NSView {
         case .none:
             break
         case .curtain:
+            cancelCameraAnimation()
             let nextFraction = min(max(pt.x / max(bounds.width, 1), 0.03), 0.97)
             curtainFraction = nextFraction
             syncCurtainToStore(force: false)

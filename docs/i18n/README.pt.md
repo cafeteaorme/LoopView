@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -55,18 +55,18 @@
 
 - **Projetado para o Apple Magic Trackpad**: Viewport nativo AppKit com pan inercial suave de dois dedos, zoom por pinça ancorado no cursor, **rotação ao passar o cursor** com encaixe magnético de `±3°` em `0° / 90° / 180° / 270°` (segure `Option` para ignorar) e clique duplo de 180 ms para ajustar e restaurar a vista.
 - **Movimento fluido a 120 fps sem bloqueios**: Toque duplo com dois dedos em qualquer imagem remove-a do quadro (desambiguação inteligente de 220 ms, nunca apaga arquivos do disco, Desfazer em um clique) com animação de saída; passe o cursor para usar a pílula `1:1` / `×`, ou pressione `Espaço` para **Espiada rápida** em resolução total.
-- **Quadros `.looop` portáteis e Inspetor sincronizado**: Grade automática, organização otimizada, normalização de largura/altura/tamanho, salvar/abrir `.looop`, **Sempre no topo** (`T`), **Conta-gotas** HEX/RGB (`E`) e atualização imediata do histograma, EXIF e status de revisão ao selecionar qualquer item na tela.
+- **Quadros `.looop`, Tela cheia pura (`⌘⇧F`) e Inspetor sincronizado**: Grade automática, organização otimizada, normalização de tamanho, **Tela cheia pura sem bordas** (`⌘⇧F` com HUD superior ao passar o cursor), **Sempre no topo** (`T`), **Conta-gotas** HEX/RGB (`E`) e atualização imediata do histograma e EXIF ao selecionar qualquer item na tela.
 
 ---
 
-### 3. Guia do Magic Trackpad e 28 atalhos personalizáveis
+### 3. Guia do Magic Trackpad e 29 atalhos personalizáveis
 
 <p align="center">
   <img src="../assets/screenshot-help.png" alt="Guia de ajuda e gestos do Magic Trackpad no LoopView" width="100%">
 </p>
 
 - **Sempre a uma tecla (`?`)**: Abra o **Guia de ajuda e Trackpad** pela barra de ferramentas, menus ou tecla `?` para consultar gestos, fluxos de estúdio e uma cola dinâmica refletindo seus atalhos atuais.
-- **28 ações reconfiguráveis**: Personalize cada atalho nos Ajustes com o gravador nativo de teclas, detecção de conflitos em tempo real e restauração individual ou geral.
+- **29 ações reconfiguráveis**: Personalize cada atalho (incluindo Tela cheia pura `⌘⇧F`) nos Ajustes com o gravador nativo de teclas, detecção de conflitos em tempo real e restauração individual ou geral.
 
 ---
 
@@ -85,7 +85,7 @@
 
 - **Lado a lado e cortina dividida (`K`)**: Compare duas imagens com zoom/pan sincronizado ou cortina vertical arrastável, troca E/D, tons de cinza (`G`) e faixa inferior para atribuir imagens.
 - **Edição rápida não destrutiva e exportação em lote**: Recorte visual com proporção travada (`Livre`, `1:1`, `4:3`, `16:9`—nunca sobrescreve o original), cópias giradas/espelhadas e exportação em lote (`JPEG`, `PNG`, `HEIC`, `TIFF`) com qualidade e redimensionamento.
-- **Motor assíncrono sem travamentos e visualizador padrão**: Decodificação fora da thread principal, cache LRU limitado e indicadores de carregamento não bloqueantes para abrir instantaneamente JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP e RAW pelo Finder.
+- **Motor desacoplado sem atrasos, varredura recursiva e visualizador padrão**: Estado de HUD/Inspetor separado, suspensão real de viewports ocultos, pool de 4 decodificações simultâneas, leitura recursiva de subpastas com proteção para pastas grandes, filtro **Sem etiqueta** e abertura instantânea pelo Finder.
 - **Múltiplas janelas (`Cmd+N`) e restauração de sessão**: Abra janelas independentes lado a lado e restaure automaticamente a última pasta, modo, proporção dividida e rascunho da tela.
 
 ## Instalação e primeira execução (macOS Gatekeeper)

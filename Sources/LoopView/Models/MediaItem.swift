@@ -401,6 +401,57 @@ public struct PickedColor: Equatable, Hashable, Sendable {
 
 // MARK: - Browser Filter & Sort
 
+public enum BrowserColorFilter: String, CaseIterable, Identifiable, Codable, Sendable {
+    case all
+    case none
+    case red
+    case orange
+    case yellow
+    case green
+    case blue
+    case purple
+
+    public var id: String { rawValue }
+
+    public var localizationKey: String {
+        "filter.color.\(rawValue)"
+    }
+
+    /// Returns `nil` for `.all` (no color filter), `.none` for strictly untagged items, or the specific `ColorTag`.
+    public var colorTag: ColorTag? {
+        switch self {
+        case .all: return nil
+        case .none: return ColorTag.none
+        case .red: return .red
+        case .orange: return .orange
+        case .yellow: return .yellow
+        case .green: return .green
+        case .blue: return .blue
+        case .purple: return .purple
+        }
+    }
+
+    public var hexColor: String? {
+        colorTag?.hexColor
+    }
+
+    public var nsColor: NSColor? {
+        colorTag?.nsColor
+    }
+
+    public init(legacyTag: ColorTag) {
+        switch legacyTag {
+        case .none: self = .all
+        case .red: self = .red
+        case .orange: self = .orange
+        case .yellow: self = .yellow
+        case .green: self = .green
+        case .blue: self = .blue
+        case .purple: self = .purple
+        }
+    }
+}
+
 public enum BrowserFilterStatus: String, CaseIterable, Identifiable, Sendable {
     case all
     case approved

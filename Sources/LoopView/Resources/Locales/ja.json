@@ -393,5 +393,25 @@
   "toast.unsupportedFiles": "未対応のファイル形式が含まれていたためスキップしました",
   "browser.loading": "フォルダを読み込み中…",
   "canvas.importing": "キャンバスへ画像を読み込み中…",
-  "canvas.importingCount": "%d 枚の画像をキャンバスへ読み込み中…"
+  "canvas.importingCount": "%d 枚の画像をキャンバスへ読み込み中…",
+
+  "shortcut.action.toggleCanvasPureFullscreen": "ピュアキャンバス全画面を切替",
+  "canvas.toolbar.pureFullscreen": "ピュア全画面",
+  "canvas.pureFullscreen.exit": "ピュアモードを終了",
+  "canvas.pureFullscreen.hint": "Esc または ⌘⇧F でピュア全画面を終了",
+  "filter.color.all": "すべての色",
+  "filter.color.none": "タグなし",
+  "filter.color.red": "レッド",
+  "filter.color.orange": "オレンジ",
+  "filter.color.yellow": "イエロー",
+  "filter.color.green": "グリーン",
+  "filter.color.blue": "ブルー",
+  "filter.color.purple": "パープル",
+  "folderGuard.title": "大規模フォルダを検出",
+  "folderGuard.browserMessage": "このフォルダには %d 枚の画像（サブフォルダ %d 件・合計 %@）が含まれています。読み込み方法を選択してください。",
+  "folderGuard.canvasMessage": "このフォルダには %d 枚の画像（サブフォルダ %d 件・合計 %@）が含まれています。一度にすべてをキャンバスへ配置すると動作が重くなる場合があります。",
+  "folderGuard.loadAll": "すべて読み込む（%d）",
+  "folderGuard.topLevelOnly": "直下フォルダのみ（%d）",
+  "folderGuard.loadCapped": "先頭 %d 枚のみ読み込む",
+  "browser.streamingProgress": "%d / %d 枚の画像を読み込み中…"
 }

@@ -393,5 +393,25 @@
   "toast.unsupportedFiles": "Einige Dateien sind keine unterstützten Bildformate",
   "browser.loading": "Ordner wird geladen…",
   "canvas.importing": "Bilder werden auf die Leinwand importiert…",
-  "canvas.importingCount": "%d Bild(er) werden auf die Leinwand importiert…"
+  "canvas.importingCount": "%d Bild(er) werden auf die Leinwand importiert…",
+
+  "shortcut.action.toggleCanvasPureFullscreen": "Reinen Leinwand-Vollbildmodus umschalten",
+  "canvas.toolbar.pureFullscreen": "Reiner Vollbildmodus",
+  "canvas.pureFullscreen.exit": "Reinen Modus beenden",
+  "canvas.pureFullscreen.hint": "Esc oder ⌘⇧F beendet den reinen Vollbildmodus",
+  "filter.color.all": "Alle Farben",
+  "filter.color.none": "Ohne Farb-Tag",
+  "filter.color.red": "Rot",
+  "filter.color.orange": "Orange",
+  "filter.color.yellow": "Gelb",
+  "filter.color.green": "Grün",
+  "filter.color.blue": "Blau",
+  "filter.color.purple": "Violett",
+  "folderGuard.title": "Großer Ordner erkannt",
+  "folderGuard.browserMessage": "Dieser Ordner enthält %d Bilder in %d Unterordner(n) (%@). Wähle aus, wie sie geladen werden sollen.",
+  "folderGuard.canvasMessage": "Dieser Ordner enthält %d Bilder in %d Unterordner(n) (%@). Zu viele hochauflösende Bilder gleichzeitig auf der Leinwand können die Flüssigkeit beeinträchtigen.",
+  "folderGuard.loadAll": "Alle laden (%d)",
+  "folderGuard.topLevelOnly": "Nur oberste Ebene (%d)",
+  "folderGuard.loadCapped": "Erste %d laden",
+  "browser.streamingProgress": "Lade %d von %d Bildern…"
 }

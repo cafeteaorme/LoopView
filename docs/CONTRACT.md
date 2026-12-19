@@ -39,6 +39,7 @@ This document is the single source of truth for module interfaces, shared models
   - Static helpers: `supportedImageExtensions`, `supportedArchiveExtensions`, `boardFileExtension`, `isSupportedImage(url:)`, `isSupportedImage(path:)`, `isSupportedArchive(url:)`, `isBoardFile(url:)`
 - `public struct PickedColor: Equatable, Hashable, Sendable`
   - `r`, `g`, `b`, `a` (`0...255`), `hexString` (`#RRGGBB`), `rgbString` (`RGB(r, g, b)`), `nsColor`
+- `public enum BrowserColorFilter: String, CaseIterable, Identifiable, Codable, Sendable` (v1.5.0): `.all`, `.none` (untagged only), `.red`, `.orange`, `.yellow`, `.green`, `.blue`, `.purple` (`localizationKey`, `colorTag`, `hexColor`, `nsColor`)
 - `public enum BrowserFilterStatus`: `.all`, `.approved`, `.maybe`, `.rejected`, `.unreviewed`
 - `public enum BrowserSortOrder`: `.nameAsc`, `.nameDesc`, `.dateDesc`, `.dateAsc`, `.sizeDesc`, `.ratingDesc`
 
@@ -71,10 +72,10 @@ This document is the single source of truth for module interfaces, shared models
 ### `ShortcutModels.swift` (v1.1.0)
 - `public enum ShortcutCategory`: `.navigation`, `.browserReview`, `.canvas`, `.viewTools`, `.fileWindow`
 - `public enum ShortcutScope`: `.global`, `.browser`, `.canvas` (`conflicts(with:)`)
-- `public enum ShortcutAction` (28 actions):
+- `public enum ShortcutAction` (29 actions):
   - Navigation: `modeBrowser`, `modeCanvas`, `modeCompare`, `prevImage`, `nextImage`, `toggleBrowserFullPreview`
   - Browser/Review: `markApproved`, `markMaybe`, `markRejected`, `rate0`..`rate5`, `moveToTrash`, `sendToCanvas`, `compareSelected`
-  - Canvas: `canvasFitScene`, `canvasGridArrange`, `canvasNormalizeSize`, `canvasRemoveSelected`, `canvasQuickPeek`
+  - Canvas: `canvasFitScene`, `canvasGridArrange`, `canvasNormalizeSize`, `canvasRemoveSelected`, `canvasQuickPeek`, `toggleCanvasPureFullscreen` (`⌘⇧F`, v1.5.0)
   - View/Tools: `toggleInspector`, `toggleGrayscale`, `toggleColorPicker`, `toggleAlwaysOnTop`
   - File/Window: `showHelpGuide`, `newWindow`, `checkForUpdates`
   - Properties: `category`, `scope`, `localizationKey`, `defaultCombo`, `static func actions(in:)`
@@ -109,8 +110,14 @@ This document is the single source of truth for module interfaces, shared models
   - `@Published var isDefaultViewer: Bool`, `@Published var isApplying: Bool`
   - `isLoopViewDefaultForCommonImages() -> Bool`, `refreshStatus() -> Bool`, `setLoopViewAsDefault() async -> DefaultViewerResult`, `restoreSystemPreviewAsDefault() async -> DefaultViewerResult`
 - **`UpdateService`** (`UpdateService.swift`, v1.1.0+, `@MainActor ObservableObject`):
-  - Canonical repo: `cafeteaorme/LoopView` (`repositoryURL`, `releasesPageURL`, `latestReleaseAPIURL`), fallback version `"1.4.0"`
+  - Canonical repo: `cafeteaorme/LoopView` (`repositoryURL`, `releasesPageURL`, `latestReleaseAPIURL`), fallback version `"1.5.0"`
   - Progress callbacks throttled (`>= 1%` or `10 Hz`) to eliminate main-thread redraw storms during downloads.
+- **`FolderScannerService`** (`FolderScannerService.swift`, v1.5.0):
+  - `FolderScannerService.shared`
+  - Thresholds: `browserCountThreshold = 500`, `browserBytesThreshold = 2_000_000_000`, `canvasCountThreshold = 60`, `canvasBytesThreshold = 500_000_000`
+  - Models: `ScannedImageEntry`, `FolderScanTarget` (`.browser`/`.canvas`), `LargeFolderLoadChoice` (`.loadAll`/`.topLevelOnly`/`.loadCapped(Int)`/`.cancel`), `FolderScanSummary` (`exceedsThreshold`, `formattedTotalSize`, `recommendedCap`, `hasSubdirectories`)
+  - `scanFolder(at:targetMode:selectFileURL:switchMode:canvasWorldPoint:autoFitCanvas:showFeedback:) -> FolderScanSummary` (lightweight recursive scan, skips hidden files & packages, zero pixel decoding)
+  - `scanTopLevelOnly(at:) -> [ScannedImageEntry]`
   - `@Published var state: UpdateState` (`.idle`, `.checking`, `.upToDate(current:)`, `.available(ReleaseInfo)`, `.downloading(progress:release:)`, `.readyToInstall(downloadedURL:release:sha256Verified:)`, `.installing`, `.failed(String)`)
   - `currentVersion`, `lastCheckedAt`
   - `static func isNewerVersion(_ candidate: String, than current: String) -> Bool`
@@ -124,6 +131,7 @@ This document is the single source of truth for module interfaces, shared models
   - `loadSession()`, `saveSession(_:)`, `clearSession()`, `saveAutosaveBoard(_:)`, `loadAutosaveBoard()`, `clearAutosaveBoard()`
 - **`ImageLoaderService`** (`ImageLoaderService.swift`):
   - `ImageLoaderService.shared`, custom `init(archiveService:diskCacheDirectory:maxDiskCacheBytes:)` for tests
+  - 4-way bounded `AsyncConcurrencyLimiter` actor throttling thumbnail/downsampled decodes so large grids never saturate CPU or starve UI clicks
   - Disk thumbnail cache in `~/Library/Caches/LoopView/thumbs/` (~200 MB LRU cap, SHA256-keyed off-main-thread), cooperative cancellable decoding on dedicated `decodeQueue`, screen-sized neighbor prefetching (`prefetchAround(index:in:radius:3)` decoding `360px` + `1600px` max, concurrency `<= 2`, never full-res), alpha-preserving Rec.709 `makeGrayscaleImage(from:)`, automatic memory-pressure cleanup
   - `loadThumbnail(for source: MediaSource, maxPixelSize: Int = 360) async -> NSImage?`
   - `loadFullImage(for source: MediaSource) async -> NSImage?`
@@ -170,19 +178,23 @@ This document is the single source of truth for module interfaces, shared models
 
 ---
 
-## 4. Application State Store (`Sources/LoopView/State/AppStore.swift`)
+## 4. Application State Store (`Sources/LoopView/State/AppStore.swift` & `LiveStateObjects.swift`)
+
+- **`LiveHUDState`** (`LiveStateObjects.swift`, v1.5.0, `@MainActor ObservableObject`, owned as `store.hudState`, NEVER forwarded into `AppStore.objectWillChange`):
+  - `canvasZoomPercent`, `compareZoomPercent`, `isCanvasImporting`, `loadingMessage`, `toastMessage`, `toastCanUndo`, `toastUndoLabel`, `toastUndoAction`.
+- **`InspectorLiveState`** (`LiveStateObjects.swift`, v1.5.0, `@MainActor ObservableObject`, owned as `store.inspectorState`, NEVER forwarded into `AppStore.objectWillChange`):
+  - `pickedColor`, `pickedColorHex`, `activeMetadata`, `activeHistogram`.
 
 `@MainActor public final class AppStore: ObservableObject`
 - Multi-window ready: instantiate `AppStore()` per window (sharing `SettingsStore.shared`, `L10n.shared`, `ShortcutManager.shared`, `UpdateService.shared`, `ImageLoaderService.shared`, `ReviewStore.shared`, `SessionStore.shared`), or use `AppStore.shared` for the primary window.
-- Holds `workspaceMode`, `currentContainerURL`, `isArchiveContainer`, `allItems`, `filteredItems`, `selectedItemIDs`, `selectionAnchorID`, `activeItemID`, `activeItem`, `inspectedMediaItem` (v1.2.0: follows Browser/Canvas/Compare selection!), `selectedItems`, `isSinglePreviewExpanded`, `approvedCount`, `rejectedCount`, `maybeCount`.
+- Holds `workspaceMode`, `isCanvasPureFullscreen` (`toggleCanvasPureFullscreen()`, `exitCanvasPureFullscreen()`), `pendingLargeFolderAlert: FolderScanSummary?` (`resolveLargeFolderAlert(_:)`), `currentContainerURL`, `isArchiveContainer`, `allItems`, `filteredItems`, `selectedItemIDs`, `selectionAnchorID`, `activeItemID`, `activeItem`, `inspectedMediaItem` (follows Browser/Canvas/Compare selection!), `selectedItems`, `isSinglePreviewExpanded`, `approvedCount`, `rejectedCount`, `maybeCount`.
 - `public enum BrowserSelectionMode`: `.replace`, `.toggle`, `.range`.
-- Holds filter/sort state: `filterStatus`, `filterMinRating`, `filterColorTag`, `searchQuery`, `sortOrder`.
-- Holds tool/UI state: `showInspector` (skips Inspector extraction while hidden; refreshes on reveal), `showSettingsSheet`, `cropTargetItem: MediaItem?` + `openCropSheet(for:)` (safe `.sheet(item:)` binding preventing empty blocking sheets), `showCropSheet`, `showBatchExportSheet`, `showHelpGuideSheet`, `showAboutUpdateSheet`, `isGrayscalePreview`, `isColorPickerActive`, `pickedColor`, `pickedColorHex`, `activeMetadata`, `activeHistogram`, `settings`, `toastMessage`, `toastCanUndo`, `toastUndoLabel`, `toastUndoAction`, `isLoadingFolder`, `isCanvasImporting`, `loadingMessage`, `errorMessage`.
-- Holds canvas state: `board`, `currentBoardURL`, `selectedCanvasItemIDs`, `canvasZoomPercent`, `canvasFitSceneTrigger`, `canvasResetZoomTrigger`, `canvasQuickPeekItemID`, `canvasQuickPeekItem`, `canUndoCanvas`, `canRedoCanvas`.
-- Holds compare state: `compareLeftItem`, `compareRightItem`, `compareLayoutMode`, `compareCurtainPosition`, `compareZoomPercent`, `compareResetViewTrigger`.
-- Services exposed: `imageLoader`, `archiveService`, `reviewStore`, `boardStore`, `editService`, `l10n`, `settingsStore`, `shortcutManager`, `updateService`, `sessionStore`, `soundService`, `defaultViewerService`.
-- Computed animation gate (v1.3.0): `animationsEnabled: Bool` (`settings.enableUIAnimations && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion`).
-- Performance & concurrency hardening (v1.4.0): zero main-thread disk I/O in `inspectedMediaItem`, `saveWindowFrame`, `saveBoard`, `addURLsToCanvas`, and `addMediaItemsToCanvas`; `activeItemID` side effects debounced ~90ms; instant target image preview when `openFolder` opens a file from Finder; `updateService.objectWillChange` not forwarded into `AppStore`; `openFolder`/`openArchive` cancel prior load tasks & drop stale completions via monotonic token; `addMediaItemsToCanvas` applies a 300ms rapid-click deduplication guard.
+- Holds filter/sort state: `filterStatus`, `filterMinRating`, `filterColor: BrowserColorFilter` (plus backward-compatible `filterColorTag: ColorTag`), `searchQuery`, `sortOrder`.
+- Holds tool/UI state: `showInspector` (skips Inspector extraction while hidden; refreshes on reveal), `showSettingsSheet`, `cropTargetItem: MediaItem?` + `openCropSheet(for:)` (safe `.sheet(item:)` binding preventing empty blocking sheets), `showCropSheet`, `showBatchExportSheet`, `showHelpGuideSheet`, `showAboutUpdateSheet`, `isGrayscalePreview`, `isColorPickerActive`, `settings`, `isLoadingFolder`, `errorMessage`, plus zero-cascade delegated properties to `hudState` & `inspectorState`.
+- Holds canvas state: `board`, `currentBoardURL`, `selectedCanvasItemIDs`, `canvasFitSceneTrigger`, `canvasResetZoomTrigger`, `canvasQuickPeekItemID`, `canvasQuickPeekItem`, `canUndoCanvas`, `canRedoCanvas`.
+- Holds compare state: `compareLeftItem`, `compareRightItem`, `compareLayoutMode`, `compareCurtainPosition`, `compareResetViewTrigger`.
+- Services exposed: `imageLoader`, `archiveService`, `reviewStore`, `boardStore`, `editService`, `l10n`, `settingsStore`, `shortcutManager`, `updateService`, `sessionStore`, `soundService`, `defaultViewerService`, `folderScanner`.
+- Streaming & performance hardening (v1.5.0): recursive folder scan with large-folder guard (`>500`/`>2GB` Browser, `>60`/`>500MB` Canvas), Browser streaming batches (first 60 immediately, then 150-item chunks), decoupled `hudState` & `inspectorState`, zero main-thread disk I/O in `inspectedMediaItem`/`saveWindowFrame`/`saveBoard`/`addURLsToCanvas`/`addMediaItemsToCanvas`, ~90ms debounced `activeItemID` side effects, instant Finder target image preview, monotonic `containerLoadToken`, 300ms rapid-click canvas-add dedup.
 - Key methods: `openURLs(_:)`, `openFolder(_:selectFileURL:switchMode:)` (probes `pixelSize` via header, resets Compare slots on new container, records recent container), `openArchive(_:selectFilename:switchMode:)` (resets Compare slots on new container, records recent container), `removeRecentContainer(_:)`, `clearRecentContainers()`, `openBoard(from:)`, `saveBoard(to:embedImages:)`, `newEmptyBoard()`, `restoreLastSessionIfNeeded(skipIfContentLoaded:)`, `saveWindowFrame(_:)`, `savedWindowFrame()`, `promptOpenFolder()` (in Canvas mode imports folder directly to Canvas + auto-fit!), `promptAddFolderToCanvas()`, `promptOpenArchive()`, `promptOpenBoard()`, `promptSaveBoard()`, `promptAddImagesToCanvas()`, `promptMoveAllApproved()`, `selectItem(_:mode:)` (`.replace`/`.toggle`/`.range`), `selectItem(_:extending:)`, `setSelection(_:activeID:)` (marquee selection), `selectNextItem()`, `selectPreviousItem()`, `setReviewStatus(_:for:)` (works in Browser & Canvas; respects `autoAdvanceOnReview`), `setRating(_:for:)`, `setColorTag(_:for:)`, `recycleSelectedToTrash()`, `trashAllRejected()`, `moveAllApproved(to:)`, `moveSelected(to:)`, `copySelected(to:)`, `undoLastFileOperation()`, `revealInFinder(_:)`, `revealSourceInFinder(_:)`, `addFavoriteFolder(_:)`, `removeFavoriteFolder(_:)`, `sendSelectedToCanvas()`, `addMediaItemsToCanvas(_:at:switchToCanvas:showFeedback:autoFit:)`, `addURLsToCanvas(_:at:autoFitIfEmptyOrRequested:showFeedback:)`, `clearCanvas()` (undoable with clickable Undo toast), `commitCanvasMutation(recordUndo:_:)`, `updateCanvasViewport(_:)`, `removeSelectedCanvasItems()`, `removeCanvasItems(ids:)` (with clickable Undo toast!), `toggleCanvasQuickPeek()`, `dismissCanvasQuickPeek()`, `undoCanvas()`, `redoCanvas()`, `arrangeCanvasGrid(spacing:)`, `alignSelectedCanvasItems(_:)`, `normalizeSelectedCanvasItems(_:)`, `packCanvasOptimal(spacing:)`, `flipSelectedCanvasItems(horizontal:)`, `rotateSelectedCanvasItems(byDegrees:)`, `resetSelectedCanvasItemsTransform()`, `bringSelectedCanvasItemsToFront()`, `triggerCanvasFitScene()`, `compareSelectedItems()`, `setCompareLeft(_:)`, `setCompareRight(_:)`, `swapCompareItems()`, `saveTransformedCopy(of:rotateDegrees:flipH:flipV:cropRect:to:)`, `updateSettings(_:)`, `setLanguage(_:)`, `setAppearance(_:)`, `toggleAlwaysOnTop()`, `toggleGrayscale()`, `toggleColorPicker()`, `setPickedColor(_:)`, `showToast(_:canUndo:undoLabel:undoAction:)`, `performToastUndo()`.
 
 ---
@@ -619,3 +631,24 @@ All 10 JSON files under `Sources/LoopView/Resources/Locales/` (`zh-Hans.json`, `
 - `browser.loading`
 - `canvas.importing`
 - `canvas.importingCount` (format `%d`)
+
+### v1.5.0 Canvas Pure Fullscreen, Color Filter "None", Recursive Folder Guard & Streaming Progress
+- `shortcut.action.toggleCanvasPureFullscreen`
+- `canvas.toolbar.pureFullscreen`
+- `canvas.pureFullscreen.exit`
+- `canvas.pureFullscreen.hint`
+- `filter.color.all`
+- `filter.color.none`
+- `filter.color.red`
+- `filter.color.orange`
+- `filter.color.yellow`
+- `filter.color.green`
+- `filter.color.blue`
+- `filter.color.purple`
+- `folderGuard.title`
+- `folderGuard.browserMessage` (format `%d`, `%d`, `%@`)
+- `folderGuard.canvasMessage` (format `%d`, `%d`, `%@`)
+- `folderGuard.loadAll` (format `%d`)
+- `folderGuard.topLevelOnly` (format `%d`)
+- `folderGuard.loadCapped` (format `%d`)
+- `browser.streamingProgress` (format `%d`, `%d`)

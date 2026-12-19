@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Primary application window hosting the studio top bar, persistent workspace modes, collapsible inspector, non-blocking loading pill, and floating toasts.
+/// Primary application window hosting the studio top bar, persistent sleep-aware workspaces,
+/// collapsible inspector, decoupled HUD/Toast overlay, Canvas Pure Fullscreen mode, and Large Folder Guard sheet.
 public struct MainWindowView: View {
     @ObservedObject public var store: AppStore
     @ObservedObject private var l10n: L10n
@@ -22,46 +23,34 @@ public struct MainWindowView: View {
         self._updateService = ObservedObject(wrappedValue: store.updateService)
     }
 
+    private var isPureCanvasFullscreenActive: Bool {
+        store.workspaceMode == .canvas && store.isCanvasPureFullscreen
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
-            topStudioToolbar
-            Divider().overlay(StudioTheme.subtleBorder(scheme))
+            if !isPureCanvasFullscreenActive {
+                topStudioToolbar
+                Divider().overlay(StudioTheme.subtleBorder(scheme))
+            }
 
             HStack(spacing: 0) {
                 ZStack(alignment: .top) {
-                    // L11: Keep BrowserView and CanvasWorkspaceView persistently mounted so switching modes
-                    // never tears down SingleImageNSView or CanvasNSView image caches!
+                    // Persistent sleep-aware workspaces: hidden AppKit views are set `isHidden = true` & timers paused
                     persistentWorkspaceStage
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    // Scoped non-blocking overlay stack (toast + canvas importing pill) — L13: animation strictly scoped here!
-                    VStack(spacing: 8) {
-                        if store.isCanvasImporting {
-                            importingProgressPill
-                                .transition(
-                                    store.animationsEnabled
-                                    ? .move(edge: .top).combined(with: .opacity)
-                                    : .identity
-                                )
-                        }
-
-                        if let toast = store.toastMessage {
-                            toastBanner(message: toast)
-                                .transition(
-                                    store.animationsEnabled
-                                    ? .move(edge: .top).combined(with: .scale(scale: 0.96)).combined(with: .opacity)
-                                    : .identity
-                                )
-                        }
-                    }
-                    .padding(.top, store.workspaceMode == .canvas ? 14 : 52)
-                    .animation(store.animationsEnabled ? .spring(response: 0.28, dampingFraction: 0.78) : nil, value: store.toastMessage)
-                    .animation(store.animationsEnabled ? .easeOut(duration: 0.18) : nil, value: store.isCanvasImporting)
+                    // Decoupled high-frequency HUD/Toast overlay (never rebuilds MainWindowView on toast/import changes!)
+                    StudioHUDToastOverlay(
+                        hudState: store.hudState,
+                        store: store,
+                        topPadding: isPureCanvasFullscreenActive ? 54 : (store.workspaceMode == .canvas ? 14 : 52)
+                    )
                     .zIndex(50)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if store.showInspector {
+                if store.showInspector && !isPureCanvasFullscreenActive {
                     Divider().overlay(StudioTheme.subtleBorder(scheme))
                     InspectorPanelView(store: store)
                         .frame(width: 284)
@@ -74,6 +63,7 @@ public struct MainWindowView: View {
         .background(
             WindowLifecycleAccessor(
                 store: store,
+                isPureFullscreen: isPureCanvasFullscreenActive,
                 onWindowResolved: { win in
                     if hostingWindow !== win {
                         hostingWindow = win
@@ -97,13 +87,16 @@ public struct MainWindowView: View {
             AboutAndUpdateSheet(store: store)
                 .preferredColorScheme(resolvedColorScheme)
         }
-        // B5: Item-bound sheet guarantees zero-content blocking sheets can NEVER attach!
         .sheet(item: $store.cropTargetItem) { item in
             CropAndSaveSheet(store: store, item: item)
                 .preferredColorScheme(resolvedColorScheme)
         }
         .sheet(isPresented: $store.showBatchExportSheet) {
             BatchExportSheet(store: store)
+                .preferredColorScheme(resolvedColorScheme)
+        }
+        .sheet(item: $store.pendingLargeFolderAlert) { summary in
+            LargeFolderGuardSheet(summary: summary, store: store)
                 .preferredColorScheme(resolvedColorScheme)
         }
         .onAppear {
@@ -114,22 +107,22 @@ public struct MainWindowView: View {
         }
     }
 
-    // MARK: - Persistent Workspace Stage (L11)
+    // MARK: - Persistent Sleep-Aware Workspace Stage
 
     private var persistentWorkspaceStage: some View {
         ZStack {
-            BrowserView(store: store)
+            BrowserView(store: store, isActive: store.workspaceMode == .browser)
                 .opacity(store.workspaceMode == .browser ? 1 : 0)
                 .allowsHitTesting(store.workspaceMode == .browser)
                 .zIndex(store.workspaceMode == .browser ? 2 : 0)
 
-            CanvasWorkspaceView(store: store)
+            CanvasWorkspaceView(store: store, isActive: store.workspaceMode == .canvas)
                 .opacity(store.workspaceMode == .canvas ? 1 : 0)
                 .allowsHitTesting(store.workspaceMode == .canvas)
                 .zIndex(store.workspaceMode == .canvas ? 2 : 0)
 
             if store.workspaceMode == .compare {
-                CompareWorkspaceView(store: store)
+                CompareWorkspaceView(store: store, isActive: true)
                     .zIndex(2)
             }
         }
@@ -191,15 +184,13 @@ public struct MainWindowView: View {
 
             Spacer(minLength: 12)
 
-            // Center: Segmented Workspace Mode Switcher with matchedGeometryEffect sliding pill + Canvas Drop Target
+            // Center: Zero-Lag Segmented Workspace Mode Switcher (0ms state flip, pill-only sliding animation!)
             HStack(spacing: 2) {
                 ForEach(AppWorkspaceMode.allCases) { mode in
                     let isSelected = store.workspaceMode == mode
                     let isDropHighlight = mode == .canvas && isCanvasTabDropTargeted
                     let modeButton = Button {
-                        withAnimation(store.animationsEnabled ? .spring(response: 0.28, dampingFraction: 0.82) : nil) {
-                            store.workspaceMode = mode
-                        }
+                        store.workspaceMode = mode
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: mode.sfSymbolName)
@@ -236,6 +227,7 @@ public struct MainWindowView: View {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(isDropHighlight ? Color.white.opacity(0.85) : Color.clear, lineWidth: 1.5)
                         )
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
@@ -258,6 +250,7 @@ public struct MainWindowView: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1)
             )
+            .animation(store.animationsEnabled ? .spring(response: 0.24, dampingFraction: 0.84) : nil, value: store.workspaceMode)
 
             Spacer(minLength: 12)
 
@@ -348,6 +341,7 @@ public struct MainWindowView: View {
                     Capsule(style: .continuous)
                         .strokeBorder(StudioTheme.approvedGreen.opacity(0.45), lineWidth: 1)
                 )
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(l10n.t("toolbar.updates"))
@@ -373,87 +367,13 @@ public struct MainWindowView: View {
                     Capsule(style: .continuous)
                         .strokeBorder(StudioTheme.accentCyan.opacity(0.45), lineWidth: 1)
                 )
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(l10n.t("toolbar.updates"))
         default:
             EmptyView()
         }
-    }
-
-    // MARK: - Non-Blocking Canvas Importing Pill & Toast Banner
-
-    private var importingProgressPill: some View {
-        HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-            Text(store.loadingMessage ?? l10n.t("canvas.importing"))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.primary)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(
-            Capsule(style: .continuous)
-                .fill(StudioTheme.elevatedSurface(scheme))
-                .shadow(color: Color.black.opacity(0.32), radius: 10, x: 0, y: 4)
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(StudioTheme.accentCyan.opacity(0.5), lineWidth: 1)
-        )
-        .allowsHitTesting(false)
-    }
-
-    private func toastBanner(message: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "info.circle.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(StudioTheme.accentCyan)
-
-            Text(message)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-
-            if store.toastCanUndo || store.toastUndoAction != nil {
-                Button(store.toastUndoLabel ?? l10n.t("common.undo")) {
-                    store.performToastUndo()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(StudioTheme.accentCyan)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3)
-                .background(
-                    Capsule().fill(StudioTheme.accentCyan.opacity(0.18))
-                )
-                .overlay(
-                    Capsule().strokeBorder(StudioTheme.accentCyan.opacity(0.4), lineWidth: 1)
-                )
-            }
-
-            Button {
-                store.dismissToast()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help(l10n.t("common.close"))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(
-            Capsule(style: .continuous)
-                .fill(StudioTheme.elevatedSurface(scheme))
-                .shadow(color: Color.black.opacity(0.32), radius: 12, x: 0, y: 6)
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(StudioTheme.strongBorder(scheme), lineWidth: 1)
-        )
     }
 
     private var resolvedColorScheme: ColorScheme? {
@@ -482,20 +402,17 @@ public struct MainWindowView: View {
     }
 
     private func handleKeyEvent(_ event: NSEvent, store: AppStore) -> NSEvent? {
-        // Only handle key events targeting THIS window (essential for multi-window Cmd+N isolation)
         if let myWindow = hostingWindow {
             guard event.window === myWindow else { return event }
         } else if let keyWin = NSApp.keyWindow, event.window !== keyWin {
             return event
         }
 
-        // Never hijack typing in modal sheets
         if store.showSettingsSheet || store.cropTargetItem != nil || store.showBatchExportSheet
-            || store.showHelpGuideSheet || store.showAboutUpdateSheet {
+            || store.showHelpGuideSheet || store.showAboutUpdateSheet || store.pendingLargeFolderAlert != nil {
             return event
         }
 
-        // B2: Only bail out for genuinely EDITABLE text fields (never read-only Inspector selectable Text!)
         let responder = event.window?.firstResponder ?? NSApp.keyWindow?.firstResponder
         if let tv = responder as? NSTextView, tv.isEditable {
             return event
@@ -503,7 +420,7 @@ public struct MainWindowView: View {
 
         let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
 
-        // B1: Escape cleanly dismisses Quick Peek, Eyedropper, or expanded Browser full-preview (ZERO beep!)
+        // Escape priority: Quick Peek -> Eyedropper -> Canvas Pure Fullscreen -> Browser Expanded Preview
         if event.keyCode == 53 && mods.isEmpty {
             if store.canvasQuickPeekItemID != nil {
                 store.dismissCanvasQuickPeek()
@@ -511,6 +428,10 @@ public struct MainWindowView: View {
             }
             if store.isColorPickerActive {
                 store.isColorPickerActive = false
+                return nil
+            }
+            if store.workspaceMode == .canvas && store.isCanvasPureFullscreen {
+                store.exitCanvasPureFullscreen()
                 return nil
             }
             if store.workspaceMode == .browser && store.isSinglePreviewExpanded {
@@ -522,7 +443,7 @@ public struct MainWindowView: View {
             return nil
         }
 
-        // CRITICAL Canvas safety: Cmd+Delete in Canvas removes selected canvas items ONLY (never reaches Browser Trash menu!)
+        // CRITICAL Canvas safety: Cmd+Delete in Canvas removes selected canvas items ONLY
         if store.workspaceMode == .canvas && mods == .command && (event.keyCode == 51 || event.keyCode == 117) {
             if !store.selectedCanvasItemIDs.isEmpty {
                 store.removeSelectedCanvasItems()
@@ -530,7 +451,7 @@ public struct MainWindowView: View {
             return nil
         }
 
-        // Cmd+A: Select All in Browser or Canvas mode (consume cleanly in Compare too so it never beeps)
+        // Cmd+A: Select All in Browser or Canvas mode
         if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "a" {
             if store.workspaceMode == .browser && !store.filteredItems.isEmpty {
                 store.selectAllFiltered()
@@ -540,8 +461,7 @@ public struct MainWindowView: View {
             return nil
         }
 
-        // In Canvas mode, if CanvasNSView is first responder and bare Space is pressed
-        // while Space is bound to Quick Peek, let CanvasNSView distinguish Space+drag pan vs tap Quick Peek.
+        // Let CanvasNSView distinguish Space+drag pan vs quick-tap Space Quick Peek when focused
         if store.workspaceMode == .canvas,
            event.keyCode == 49,
            mods.isEmpty,
@@ -550,7 +470,6 @@ public struct MainWindowView: View {
             return event
         }
 
-        // Compute allowed ShortcutActions for the current workspace mode
         var allowed: Set<ShortcutAction> = [
             .modeBrowser, .modeCanvas, .modeCompare,
             .toggleInspector, .toggleGrayscale, .toggleColorPicker, .toggleAlwaysOnTop,
@@ -568,19 +487,17 @@ public struct MainWindowView: View {
         case .canvas:
             allowed.formUnion([
                 .canvasFitScene, .canvasGridArrange, .canvasNormalizeSize,
-                .canvasRemoveSelected, .canvasQuickPeek
+                .canvasRemoveSelected, .canvasQuickPeek, .toggleCanvasPureFullscreen
             ])
         case .compare:
             break
         }
 
-        // B3: Whenever a bound shortcut matches, ALWAYS consume (return nil) even if action is a no-op -> ZERO system beep!
         if let action = store.shortcutManager.matchAction(for: event, allowedActions: allowed) {
             dispatchShortcutAction(action, store: store)
             return nil
         }
 
-        // Secondary convenience in Browser mode: Up/Down arrows navigate prev/next if unbound
         if store.workspaceMode == .browser && mods.isEmpty {
             if event.keyCode == 126 {
                 store.selectPreviousItem()
@@ -591,7 +508,6 @@ public struct MainWindowView: View {
             }
         }
 
-        // Secondary convenience in Compare mode: F resets view
         if store.workspaceMode == .compare && mods.isEmpty,
            event.charactersIgnoringModifiers?.lowercased() == "f" {
             store.compareResetViewTrigger += 1
@@ -668,6 +584,8 @@ public struct MainWindowView: View {
         case .canvasQuickPeek:
             guard !store.board.items.isEmpty else { return }
             store.toggleCanvasQuickPeek()
+        case .toggleCanvasPureFullscreen:
+            store.toggleCanvasPureFullscreen()
         case .toggleInspector:
             store.showInspector.toggle()
         case .toggleGrayscale:
@@ -687,10 +605,258 @@ public struct MainWindowView: View {
     }
 }
 
-// MARK: - Window Lifecycle & Session Frame Accessor
+// MARK: - Decoupled HUD / Toast Overlay (Zero MainWindowView Rebuilds!)
+
+private struct StudioHUDToastOverlay: View {
+    @ObservedObject var hudState: LiveHUDState
+    let store: AppStore
+    let topPadding: CGFloat
+    @ObservedObject private var l10n: L10n
+    @Environment(\.colorScheme) private var scheme
+
+    init(hudState: LiveHUDState, store: AppStore, topPadding: CGFloat) {
+        self.hudState = hudState
+        self.store = store
+        self.topPadding = topPadding
+        self._l10n = ObservedObject(wrappedValue: store.l10n)
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if hudState.isCanvasImporting {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(hudState.loadingMessage ?? l10n.t("canvas.importing"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(StudioTheme.elevatedSurface(scheme))
+                        .shadow(color: Color.black.opacity(0.32), radius: 10, x: 0, y: 4)
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(StudioTheme.accentCyan.opacity(0.5), lineWidth: 1)
+                )
+                .allowsHitTesting(false)
+                .transition(store.animationsEnabled ? .move(edge: .top).combined(with: .opacity) : .identity)
+            }
+
+            if let message = hudState.toastMessage {
+                HStack(spacing: 10) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(StudioTheme.accentCyan)
+
+                    Text(message)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+
+                    if hudState.toastCanUndo || hudState.toastUndoAction != nil {
+                        Button(hudState.toastUndoLabel ?? l10n.t("common.undo")) {
+                            store.performToastUndo()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(StudioTheme.accentCyan)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(StudioTheme.accentCyan.opacity(0.18)))
+                        .overlay(Capsule().strokeBorder(StudioTheme.accentCyan.opacity(0.4), lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+
+                    Button {
+                        store.dismissToast()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.t("common.close"))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(StudioTheme.elevatedSurface(scheme))
+                        .shadow(color: Color.black.opacity(0.32), radius: 12, x: 0, y: 6)
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(StudioTheme.strongBorder(scheme), lineWidth: 1)
+                )
+                .transition(
+                    store.animationsEnabled
+                    ? .move(edge: .top).combined(with: .scale(scale: 0.96)).combined(with: .opacity)
+                    : .identity
+                )
+            }
+        }
+        .padding(.top, topPadding)
+        .animation(store.animationsEnabled ? .spring(response: 0.28, dampingFraction: 0.78) : nil, value: hudState.toastMessage)
+        .animation(store.animationsEnabled ? .easeOut(duration: 0.18) : nil, value: hudState.isCanvasImporting)
+    }
+}
+
+// MARK: - Large / Huge Recursive Folder Guard Sheet
+
+private struct LargeFolderGuardSheet: View {
+    let summary: FolderScanSummary
+    @ObservedObject var store: AppStore
+    @ObservedObject private var l10n: L10n
+    @Environment(\.colorScheme) private var scheme
+
+    init(summary: FolderScanSummary, store: AppStore) {
+        self.summary = summary
+        self.store = store
+        self._l10n = ObservedObject(wrappedValue: store.l10n)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(StudioTheme.maybeAmber.opacity(0.18))
+                        .frame(width: 40, height: 40)
+                    Image(systemName: "folder.badge.questionmark")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(StudioTheme.maybeAmber)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(l10n.t("folderGuard.title"))
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(summary.rootURL.lastPathComponent)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer()
+            }
+            .padding(18)
+            .background(StudioTheme.panelBackground(scheme))
+
+            Divider().overlay(StudioTheme.subtleBorder(scheme))
+
+            VStack(alignment: .leading, spacing: 14) {
+                Text(
+                    l10n.t(
+                        summary.targetMode == .canvas ? "folderGuard.canvasMessage" : "folderGuard.browserMessage",
+                        summary.totalImageCount,
+                        summary.subdirectoryCount,
+                        summary.formattedTotalSize
+                    )
+                )
+                .font(.system(size: 13))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+
+                VStack(spacing: 8) {
+                    if summary.totalImageCount > summary.recommendedCap {
+                        guardChoiceButton(
+                            title: l10n.t("folderGuard.loadCapped", summary.recommendedCap),
+                            symbol: "bolt.fill",
+                            prominent: true
+                        ) {
+                            store.resolveLargeFolderAlert(.loadCapped(summary.recommendedCap))
+                        }
+                    }
+
+                    if summary.hasSubdirectories && summary.topLevelImageCount > 0 {
+                        guardChoiceButton(
+                            title: l10n.t("folderGuard.topLevelOnly", summary.topLevelImageCount),
+                            symbol: "folder",
+                            prominent: false
+                        ) {
+                            store.resolveLargeFolderAlert(.topLevelOnly)
+                        }
+                    }
+
+                    guardChoiceButton(
+                        title: l10n.t("folderGuard.loadAll", summary.totalImageCount),
+                        symbol: "square.stack.3d.up",
+                        prominent: summary.totalImageCount <= summary.recommendedCap
+                    ) {
+                        store.resolveLargeFolderAlert(.loadAll)
+                    }
+                }
+            }
+            .padding(18)
+
+            Divider().overlay(StudioTheme.subtleBorder(scheme))
+
+            HStack {
+                Spacer()
+                Button(l10n.t("common.cancel")) {
+                    store.resolveLargeFolderAlert(.cancel)
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 11)
+            .background(StudioTheme.panelBackground(scheme))
+        }
+        .frame(width: 460)
+    }
+
+    private func guardChoiceButton(title: String, symbol: String, prominent: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12.5, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .opacity(0.65)
+            }
+            .foregroundStyle(prominent ? Color.white : Color.primary)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: 36)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(
+                        prominent
+                        ? LinearGradient(
+                            colors: [StudioTheme.accentCyan.opacity(0.92), StudioTheme.accentViolet.opacity(0.92)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        : LinearGradient(
+                            colors: [StudioTheme.cardBackground(scheme), StudioTheme.cardBackground(scheme)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(prominent ? Color.clear : StudioTheme.strongBorder(scheme), lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
+    }
+}
+
+// MARK: - Window Lifecycle, Native Fullscreen Sync & Session Frame Accessor
 
 private struct WindowLifecycleAccessor: NSViewRepresentable {
     let store: AppStore
+    let isPureFullscreen: Bool
     let onWindowResolved: (NSWindow) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -702,6 +868,7 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
         DispatchQueue.main.async {
             if let window = view.window {
                 context.coordinator.attach(to: window)
+                context.coordinator.syncNativeFullscreen(desired: isPureFullscreen)
             }
         }
         return view
@@ -712,6 +879,7 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
         DispatchQueue.main.async {
             if let window = nsView.window {
                 context.coordinator.attach(to: window)
+                context.coordinator.syncNativeFullscreen(desired: isPureFullscreen)
             }
         }
     }
@@ -725,6 +893,7 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
         private var frameSaveTask: Task<Void, Never>?
         private var didRestoreFrame = false
         private var didClearInitialFocus = false
+        private var lastSyncedPureFullscreen = false
 
         init(store: AppStore, onWindowResolved: @escaping (NSWindow) -> Void) {
             self.store = store
@@ -763,12 +932,23 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
                 }
             }
 
+            let nc = NotificationCenter.default
+            // Sync native macOS fullscreen exit back to AppStore so system exit cleanly restores toolbars!
+            observers.append(
+                nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.lastSyncedPureFullscreen = false
+                        self?.store.exitCanvasPureFullscreen()
+                    }
+                }
+            )
+
             guard store.isPrimaryWindow else { return }
 
-            let nc = NotificationCenter.default
             observers.append(
                 nc.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self, weak window] _ in
-                    guard let frame = window?.frame else { return }
+                    guard let win = window, !win.styleMask.contains(.fullScreen) else { return }
+                    let frame = win.frame
                     Task { @MainActor in
                         self?.scheduleFrameSave(frame)
                     }
@@ -776,12 +956,25 @@ private struct WindowLifecycleAccessor: NSViewRepresentable {
             )
             observers.append(
                 nc.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { [weak self, weak window] _ in
-                    guard let frame = window?.frame else { return }
+                    guard let win = window, !win.styleMask.contains(.fullScreen) else { return }
+                    let frame = win.frame
                     Task { @MainActor in
                         self?.scheduleFrameSave(frame)
                     }
                 }
             )
+        }
+
+        func syncNativeFullscreen(desired: Bool) {
+            guard desired != lastSyncedPureFullscreen else { return }
+            lastSyncedPureFullscreen = desired
+            guard let window = attachedWindow else { return }
+            let currentlyFullScreen = window.styleMask.contains(.fullScreen)
+            if desired && !currentlyFullScreen {
+                window.toggleFullScreen(nil)
+            } else if !desired && currentlyFullScreen {
+                window.toggleFullScreen(nil)
+            }
         }
 
         private func scheduleFrameSave(_ frame: CGRect) {

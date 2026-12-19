@@ -393,5 +393,25 @@
   "toast.unsupportedFiles": "Certains fichiers ne sont pas des formats d’image pris en charge",
   "browser.loading": "Chargement du dossier…",
   "canvas.importing": "Importation des images sur le canevas…",
-  "canvas.importingCount": "Importation de %d image(s) sur le canevas…"
+  "canvas.importingCount": "Importation de %d image(s) sur le canevas…",
+
+  "shortcut.action.toggleCanvasPureFullscreen": "Basculer le canevas plein écran pur",
+  "canvas.toolbar.pureFullscreen": "Plein écran pur",
+  "canvas.pureFullscreen.exit": "Quitter le mode pur",
+  "canvas.pureFullscreen.hint": "Appuyez sur Échap ou ⌘⇧F pour quitter le plein écran pur",
+  "filter.color.all": "Toutes les couleurs",
+  "filter.color.none": "Sans étiquette",
+  "filter.color.red": "Rouge",
+  "filter.color.orange": "Orange",
+  "filter.color.yellow": "Jaune",
+  "filter.color.green": "Vert",
+  "filter.color.blue": "Bleu",
+  "filter.color.purple": "Violet",
+  "folderGuard.title": "Dossier volumineux détecté",
+  "folderGuard.browserMessage": "Ce dossier contient %d images réparties dans %d sous-dossier(s) (%@). Choisissez comment les charger.",
+  "folderGuard.canvasMessage": "Ce dossier contient %d images réparties dans %d sous-dossier(s) (%@). Importer trop d’images d’un coup sur le canevas peut ralentir la navigation.",
+  "folderGuard.loadAll": "Tout charger (%d)",
+  "folderGuard.topLevelOnly": "Dossier racine uniquement (%d)",
+  "folderGuard.loadCapped": "Charger les %d premières",
+  "browser.streamingProgress": "Chargement de %d sur %d images…"
 }

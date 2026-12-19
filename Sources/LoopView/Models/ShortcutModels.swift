@@ -30,7 +30,7 @@ public enum ShortcutScope: String, Codable, Sendable {
     }
 }
 
-// MARK: - Shortcut Actions (28 Actions)
+// MARK: - Shortcut Actions (29 Actions)
 
 public enum ShortcutAction: String, CaseIterable, Identifiable, Codable, Sendable {
     // Navigation / Modes
@@ -61,6 +61,7 @@ public enum ShortcutAction: String, CaseIterable, Identifiable, Codable, Sendabl
     case canvasNormalizeSize
     case canvasRemoveSelected
     case canvasQuickPeek
+    case toggleCanvasPureFullscreen
 
     // View / Tools
     case toggleInspector
@@ -87,7 +88,7 @@ public enum ShortcutAction: String, CaseIterable, Identifiable, Codable, Sendabl
              .rate0, .rate1, .rate2, .rate3, .rate4, .rate5,
              .moveToTrash, .sendToCanvas, .compareSelected:
             return .browserReview
-        case .canvasFitScene, .canvasGridArrange, .canvasNormalizeSize, .canvasRemoveSelected, .canvasQuickPeek:
+        case .canvasFitScene, .canvasGridArrange, .canvasNormalizeSize, .canvasRemoveSelected, .canvasQuickPeek, .toggleCanvasPureFullscreen:
             return .canvas
         case .toggleInspector, .toggleGrayscale, .toggleColorPicker, .toggleAlwaysOnTop:
             return .viewTools
@@ -103,7 +104,7 @@ public enum ShortcutAction: String, CaseIterable, Identifiable, Codable, Sendabl
              .rate0, .rate1, .rate2, .rate3, .rate4, .rate5,
              .moveToTrash, .sendToCanvas, .compareSelected:
             return .browser
-        case .canvasFitScene, .canvasGridArrange, .canvasNormalizeSize, .canvasRemoveSelected, .canvasQuickPeek:
+        case .canvasFitScene, .canvasGridArrange, .canvasNormalizeSize, .canvasRemoveSelected, .canvasQuickPeek, .toggleCanvasPureFullscreen:
             return .canvas
         case .modeBrowser, .modeCanvas, .modeCompare,
              .toggleInspector, .toggleGrayscale, .toggleColorPicker, .toggleAlwaysOnTop,
@@ -139,6 +140,7 @@ public enum ShortcutAction: String, CaseIterable, Identifiable, Codable, Sendabl
         case .canvasNormalizeSize: return KeyCombo(key: "n", modifiers: [.command, .shift])
         case .canvasRemoveSelected: return KeyCombo(key: "backspace")
         case .canvasQuickPeek: return KeyCombo(key: "space")
+        case .toggleCanvasPureFullscreen: return KeyCombo(key: "f", modifiers: [.command, .shift])
 
         case .toggleInspector: return KeyCombo(key: "i")
         case .toggleGrayscale: return KeyCombo(key: "g")

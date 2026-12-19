@@ -393,5 +393,25 @@
   "toast.unsupportedFiles": "Некоторые файлы имеют неподдерживаемый формат и были пропущены",
   "browser.loading": "Загрузка папки…",
   "canvas.importing": "Импорт изображений на холст…",
-  "canvas.importingCount": "Импорт изображений на холст: %d…"
+  "canvas.importingCount": "Импорт изображений на холст: %d…",
+
+  "shortcut.action.toggleCanvasPureFullscreen": "Чистый полноэкранный режим холста",
+  "canvas.toolbar.pureFullscreen": "Чистый экран",
+  "canvas.pureFullscreen.exit": "Выйти из чистого режима",
+  "canvas.pureFullscreen.hint": "Нажмите Esc или ⌘⇧F, чтобы выйти из чистого режима",
+  "filter.color.all": "Все цвета",
+  "filter.color.none": "Без метки",
+  "filter.color.red": "Красный",
+  "filter.color.orange": "Оранжевый",
+  "filter.color.yellow": "Жёлтый",
+  "filter.color.green": "Зелёный",
+  "filter.color.blue": "Синий",
+  "filter.color.purple": "Фиолетовый",
+  "folderGuard.title": "Обнаружена очень большая папка",
+  "folderGuard.browserMessage": "В этой папке найдено %d изображений в %d подпапках (%@). Выберите способ загрузки.",
+  "folderGuard.canvasMessage": "В этой папке найдено %d изображений в %d подпапках (%@). Одновременное размещение всех файлов на холсте может снизить плавность работы.",
+  "folderGuard.loadAll": "Загрузить все (%d)",
+  "folderGuard.topLevelOnly": "Только корневую папку (%d)",
+  "folderGuard.loadCapped": "Загрузить первые %d",
+  "browser.streamingProgress": "Загрузка %d из %d изображений…"
 }

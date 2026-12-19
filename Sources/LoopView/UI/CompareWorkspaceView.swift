@@ -1,14 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// Compare Mode: Side-by-Side or Split Curtain viewport, compact dual-image readout header, and bottom filmstrip slot selector.
+/// Compare Mode: Side-by-Side or Split Curtain viewport, compact dual-image readout header, decoupled Zoom badge, and bottom filmstrip slot selector.
 public struct CompareWorkspaceView: View {
     @ObservedObject public var store: AppStore
+    public var isActive: Bool
     @ObservedObject private var l10n: L10n
     @Environment(\.colorScheme) private var scheme
 
-    public init(store: AppStore) {
+    public init(store: AppStore, isActive: Bool = true) {
         self.store = store
+        self.isActive = isActive
         self._l10n = ObservedObject(wrappedValue: store.l10n)
     }
 
@@ -21,7 +23,7 @@ public struct CompareWorkspaceView: View {
                 if store.compareLeftItem == nil && store.compareRightItem == nil {
                     emptyCompareState
                 } else {
-                    CompareViewRepresentable(store: store)
+                    CompareViewRepresentable(store: store, isActive: isActive)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -39,7 +41,6 @@ public struct CompareWorkspaceView: View {
 
     private var compareHeaderBar: some View {
         HStack(spacing: 10) {
-            // Left readout badge
             slotReadout(
                 badge: l10n.t("compare.leftBadge"),
                 badgeColor: StudioTheme.accentCyan,
@@ -48,7 +49,6 @@ public struct CompareWorkspaceView: View {
 
             Spacer(minLength: 8)
 
-            // Center controls: Mode toggle, Sync Zoom, Swap, Reset View, Zoom %
             HStack(spacing: 6) {
                 HStack(spacing: 2) {
                     ForEach(CompareLayoutMode.allCases) { mode in
@@ -69,6 +69,7 @@ public struct CompareWorkspaceView: View {
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                                     .fill(isSelected ? StudioTheme.accentCyan.opacity(0.85) : Color.clear)
                             )
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -106,15 +107,11 @@ public struct CompareWorkspaceView: View {
                     store.compareResetViewTrigger += 1
                 }
 
-                Text("\(store.compareZoomPercent)%")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 40)
+                CompareZoomBadge(hudState: store.hudState)
             }
 
             Spacer(minLength: 8)
 
-            // Right readout badge
             slotReadout(
                 badge: l10n.t("compare.rightBadge"),
                 badgeColor: StudioTheme.accentViolet,
@@ -194,8 +191,10 @@ public struct CompareWorkspaceView: View {
                         ZStack(alignment: .topLeading) {
                             AsyncThumbnailImage(
                                 source: item.source,
-                                maxPixelSize: 180,
-                                imageLoader: store.imageLoader
+                                maxPixelSize: 256,
+                                imageLoader: store.imageLoader,
+                                contentMode: .fill,
+                                animationsEnabled: store.animationsEnabled
                             )
                             .frame(width: 92, height: 60)
                             .clipped()
@@ -229,12 +228,13 @@ public struct CompareWorkspaceView: View {
                                 Text(l10n.t("compare.leftBadge"))
                                     .font(.system(size: 10, weight: .semibold))
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 18)
+                                    .frame(height: 19)
                                     .background(
                                         RoundedRectangle(cornerRadius: 4, style: .continuous)
                                             .fill(isLeft ? StudioTheme.accentCyan.opacity(0.28) : StudioTheme.elevatedSurface(scheme))
                                     )
                                     .foregroundStyle(isLeft ? StudioTheme.accentCyan : .secondary)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .help(l10n.t("compare.filmstrip.setLeft"))
@@ -245,12 +245,13 @@ public struct CompareWorkspaceView: View {
                                 Text(l10n.t("compare.rightBadge"))
                                     .font(.system(size: 10, weight: .semibold))
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 18)
+                                    .frame(height: 19)
                                     .background(
                                         RoundedRectangle(cornerRadius: 4, style: .continuous)
                                             .fill(isRight ? StudioTheme.accentViolet.opacity(0.28) : StudioTheme.elevatedSurface(scheme))
                                     )
                                     .foregroundStyle(isRight ? StudioTheme.accentViolet : .secondary)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .help(l10n.t("compare.filmstrip.setRight"))
@@ -276,5 +277,17 @@ public struct CompareWorkspaceView: View {
         }
         .frame(height: 104)
         .background(StudioTheme.panelBackground(scheme))
+    }
+}
+
+/// Decoupled leaf Compare Zoom % badge observing `LiveHUDState` directly.
+private struct CompareZoomBadge: View {
+    @ObservedObject var hudState: LiveHUDState
+
+    var body: some View {
+        Text("\(hudState.compareZoomPercent)%")
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .frame(minWidth: 40)
     }
 }

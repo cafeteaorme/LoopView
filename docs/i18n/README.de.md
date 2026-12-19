@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -55,18 +55,18 @@
 
 - **Gebaut für das Apple Magic Trackpad**: Reines AppKit-`NSView` mit trägheitsgeführtem Zwei-Finger-Schwenken, zeigerzentriertem Pinch-Zoom, **Hover-Rotation** mit magnetischem `±3°`-Einrasten bei `0° / 90° / 180° / 270°` (`Option` zum Umgehen) und sanftem 180-ms-Doppelklick zum Einpassen und Wiederherstellen.
 - **Flüssige 120fps-Bewegung ohne Blockieren**: Zwei-Finger-Doppeltipp auf ein Bild entfernt es vom Board (220 ms intelligente Unterscheidung, löscht niemals Dateien auf der Festplatte, Ein-Klick-Widerrufen) mit eleganter Ausblendanimation; beim Überfahren erscheint die `1:1` / `×`-Kapsel, und `Leertaste` öffnet die **Schnellvorschau** in voller Auflösung.
-- **Portable `.looop`-Boards & Live-Inspektor**: Raster-Anordnung, optimales Packen, Breite/Höhe/Größe angleichen, `.looop`-Boards sichern/öffnen, **Immer im Vordergrund** (`T`), **Pipette** (`E`) für exakte HEX/RGB-Werte sowie sofortige Synchronisation des rechten Inspektors mit der Leinwand-Auswahl.
+- **Portable `.looop`-Boards, Reiner Vollbildmodus (`⌘⇧F`) & Live-Inspektor**: Raster-Anordnung, optimales Packen, Größenangleichung, rahmenloser **Reiner Leinwand-Vollbildmodus** (`⌘⇧F` mit oberem Hover-HUD), **Immer im Vordergrund** (`T`), **Pipette** (`E`) sowie sofortige Synchronisation des rechten Inspektors mit der Leinwand-Auswahl.
 
 ---
 
-### 3. Magic-Trackpad-Leitfaden & 28 anpassbare Kurzbefehle
+### 3. Magic-Trackpad-Leitfaden & 29 anpassbare Kurzbefehle
 
 <p align="center">
   <img src="../assets/screenshot-help.png" alt="LoopView integrierter Hilfe- und Trackpad-Leitfaden" width="100%">
 </p>
 
 - **Jederzeit per `?` abrufbar**: Öffne den **Hilfe- & Trackpad-Leitfaden** über Symbolleiste, Menüleiste oder `?` für eine Übersicht aller Gesten, Studio-Workflows und einer dynamischen Kurzbefehl-Referenz.
-- **28 frei belegbare Aktionen**: Passe jeden Kurzbefehl in den Einstellungen mit dem nativen Tasten-Rekorder an—inklusive Live-Konflikterkennung, Einzel- und Gesamt-Reset.
+- **29 frei belegbare Aktionen**: Passe jeden Kurzbefehl (inkl. Reiner Vollbildmodus `⌘⇧F`) in den Einstellungen mit dem nativen Tasten-Rekorder an—inklusive Live-Konflikterkennung, Einzel- und Gesamt-Reset.
 
 ---
 
@@ -85,7 +85,7 @@
 
 - **Nebeneinander & Geteilter Vorhang (`K`)**: Vergleiche zwei Bilder mit synchronisiertem Zoom/Schwenken oder verschiebbarem Trennvorhang, L/R-Tausch, Graustufen (`G`) und Filmstreifen-Zuweisung.
 - **Nicht-destruktive Schnellbearbeitung & Stapelexport**: Visuelles Zuschneiden mit festem Seitenverhältnis (`Frei`, `1:1`, `4:3`, `16:9`—überschreibt niemals Originale), 90°-Dreh-/Spiegelkopien sowie Stapelexport (`JPEG`, `PNG`, `HEIC`, `TIFF`) mit Qualitäts- und Kantengrößenwahl.
-- **Asynchrone Zero-Freeze-Engine & Standard-Betrachter**: Dekodierung komplett abseits des Hauptthreads, begrenzter LRU-Cache und nicht-blockierende Ladeanzeigen für sofortiges Doppelklick-Öffnen von JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP und RAW im Finder.
+- **Entkoppelte Zero-Lag-Engine, rekursive Ordnerprüfung & Standard-Betrachter**: Getrennter HUD-/Inspektor-Status, Ruhezustand für ausgeblendete Ansichten, 4-fach begrenzter Vorschau-Pool, rekursiver Unterordner-Scan mit Großordner-Schutz, Filter **Ohne Farb-Tag** und sofortiges Doppelklick-Öffnen im Finder.
 - **Mehrere Fenster (`Cmd+N`) & Sitzungswiederherstellung**: Öffne unabhängige Fenster nebeneinander und stelle beim Start automatisch Ordner, Modus, Trennverhältnis und Leinwand-Entwurf wieder her.
 
 ## Installation & Erststart (macOS Gatekeeper)

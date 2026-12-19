@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// center persistent Single-Image Preview + 3-Mode Zero-Overlap Grid + Floating Multi-Selection Bar + Isolated Collapsible Canvas Drop Dock.
 public struct BrowserView: View {
     @ObservedObject public var store: AppStore
+    public var isActive: Bool
     @ObservedObject private var l10n: L10n
     @Environment(\.colorScheme) private var scheme
     @Namespace private var layoutSwitcherNS
@@ -17,8 +18,9 @@ public struct BrowserView: View {
     @State private var dragStartSplitRatio: CGFloat?
     @State private var showConfirmTrashRejected = false
 
-    public init(store: AppStore) {
+    public init(store: AppStore, isActive: Bool = true) {
         self.store = store
+        self.isActive = isActive
         self._l10n = ObservedObject(wrappedValue: store.l10n)
         self._previewSplitRatio = State(initialValue: CGFloat(min(max(store.settings.browserSplitRatio, 0.25), 0.80)))
         self._localThumbnailSize = State(initialValue: store.settings.thumbnailSize)
@@ -262,6 +264,7 @@ public struct BrowserView: View {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(isSelected ? StudioTheme.accentCyan.opacity(0.15) : Color.clear)
                         )
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -282,7 +285,8 @@ public struct BrowserView: View {
                             Image(systemName: filled ? "star.fill" : "star")
                                 .font(.system(size: 13))
                                 .foregroundStyle(filled ? StudioTheme.maybeAmber : Color.secondary.opacity(0.55))
-                                .frame(width: 22, height: 22)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -290,31 +294,49 @@ public struct BrowserView: View {
                 }
             }
 
-            // Color Tag dots
+            // Color Tag Filter (All / None [untagged only] / 6 Colors)
             VStack(alignment: .leading, spacing: 5) {
                 Text(l10n.t("browser.filter.colorTag"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
 
-                HStack(spacing: 7) {
-                    ForEach(ColorTag.allCases.filter { $0 != .none }) { tag in
-                        let isSelected = store.filterColorTag == tag
+                HStack(spacing: 3) {
+                    ForEach(BrowserColorFilter.allCases) { colorFilter in
+                        let isSelected = store.filterColor == colorFilter
                         Button {
-                            store.filterColorTag = isSelected ? .none : tag
+                            store.filterColor = (isSelected && colorFilter != .all) ? .all : colorFilter
                         } label: {
-                            Circle()
-                                .fill(StudioTheme.swiftUIColor(for: tag))
-                                .frame(width: 15, height: 15)
-                                .overlay(
+                            ZStack {
+                                if colorFilter == .all {
+                                    Image(systemName: "circle.grid.2x2")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(isSelected ? StudioTheme.accentCyan : .secondary)
+                                } else if colorFilter == .none {
+                                    Image(systemName: "nosign")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(isSelected ? StudioTheme.accentCyan : .secondary)
+                                } else if let nsColor = colorFilter.nsColor {
                                     Circle()
-                                        .strokeBorder(Color.white, lineWidth: isSelected ? 2 : 0)
-                                )
-                                .scaleEffect(isSelected ? 1.18 : 1.0)
+                                        .fill(Color(nsColor: nsColor))
+                                        .frame(width: 14, height: 14)
+                                        .overlay(
+                                            Circle()
+                                                .strokeBorder(Color.white, lineWidth: isSelected ? 2 : 0)
+                                        )
+                                        .scaleEffect(isSelected ? 1.14 : 1.0)
+                                }
+                            }
+                            .frame(width: 22, height: 22)
+                            .background(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill((isSelected && (colorFilter == .all || colorFilter == .none)) ? StudioTheme.accentCyan.opacity(0.18) : Color.clear)
+                            )
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(l10n.t(tag.localizationKey))
+                        .help(l10n.t(colorFilter.localizationKey))
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                 }
             }
         }
@@ -455,6 +477,7 @@ public struct BrowserView: View {
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                                         .strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1)
                                 )
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .disabled(store.selectedItems.isEmpty || store.isArchiveContainer)
@@ -530,6 +553,7 @@ public struct BrowserView: View {
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     .fill(isCurrent ? StudioTheme.accentCyan.opacity(0.12) : Color.clear)
                             )
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(path)
@@ -559,6 +583,7 @@ public struct BrowserView: View {
                             }
                             .padding(.horizontal, 7)
                             .frame(height: 24)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(path)
@@ -679,16 +704,7 @@ public struct BrowserView: View {
             }
 
             if store.isLoadingFolder {
-                HStack(spacing: 5) {
-                    ProgressView()
-                        .controlSize(.mini)
-                    Text(l10n.t("browser.loading"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(StudioTheme.accentCyan)
-                }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(StudioTheme.accentCyan.opacity(0.14)))
+                BrowserStreamingLoadingBadge(hudState: store.hudState, l10n: l10n)
             }
 
             Spacer(minLength: 6)
@@ -714,6 +730,7 @@ public struct BrowserView: View {
                                             .matchedGeometryEffect(id: "layoutPill", in: layoutSwitcherNS)
                                     }
                                 }
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(l10n.t(layoutMode.localizationKey))
@@ -848,7 +865,7 @@ public struct BrowserView: View {
         ZStack {
             StudioTheme.windowBackground(scheme)
             if let item = store.activeItem {
-                SingleImageViewRepresentable(store: store, item: item)
+                SingleImageViewRepresentable(store: store, item: item, isActive: isActive)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Text(l10n.t("browser.preview.selectHint"))
@@ -1043,7 +1060,7 @@ public struct BrowserView: View {
     // MARK: - Helpers
 
     private var hasActiveFilters: Bool {
-        store.filterStatus != .all || store.filterMinRating > 0 || store.filterColorTag != .none || !store.searchQuery.isEmpty
+        store.filterStatus != .all || store.filterMinRating > 0 || store.filterColor != .all || !store.searchQuery.isEmpty
     }
 
     private func countForFilterStatus(_ status: BrowserFilterStatus) -> Int {
@@ -1064,6 +1081,27 @@ public struct BrowserView: View {
         case .rejected: return StudioTheme.rejectedRed
         case .unreviewed: return .secondary
         }
+    }
+}
+
+// MARK: - Decoupled Browser Streaming Loading Pill
+
+private struct BrowserStreamingLoadingBadge: View {
+    @ObservedObject var hudState: LiveHUDState
+    @ObservedObject var l10n: L10n
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ProgressView()
+                .controlSize(.mini)
+            Text(hudState.loadingMessage ?? l10n.t("browser.loading"))
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(StudioTheme.accentCyan)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(StudioTheme.accentCyan.opacity(0.14)))
     }
 }
 
@@ -1107,6 +1145,8 @@ private struct CanvasDropDockView: View {
                             .padding(.vertical, 1.5)
                             .background(Capsule().fill(StudioTheme.accentCyan.opacity(0.16)))
                     }
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(l10n.t("browser.dock.toggle"))

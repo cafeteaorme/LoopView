@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.4.0-0A84FF?style=flat-square" alt="Version v1.4.0"></a>
+  <a href="https://github.com/cafeteaorme/LoopView/releases/latest"><img src="https://img.shields.io/badge/Version-v1.5.0-0A84FF?style=flat-square" alt="Version v1.5.0"></a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20(Apple%20Silicon)-1C1C1E?style=flat-square" alt="macOS 14+ Apple Silicon">
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-30D158?style=flat-square" alt="License GPLv3"></a>
   <img src="https://img.shields.io/badge/Languages-10%20Live-BF5AF2?style=flat-square" alt="10 Languages">
@@ -55,18 +55,18 @@
 
 - **Motor nativo AppKit para Magic Trackpad**: Desplazamiento fluido con inercia a dos dedos, zoom por pellizco anclado al cursor, **rotación al pasar el cursor** con ajuste magnético `±3°` en `0° / 90° / 180° / 270°` (mantén `Option` para omitir) y doble clic de 180 ms para ajustar y restaurar la vista.
 - **Fluidez a 120 fps sin bloqueos**: El doble toque con dos dedos sobre una imagen la retira del tablero (desambiguación inteligente de 220 ms, nunca borra archivos del disco, Deshacer en un clic) con animación de salida; pasa el cursor para acceder a la cápsula `1:1` / `×` o pulsa `Espacio` para **Vista rápida** en resolución completa.
-- **Tableros `.looop` portátiles y sincronización del Inspector**: Organiza en cuadrícula, empaquetado óptimo, igualar ancho/alto/tamaño, guarda y abre archivos `.looop`, fija **Siempre visible** (`T`), captura colores con el **Cuentagotas** (`E`) y consulta el histograma RGB y EXIF sincronizados al instante con el elemento seleccionado en el lienzo.
+- **Tableros `.looop`, pantalla completa pura (`⌘⇧F`) y sincronización del Inspector**: Organiza en cuadrícula, empaquetado óptimo, normaliza tamaños, activa el **lienzo en pantalla completa pura** (`⌘⇧F` con HUD flotante superior al pasar el cursor), fija **Siempre visible** (`T`), captura colores con el **Cuentagotas** (`E`) y consulta el histograma RGB y EXIF sincronizados al instante.
 
 ---
 
-### 3. Guía de Magic Trackpad y 28 atajos personalizables
+### 3. Guía de Magic Trackpad y 29 atajos personalizables
 
 <p align="center">
   <img src="../assets/screenshot-help.png" alt="Guía de ayuda y gestos de Magic Trackpad de LoopView" width="100%">
 </p>
 
 - **Ayuda instantánea con `?`**: Abre la **Guía de ayuda y trackpad** desde la barra de herramientas, la barra de menús o `?` para consultar gestos, flujos de estudio y una tabla dinámica sincronizada con tus atajos actuales.
-- **28 acciones configurables**: Personaliza cada atajo de Navegación, Revisión, Lienzo, Vista y Ventana desde Ajustes con el grabador nativo de teclas, detección de conflictos en tiempo real y restablecimiento individual o total.
+- **29 acciones configurables**: Personaliza cada atajo de Navegación, Revisión, Lienzo (incluida pantalla completa pura `⌘⇧F`), Vista y Ventana desde Ajustes con el grabador nativo de teclas, detección de conflictos y restablecimiento individual o total.
 
 ---
 
@@ -85,7 +85,7 @@
 
 - **Comparación lado a lado y cortina dividida (`K`)**: Inspecciona diferencias con zoom/desplazamiento sincronizado o una cortina vertical arrastrable, intercambio instantáneo I/D, escala de grises (`G`) y tira inferior para asignar imágenes.
 - **Edición rápida no destructiva y exportación por lotes**: Recorte visual con proporción bloqueada (`Libre`, `1:1`, `4:3`, `16:9`—nunca sobrescribe el original), copias rotadas/volteadas y exportación masiva (`JPEG`, `PNG`, `HEIC`, `TIFF`) con calidad y redimensionado.
-- **Motor asíncrono sin bloqueos y visor predeterminado**: Decodificación fuera del hilo principal, caché LRU acotada e indicadores de carga no bloqueantes para abrir al instante JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP y RAW desde el Finder.
+- **Motor desacoplado sin retrasos, escaneo recursivo y visor predeterminado**: Estado de alta frecuencia separado (HUD/Inspector), suspensión real de vistas ocultas, decodificación de miniaturas acotada a 4 hilos, escaneo recursivo de subcarpetas con alerta de carpetas grandes, filtro **Sin etiqueta** y apertura instantánea desde el Finder.
 - **Múltiples ventanas (`Cmd+N`) y restauración de sesión**: Abre ventanas independientes en paralelo y recupera automáticamente tu última carpeta, modo de trabajo, división y borrador del lienzo.
 
 ## Instalación y primer inicio (macOS Gatekeeper)
