@@ -353,6 +353,23 @@ struct LoopViewCommands: Commands {
             .disabled(store.workspaceMode != .canvas || !store.canRedoCanvas)
         }
 
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button(l10n.t("browser.selection.selectAll")) {
+                if store.workspaceMode == .browser {
+                    store.selectAllFiltered()
+                } else if store.workspaceMode == .canvas {
+                    store.selectedCanvasItemIDs = Set(store.board.items.map(\.id))
+                }
+            }
+            .keyboardShortcut("a", modifiers: [.command])
+            .disabled(
+                (store.workspaceMode == .browser && store.filteredItems.isEmpty) ||
+                (store.workspaceMode == .canvas && store.board.items.isEmpty) ||
+                store.workspaceMode == .compare
+            )
+        }
+
         CommandMenu(l10n.t("menu.view")) {
             Button(l10n.t("mode.browser")) {
                 store.workspaceMode = .browser

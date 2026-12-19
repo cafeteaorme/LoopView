@@ -1,13 +1,16 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Browser Mode: Left sidebar (source + filters + favorite move destinations), center split Thumbnail Grid + Live Single-Image Preview.
+/// Browser Mode: Left sidebar (source + filters + batch review + favorites + recent),
+/// center split Single-Image Preview + 3-Mode Zero-Overlap Grid + Floating Multi-Selection Bar + Collapsible Canvas Drop Dock.
 public struct BrowserView: View {
     @ObservedObject public var store: AppStore
     @ObservedObject private var l10n: L10n
     @Environment(\.colorScheme) private var scheme
 
     @State private var isDropTargeted = false
+    @State private var isDockDropTargeted = false
     @State private var previewSplitRatio: CGFloat = 0.58
     @State private var isHoveringSplitDivider = false
     @State private var dragStartSplitRatio: CGFloat?
@@ -22,7 +25,7 @@ public struct BrowserView: View {
     public var body: some View {
         HStack(spacing: 0) {
             leftSidebar
-                .frame(width: 224)
+                .frame(width: 228)
 
             Divider().overlay(StudioTheme.subtleBorder(scheme))
 
@@ -49,6 +52,9 @@ public struct BrowserView: View {
                 previewSplitRatio = clamped
             }
         }
+        .onDisappear {
+            NSCursor.arrow.set()
+        }
         .confirmationDialog(
             l10n.t("browser.batch.confirmTrashRejectedTitle"),
             isPresented: $showConfirmTrashRejected,
@@ -67,7 +73,7 @@ public struct BrowserView: View {
 
     private var leftSidebar: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 15) {
                 sourceSection
                 Divider().overlay(StudioTheme.subtleBorder(scheme))
                 filtersSection
@@ -77,6 +83,8 @@ public struct BrowserView: View {
                 }
                 Divider().overlay(StudioTheme.subtleBorder(scheme))
                 favoritesSection
+                Divider().overlay(StudioTheme.subtleBorder(scheme))
+                recentOpenedSection
             }
             .padding(12)
         }
@@ -454,52 +462,170 @@ public struct BrowserView: View {
         }
     }
 
-    // MARK: - Center Stage
+    private var recentOpenedSection: some View {
+        let containers = store.settings.recentContainerPaths
+        let boards = store.settings.recentBoardPaths
+        let hasAny = !containers.isEmpty || !boards.isEmpty
 
-    @ViewBuilder
-    private var centerStage: some View {
-        if store.allItems.isEmpty && !store.isLoadingFolder {
-            emptyDropZone
-        } else {
-            VStack(spacing: 0) {
-                browserControlStrip
-                Divider().overlay(StudioTheme.subtleBorder(scheme))
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(l10n.t("browser.recent.title"))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
 
-                if store.filteredItems.isEmpty {
-                    noMatchesState
-                } else if store.isSinglePreviewExpanded {
-                    previewStage
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    GeometryReader { geo in
-                        let dividerHeight: CGFloat = 7
-                        let availableHeight = max(geo.size.height - dividerHeight, 200)
-                        let topHeight = max(140, min(availableHeight - 120, availableHeight * previewSplitRatio))
-                        let bottomHeight = max(120, availableHeight - topHeight)
+                Spacer()
 
-                        VStack(spacing: 0) {
-                            previewStage
-                                .frame(width: geo.size.width, height: topHeight)
-                                .clipped()
-
-                            splitDragHandle(availableHeight: availableHeight)
-                                .frame(width: geo.size.width, height: dividerHeight)
-
-                            thumbnailGridPane
-                                .frame(width: geo.size.width, height: bottomHeight)
-                                .clipped()
-                        }
-                        .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                        .coordinateSpace(name: "browserSplitSpace")
+                if hasAny {
+                    Button(l10n.t("browser.recent.clear")) {
+                        store.clearRecentContainers()
+                        store.updateSettings { $0.recentBoardPaths.removeAll() }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                }
+            }
+
+            if !hasAny {
+                Text(l10n.t("browser.recent.empty"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(spacing: 3) {
+                    ForEach(containers.prefix(6), id: \.self) { path in
+                        let url = URL(fileURLWithPath: path)
+                        let isArchive = MediaItem.isSupportedArchive(url: url)
+                        let isCurrent = store.currentContainerURL?.standardizedFileURL.path == path
+
+                        Button {
+                            store.openURLs([url])
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: isArchive ? "doc.zipper" : "clock.arrow.circlepath")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(isCurrent ? StudioTheme.accentCyan : .secondary)
+                                    .frame(width: 14)
+                                Text(url.lastPathComponent)
+                                    .font(.system(size: 11.5, weight: isCurrent ? .semibold : .regular))
+                                    .foregroundStyle(isCurrent ? .primary : .secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 7)
+                            .frame(height: 24)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(isCurrent ? StudioTheme.accentCyan.opacity(0.12) : Color.clear)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(path)
+                        .contextMenu {
+                            Button(l10n.t("browser.favorites.remove"), role: .destructive) {
+                                store.removeRecentContainer(path)
+                            }
+                        }
+                    }
+
+                    ForEach(boards.prefix(4), id: \.self) { path in
+                        let url = URL(fileURLWithPath: path)
+                        Button {
+                            store.openBoard(from: url)
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: "rectangle.3.group")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(StudioTheme.accentViolet)
+                                    .frame(width: 14)
+                                Text(url.lastPathComponent)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 7)
+                            .frame(height: 24)
+                        }
+                        .buttonStyle(.plain)
+                        .help(path)
+                        .contextMenu {
+                            Button(l10n.t("browser.favorites.remove"), role: .destructive) {
+                                store.updateSettings { s in
+                                    s.recentBoardPaths.removeAll { $0 == path }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
+    // MARK: - Center Stage
+
+    @ViewBuilder
+    private var centerStage: some View {
+        VStack(spacing: 0) {
+            if store.allItems.isEmpty && !store.isLoadingFolder {
+                emptyDropZone
+            } else {
+                browserControlStrip
+                Divider().overlay(StudioTheme.subtleBorder(scheme))
+
+                ZStack(alignment: .bottom) {
+                    if store.filteredItems.isEmpty {
+                        noMatchesState
+                    } else if store.isSinglePreviewExpanded {
+                        previewStage
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        GeometryReader { geo in
+                            let dividerHeight: CGFloat = 7
+                            let availableHeight = max(geo.size.height - dividerHeight, 200)
+                            let topHeight = max(140, min(availableHeight - 130, availableHeight * previewSplitRatio))
+                            let bottomHeight = max(130, availableHeight - topHeight)
+
+                            VStack(spacing: 0) {
+                                previewStage
+                                    .frame(width: geo.size.width, height: topHeight)
+                                    .clipped()
+
+                                splitDragHandle(availableHeight: availableHeight)
+                                    .frame(width: geo.size.width, height: dividerHeight)
+
+                                BrowserGridContainerView(store: store)
+                                    .frame(width: geo.size.width, height: bottomHeight)
+                                    .clipped()
+                            }
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                            .coordinateSpace(name: "browserSplitSpace")
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+
+                    // Floating Multi-Selection Batch Bar (>= 2 selected items)
+                    if store.selectedItemIDs.count >= 2 {
+                        multiSelectionBatchBar
+                            .padding(.bottom, 12)
+                            .padding(.horizontal, 14)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeInOut(duration: 0.16), value: store.selectedItemIDs.count >= 2)
+            }
+
+            // Bottom Collapsible Canvas Drop Dock
+            Divider().overlay(StudioTheme.subtleBorder(scheme))
+            canvasDropDock
+        }
+    }
+
     private var browserControlStrip: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             if let active = store.activeItem {
                 Text(active.name)
                     .font(.system(size: 12, weight: .medium))
@@ -519,21 +645,43 @@ public struct BrowserView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Spacer()
+            Spacer(minLength: 6)
 
-            // Auto-Advance on Review toggle
-            StudioIconButton(
-                systemImage: "arrow.right.to.line",
-                label: l10n.t("settings.workflow.autoAdvance"),
-                isActive: store.settings.autoAdvanceOnReview,
-                showTitle: true
-            ) {
-                store.updateSettings { $0.autoAdvanceOnReview.toggle() }
-            }
-
-            // Thumbnail size slider (visible when grid is shown)
+            // 3-Mode Layout Switcher (Justified / Uniform Grid / Masonry)
             if !store.isSinglePreviewExpanded {
-                HStack(spacing: 5) {
+                HStack(spacing: 2) {
+                    ForEach(BrowserLayoutMode.allCases) { layoutMode in
+                        let isSelected = store.settings.browserLayoutMode == layoutMode
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.14)) {
+                                store.updateSettings { $0.browserLayoutMode = layoutMode }
+                            }
+                        } label: {
+                            Image(systemName: layoutMode.sfSymbolName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(isSelected ? .white : .secondary)
+                                .frame(width: 24, height: 22)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(isSelected ? StudioTheme.accentCyan.opacity(0.88) : Color.clear)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(l10n.t(layoutMode.localizationKey))
+                    }
+                }
+                .padding(2)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(StudioTheme.cardBackground(scheme))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1)
+                )
+
+                // Thumbnail size slider
+                HStack(spacing: 4) {
                     Image(systemName: "photo.fill")
                         .font(.system(size: 9))
                         .foregroundStyle(.tertiary)
@@ -544,11 +692,20 @@ public struct BrowserView: View {
                         ),
                         in: 100...240
                     )
-                    .frame(width: 78)
+                    .frame(width: 70)
                     Image(systemName: "photo.fill")
                         .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
                 }
+            }
+
+            // Auto-Advance toggle
+            StudioIconButton(
+                systemImage: "arrow.right.to.line",
+                label: l10n.t("settings.workflow.autoAdvance"),
+                isActive: store.settings.autoAdvanceOnReview
+            ) {
+                store.updateSettings { $0.autoAdvanceOnReview.toggle() }
             }
 
             // Sort menu
@@ -614,9 +771,9 @@ public struct BrowserView: View {
         .onHover { hovering in
             isHoveringSplitDivider = hovering
             if hovering {
-                NSCursor.resizeUpDown.push()
+                NSCursor.resizeUpDown.set()
             } else {
-                NSCursor.pop()
+                NSCursor.arrow.set()
             }
         }
         .gesture(
@@ -650,77 +807,277 @@ public struct BrowserView: View {
         }
     }
 
-    private var thumbnailGridPane: some View {
-        let cellSize = max(CGFloat(store.settings.thumbnailSize), 100)
-        let columns = [GridItem(.adaptive(minimum: cellSize, maximum: cellSize + 36), spacing: 10)]
+    // MARK: - Floating Multi-Selection Batch Bar
 
-        return ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(store.filteredItems) { item in
-                        ThumbnailCardView(
-                            item: item,
-                            cellSize: cellSize,
-                            isSelected: store.selectedItemIDs.contains(item.id),
-                            isActive: store.activeItemID == item.id,
-                            imageLoader: store.imageLoader,
-                            l10n: l10n,
-                            onSelect: { extending in
-                                store.selectItem(item, extending: extending)
-                            },
-                            onDoubleClick: {
-                                store.selectItem(item, extending: false)
-                                withAnimation(.easeInOut(duration: 0.16)) {
-                                    store.isSinglePreviewExpanded = true
-                                }
-                            },
-                            onSendToCanvas: {
-                                if !store.selectedItemIDs.contains(item.id) {
-                                    store.selectItem(item, extending: false)
-                                }
-                                store.sendSelectedToCanvas()
-                            },
-                            onSetCompareLeft: {
-                                store.setCompareLeft(item)
-                            },
-                            onSetCompareRight: {
-                                store.setCompareRight(item)
-                            },
-                            onCropSaveAs: {
-                                store.selectItem(item, extending: false)
-                                store.showCropSheet = true
-                            },
-                            onBatchExport: {
-                                if !store.selectedItemIDs.contains(item.id) {
-                                    store.selectItem(item, extending: false)
-                                }
-                                store.showBatchExportSheet = true
-                            },
-                            onRevealInFinder: {
-                                store.revealInFinder(item)
-                            },
-                            onMoveToTrash: {
-                                if !store.selectedItemIDs.contains(item.id) {
-                                    store.selectItem(item, extending: false)
-                                }
-                                store.recycleSelectedToTrash()
-                            }
-                        )
-                        .id(item.id)
-                    }
-                }
-                .padding(12)
+    private var multiSelectionBatchBar: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "checkmark.circle.badge.questionmark")
+                    .font(.system(size: 12))
+                    .foregroundStyle(StudioTheme.accentCyan)
+                Text(l10n.t("browser.selection.count", store.selectedItemIDs.count))
+                    .font(.system(size: 12, weight: .semibold))
             }
-            .background(StudioTheme.panelBackground(scheme).opacity(0.55))
-            .onChange(of: store.activeItemID) { _, newID in
-                if let id = newID {
-                    withAnimation(.easeInOut(duration: 0.15)) {
-                        proxy.scrollTo(id, anchor: .center)
-                    }
-                }
+            .padding(.leading, 4)
+
+            Divider().frame(height: 16).opacity(0.4)
+
+            StudioIconButton(
+                systemImage: "rectangle.stack.badge.plus",
+                label: l10n.t("toolbar.sendToCanvas"),
+                showTitle: true
+            ) {
+                store.addMediaItemsToCanvas(
+                    store.selectedItems,
+                    switchToCanvas: false,
+                    showFeedback: true,
+                    autoFit: store.board.items.isEmpty
+                )
+            }
+
+            StudioIconButton(
+                systemImage: "rectangle.split.2x1",
+                label: l10n.t("toolbar.compareSelected")
+            ) {
+                store.compareSelectedItems()
+            }
+
+            Divider().frame(height: 16).opacity(0.4)
+
+            StudioIconButton(
+                systemImage: "checkmark.circle.fill",
+                label: l10n.t("review.status.approved")
+            ) {
+                store.setReviewStatus(.approved)
+            }
+
+            StudioIconButton(
+                systemImage: "questionmark.circle.fill",
+                label: l10n.t("review.status.maybe")
+            ) {
+                store.setReviewStatus(.maybe)
+            }
+
+            StudioIconButton(
+                systemImage: "xmark.circle.fill",
+                label: l10n.t("review.status.rejected")
+            ) {
+                store.setReviewStatus(.rejected)
+            }
+
+            Divider().frame(height: 16).opacity(0.4)
+
+            StudioIconButton(
+                systemImage: "trash",
+                label: l10n.t("browser.context.moveToTrash"),
+                isDestructive: true,
+                isDisabled: store.isArchiveContainer
+            ) {
+                store.recycleSelectedToTrash()
+            }
+
+            StudioIconButton(
+                systemImage: "xmark",
+                label: l10n.t("browser.selection.clear")
+            ) {
+                store.clearSelection()
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            Capsule(style: .continuous)
+                .fill(StudioTheme.elevatedSurface(scheme).opacity(0.96))
+                .shadow(color: Color.black.opacity(0.38), radius: 14, x: 0, y: 6)
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(StudioTheme.accentCyan.opacity(0.45), lineWidth: 1)
+        )
     }
+
+    // MARK: - Collapsible Bottom Canvas Drop Dock
+
+    private var canvasDropDock: some View {
+        let isExpanded = store.settings.showBrowserCanvasDock
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        store.updateSettings { $0.showBrowserCanvasDock.toggle() }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: isExpanded ? "chevron.down" : "chevron.up")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "rectangle.3.group")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(isDockDropTargeted ? StudioTheme.accentCyan : StudioTheme.accentViolet)
+                        Text(l10n.t("browser.dock.title"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text(l10n.t("browser.dock.count", store.board.items.count))
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(StudioTheme.accentCyan)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(StudioTheme.accentCyan.opacity(0.16)))
+                    }
+                }
+                .buttonStyle(.plain)
+                .help(l10n.t("browser.dock.toggle"))
+
+                if !isExpanded {
+                    Text(l10n.t("browser.dock.dropHint"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                // Quick "+ Add Selected" without leaving Browser
+                if !store.selectedItems.isEmpty {
+                    Button {
+                        store.addMediaItemsToCanvas(
+                            store.selectedItems,
+                            switchToCanvas: false,
+                            showFeedback: true,
+                            autoFit: store.board.items.isEmpty
+                        )
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 10, weight: .bold))
+                            Text(l10n.t("toolbar.sendToCanvas"))
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(StudioTheme.accentCyan)
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(StudioTheme.accentCyan.opacity(0.14))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !store.board.items.isEmpty {
+                    Button {
+                        store.clearCanvas()
+                    } label: {
+                        Text(l10n.t("browser.dock.clear"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(StudioTheme.rejectedRed)
+                            .padding(.horizontal, 7)
+                            .frame(height: 22)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    store.workspaceMode = .canvas
+                    if !store.board.items.isEmpty {
+                        store.triggerCanvasFitScene()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(l10n.t("browser.dock.openCanvas"))
+                            .font(.system(size: 11, weight: .semibold))
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .frame(height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [StudioTheme.accentCyan.opacity(0.9), StudioTheme.accentViolet.opacity(0.9)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+
+            if isExpanded {
+                Group {
+                    if store.board.items.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "tray.and.arrow.down")
+                                .font(.system(size: 14))
+                                .foregroundStyle(isDockDropTargeted ? StudioTheme.accentCyan : .secondary)
+                            Text(l10n.t("browser.dock.dropHint"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(isDockDropTargeted ? StudioTheme.accentCyan : .secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(
+                                    isDockDropTargeted ? StudioTheme.accentCyan : StudioTheme.subtleBorder(scheme),
+                                    style: StrokeStyle(lineWidth: isDockDropTargeted ? 1.8 : 1, dash: [5, 4])
+                                )
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(isDockDropTargeted ? StudioTheme.accentCyan.opacity(0.10) : Color.clear)
+                                )
+                        )
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 6) {
+                                ForEach(store.board.items) { cItem in
+                                    AsyncThumbnailImage(
+                                        source: cItem.source,
+                                        maxPixelSize: 120,
+                                        imageLoader: store.imageLoader,
+                                        contentMode: .fill
+                                    )
+                                    .frame(width: 44, height: 34)
+                                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1)
+                                    )
+                                    .help(cItem.displayName)
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                        }
+                        .padding(.bottom, 8)
+                    }
+                }
+                .frame(height: 44)
+            }
+        }
+        .background(
+            isDockDropTargeted
+            ? StudioTheme.accentCyan.opacity(scheme == .dark ? 0.14 : 0.10)
+            : StudioTheme.panelBackground(scheme)
+        )
+        .overlay(alignment: .top) {
+            if isDockDropTargeted {
+                Rectangle()
+                    .fill(StudioTheme.accentCyan)
+                    .frame(height: 2)
+            }
+        }
+        .onDrop(of: [.plainText, .fileURL], isTargeted: $isDockDropTargeted) { providers in
+            DropURLHelper.handleCanvasDrop(providers: providers, store: store, switchToCanvas: false)
+        }
+    }
+
+    // MARK: - Empty States
 
     private var emptyDropZone: some View {
         VStack(spacing: 16) {
@@ -836,155 +1193,6 @@ public struct BrowserView: View {
         case .maybe: return StudioTheme.maybeAmber
         case .rejected: return StudioTheme.rejectedRed
         case .unreviewed: return .secondary
-        }
-    }
-}
-
-// MARK: - Thumbnail Card
-
-private struct ThumbnailCardView: View {
-    let item: MediaItem
-    let cellSize: CGFloat
-    let isSelected: Bool
-    let isActive: Bool
-    let imageLoader: ImageLoaderService
-    let l10n: L10n
-
-    let onSelect: (Bool) -> Void
-    let onDoubleClick: () -> Void
-    let onSendToCanvas: () -> Void
-    let onSetCompareLeft: () -> Void
-    let onSetCompareRight: () -> Void
-    let onCropSaveAs: () -> Void
-    let onBatchExport: () -> Void
-    let onRevealInFinder: () -> Void
-    let onMoveToTrash: () -> Void
-
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ZStack(alignment: .topTrailing) {
-                AsyncThumbnailImage(
-                    source: item.source,
-                    maxPixelSize: Int(cellSize * 2),
-                    imageLoader: imageLoader
-                )
-                .frame(height: cellSize * 0.72)
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-
-                // Top badges: status + color tag
-                HStack(spacing: 4) {
-                    if item.review.colorTag != .none {
-                        Circle()
-                            .fill(StudioTheme.swiftUIColor(for: item.review.colorTag))
-                            .frame(width: 9, height: 9)
-                            .overlay(Circle().strokeBorder(Color.black.opacity(0.45), lineWidth: 0.7))
-                    }
-                    if item.review.status != .none {
-                        Image(systemName: item.review.status.sfSymbolName)
-                            .font(.system(size: 13))
-                            .foregroundStyle(StudioTheme.statusColor(for: item.review.status))
-                            .shadow(color: .black.opacity(0.6), radius: 2, x: 0, y: 1)
-                    }
-                }
-                .padding(5)
-            }
-
-            HStack(spacing: 4) {
-                Text(item.name)
-                    .font(.system(size: 11, weight: isActive ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                Spacer(minLength: 2)
-
-                if item.review.rating > 0 {
-                    HStack(spacing: 1) {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 8.5))
-                            .foregroundStyle(StudioTheme.maybeAmber)
-                        Text("\(item.review.rating)")
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(StudioTheme.maybeAmber)
-                    }
-                }
-            }
-            .padding(.horizontal, 2)
-        }
-        .padding(6)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(isSelected ? StudioTheme.accentCyan.opacity(scheme == .dark ? 0.16 : 0.12) : StudioTheme.cardBackground(scheme))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(
-                    isActive ? StudioTheme.accentCyan : (isSelected ? StudioTheme.accentCyan.opacity(0.55) : StudioTheme.subtleBorder(scheme)),
-                    lineWidth: isActive ? 2 : 1
-                )
-        )
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            onDoubleClick()
-        }
-        .onTapGesture(count: 1) {
-            let flags = NSEvent.modifierFlags
-            let extending = flags.contains(.command) || flags.contains(.shift)
-            onSelect(extending)
-        }
-        .contextMenu {
-            Button {
-                onSendToCanvas()
-            } label: {
-                Label(l10n.t("browser.context.sendToCanvas"), systemImage: "rectangle.stack.badge.plus")
-            }
-
-            Divider()
-
-            Button {
-                onSetCompareLeft()
-            } label: {
-                Label(l10n.t("browser.context.setCompareLeft"), systemImage: "rectangle.lefthalf.filled")
-            }
-
-            Button {
-                onSetCompareRight()
-            } label: {
-                Label(l10n.t("browser.context.setCompareRight"), systemImage: "rectangle.righthalf.filled")
-            }
-
-            Divider()
-
-            Button {
-                onCropSaveAs()
-            } label: {
-                Label(l10n.t("browser.context.cropSaveAs"), systemImage: "crop")
-            }
-
-            Button {
-                onBatchExport()
-            } label: {
-                Label(l10n.t("browser.context.batchExport"), systemImage: "square.and.arrow.up")
-            }
-
-            Button {
-                onRevealInFinder()
-            } label: {
-                Label(l10n.t("browser.context.revealInFinder"), systemImage: "arrow.up.forward.square")
-            }
-
-            Divider()
-
-            Button(role: .destructive) {
-                onMoveToTrash()
-            } label: {
-                Label(l10n.t("browser.context.moveToTrash"), systemImage: "trash")
-            }
-            .disabled(item.source.isArchiveEntry)
         }
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Primary application window hosting the studio top bar, active workspace mode, collapsible inspector, and floating toasts.
 public struct MainWindowView: View {
@@ -12,6 +13,7 @@ public struct MainWindowView: View {
     @State private var keyMonitor: Any?
     @State private var hostingWindow: NSWindow?
     @State private var requestedSettingsTab: SettingsTab = .general
+    @State private var isCanvasTabDropTargeted = false
 
     public init(store: AppStore) {
         self.store = store
@@ -76,7 +78,7 @@ public struct MainWindowView: View {
                 .preferredColorScheme(resolvedColorScheme)
         }
         .sheet(isPresented: $store.showCropSheet) {
-            if let item = store.activeItem {
+            if let item = store.inspectedMediaItem ?? store.activeItem {
                 CropAndSaveSheet(store: store, item: item)
                     .preferredColorScheme(resolvedColorScheme)
             }
@@ -149,11 +151,12 @@ public struct MainWindowView: View {
 
             Spacer(minLength: 12)
 
-            // Center: Segmented Workspace Mode Switcher
+            // Center: Segmented Workspace Mode Switcher (Canvas tab is also a live Drop Target!)
             HStack(spacing: 2) {
                 ForEach(AppWorkspaceMode.allCases) { mode in
                     let isSelected = store.workspaceMode == mode
-                    Button {
+                    let isDropHighlight = mode == .canvas && isCanvasTabDropTargeted
+                    let modeButton = Button {
                         withAnimation(.easeInOut(duration: 0.14)) {
                             store.workspaceMode = mode
                         }
@@ -162,25 +165,46 @@ public struct MainWindowView: View {
                             Image(systemName: mode.sfSymbolName)
                                 .font(.system(size: 11.5, weight: .semibold))
                             Text(l10n.t(mode.localizationKey))
-                                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                .font(.system(size: 12, weight: (isSelected || isDropHighlight) ? .semibold : .medium))
                         }
-                        .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                        .foregroundStyle((isSelected || isDropHighlight) ? Color.white : Color.secondary)
                         .padding(.horizontal, 11)
                         .frame(height: 26)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(
-                                    isSelected
+                                    isDropHighlight
                                     ? LinearGradient(
-                                        colors: [StudioTheme.accentCyan.opacity(0.9), StudioTheme.accentViolet.opacity(0.9)],
+                                        colors: [StudioTheme.accentCyan, StudioTheme.accentViolet],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     )
-                                    : LinearGradient(colors: [.clear, .clear], startPoint: .leading, endPoint: .trailing)
+                                    : (
+                                        isSelected
+                                        ? LinearGradient(
+                                            colors: [StudioTheme.accentCyan.opacity(0.9), StudioTheme.accentViolet.opacity(0.9)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                        : LinearGradient(colors: [.clear, .clear], startPoint: .leading, endPoint: .trailing)
+                                    )
                                 )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(isDropHighlight ? Color.white.opacity(0.85) : Color.clear, lineWidth: 1.5)
                         )
                     }
                     .buttonStyle(.plain)
+
+                    if mode == .canvas {
+                        modeButton
+                            .onDrop(of: [.plainText, .fileURL], isTargeted: $isCanvasTabDropTargeted) { providers in
+                                DropURLHelper.handleCanvasDrop(providers: providers, store: store, switchToCanvas: false)
+                            }
+                    } else {
+                        modeButton
+                    }
                 }
             }
             .padding(3)
@@ -431,6 +455,17 @@ public struct MainWindowView: View {
         if event.keyCode == 53 && mods.isEmpty && store.canvasQuickPeekItemID != nil {
             store.dismissCanvasQuickPeek()
             return nil
+        }
+
+        // Cmd+A: Select All in Browser or Canvas mode
+        if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "a" {
+            if store.workspaceMode == .browser && !store.filteredItems.isEmpty {
+                store.selectAllFiltered()
+                return nil
+            } else if store.workspaceMode == .canvas && !store.board.items.isEmpty {
+                store.selectedCanvasItemIDs = Set(store.board.items.map(\.id))
+                return nil
+            }
         }
 
         // In Canvas mode, if CanvasNSView is first responder and bare Space is pressed

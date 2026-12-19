@@ -416,6 +416,37 @@ public final class ImageLoaderService: @unchecked Sendable {
         }
     }
 
+    // MARK: - Fast Header-Only Pixel Size Probing (Zero Pixel Decoding)
+
+    /// Fast header-only dimension probe via `CGImageSourceCopyPropertiesAtIndex` (zero pixel decode).
+    /// Accounts for EXIF orientations `5...8` by swapping width and height to match rendered orientation.
+    public nonisolated func probePixelSize(for source: MediaSource) -> CGSize? {
+        guard case .file(let url) = source else {
+            return nil
+        }
+        let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, opts as CFDictionary),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else {
+            return nil
+        }
+
+        var width = (props[kCGImagePropertyPixelWidth] as? Int)
+            ?? (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue
+            ?? 0
+        var height = (props[kCGImagePropertyPixelHeight] as? Int)
+            ?? (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
+            ?? 0
+        guard width > 0, height > 0 else { return nil }
+
+        let orientation = (props[kCGImagePropertyOrientation] as? Int)
+            ?? (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue
+            ?? 1
+        if orientation >= 5 && orientation <= 8 {
+            swap(&width, &height)
+        }
+        return CGSize(width: width, height: height)
+    }
+
     // MARK: - Metadata & EXIF Extraction
 
     public func extractMetadata(for source: MediaSource) async -> ImageMetadata? {

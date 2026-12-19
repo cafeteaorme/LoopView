@@ -27,6 +27,7 @@ public final class CompareViewportNSView: NSView {
 
     private var leftItemID: String?
     private var rightItemID: String?
+    private var lastContainerPath: String?
     private var leftCGImage: CGImage?
     private var rightCGImage: CGImage?
     private var leftGrayCGImage: CGImage?
@@ -119,14 +120,24 @@ public final class CompareViewportNSView: NSView {
     public func syncFromStore(_ store: AppStore) {
         self.store = store
 
-        if store.compareLeftItem?.id != leftItemID {
+        let newContainerPath = store.currentContainerURL?.standardizedFileURL.path
+        let containerChanged = (newContainerPath != lastContainerPath)
+        lastContainerPath = newContainerPath
+
+        let leftChanged = (store.compareLeftItem?.id != leftItemID)
+        if leftChanged {
             leftItemID = store.compareLeftItem?.id
             loadImage(for: store.compareLeftItem, isLeft: true)
         }
 
-        if store.compareRightItem?.id != rightItemID {
+        let rightChanged = (store.compareRightItem?.id != rightItemID)
+        if rightChanged {
             rightItemID = store.compareRightItem?.id
             loadImage(for: store.compareRightItem, isLeft: false)
+        }
+
+        if (leftChanged && rightChanged) || (containerChanged && (leftChanged || rightChanged)) {
+            resetView(deferStoreSync: true)
         }
 
         if !isSyncingCurtainToStore {
@@ -714,6 +725,7 @@ public final class CompareViewportNSView: NSView {
 
     public override func mouseExited(with event: NSEvent) {
         hoverPoint = nil
+        NSCursor.arrow.set()
         if store?.isColorPickerActive == true {
             needsDisplay = true
         }

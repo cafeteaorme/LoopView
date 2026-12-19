@@ -260,22 +260,66 @@ public struct CropAndSaveSheet: View {
                             maxY = max(min(start.maxY + dy, 1), minY + minDim)
                         }
 
-                        var candidate = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-
                         if let targetRatio = aspectPreset.ratio, imageFrame.width > 1, imageFrame.height > 1 {
-                            let imgAspect = imageFrame.width / imageFrame.height
-                            let normRatio = targetRatio / imgAspect
-                            let desiredH = candidate.width / max(normRatio, 0.05)
-                            if desiredH <= 1.0 - candidate.minY {
-                                candidate.size.height = max(desiredH, minDim)
-                            } else {
-                                let clampedH = max(1.0 - candidate.minY, minDim)
-                                candidate.size.height = clampedH
-                                candidate.size.width = min(clampedH * normRatio, 1.0 - candidate.minX)
-                            }
-                        }
+                            let imgAspect = (pixelSize.width > 0 && pixelSize.height > 0)
+                                ? (pixelSize.width / pixelSize.height)
+                                : (imageFrame.width / imageFrame.height)
+                            let normRatio = max(targetRatio / max(imgAspect, 0.05), 0.05)
 
-                        cropRect = candidate
+                            let isLeft = (corner == .topLeft || corner == .bottomLeft)
+                            let isTop = (corner == .topLeft || corner == .topRight)
+                            let anchorX = isLeft ? start.maxX : start.minX
+                            let anchorY = isTop ? start.maxY : start.minY
+
+                            let maxAvailW = isLeft ? anchorX : (1.0 - anchorX)
+                            let maxAvailH = isTop ? anchorY : (1.0 - anchorY)
+
+                            // Raw dragged extents from the opposite anchor corner
+                            let rawW = max(isLeft ? (anchorX - (start.minX + dx)) : ((start.maxX + dx) - anchorX), minDim)
+                            let rawH = max(isTop ? (anchorY - (start.minY + dy)) : ((start.maxY + dy) - anchorY), minDim)
+
+                            // Pick the axis with larger proportional drag so both horizontal & vertical drags respond smoothly
+                            var lockedW: CGFloat
+                            var lockedH: CGFloat
+                            if abs(dx) >= abs(dy) {
+                                lockedW = rawW
+                                lockedH = lockedW / normRatio
+                            } else {
+                                lockedH = rawH
+                                lockedW = lockedH * normRatio
+                            }
+
+                            // Clamp proportionally to available bounds while strictly preserving normRatio
+                            if lockedW > maxAvailW {
+                                lockedW = maxAvailW
+                                lockedH = lockedW / normRatio
+                            }
+                            if lockedH > maxAvailH {
+                                lockedH = maxAvailH
+                                lockedW = lockedH * normRatio
+                            }
+
+                            // Enforce minimum size proportionally
+                            if lockedW < minDim {
+                                lockedW = min(minDim, maxAvailW)
+                                lockedH = lockedW / normRatio
+                            }
+                            if lockedH < minDim {
+                                lockedH = min(minDim, maxAvailH)
+                                lockedW = lockedH * normRatio
+                            }
+
+                            let originX = isLeft ? (anchorX - lockedW) : anchorX
+                            let originY = isTop ? (anchorY - lockedH) : anchorY
+                            cropRect = CGRect(
+                                x: min(max(originX, 0), 1.0 - lockedW),
+                                y: min(max(originY, 0), 1.0 - lockedH),
+                                width: lockedW,
+                                height: lockedH
+                            )
+                        } else {
+                            cropRect = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+                        }
                     }
                     .onEnded { _ in
                         dragStartRect = nil

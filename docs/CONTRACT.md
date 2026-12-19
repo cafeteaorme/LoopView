@@ -65,7 +65,8 @@ This document is the single source of truth for module interfaces, shared models
 - `public struct FavoriteFolder: Identifiable, Codable, Hashable, Sendable` (`id`, `name`, `path`, `url`)
 - `public enum ImageExportFormat`: `.jpeg`, `.png`, `.heic`, `.tiff`
 - `public struct BatchExportOptions`: `format`, `quality`, `maxEdgePixels`, `outputDirectory`, `filenamePrefix`, `filenameSuffix`
-- `public struct AppSettings` (v1.1.0 backward-compatible Codable): `language`, `appearance`, `gesturePreset`, `invertZoom`, `enableTwoFingerRotate`, `alwaysOnTop`, `showCanvasGrid`, `compareSyncZoom`, `thumbnailSize`, `favoriteFolders`, `recentBoardPaths`, `enableTwoFingerDoubleTapRemove` (`true`), `autoAdvanceOnReview` (`false`), `autoCheckUpdates` (`true`), `autoDownloadUpdates` (`true`), `restoreLastSession` (`true`), `browserSplitRatio` (`0.58`)
+- `public enum BrowserLayoutMode: String, Codable, CaseIterable, Identifiable, Sendable` (v1.2.0): `.justified` (default), `.uniformGrid`, `.masonry` (`sfSymbolName`, `localizationKey`)
+- `public struct AppSettings` (v1.2.0 backward-compatible Codable): `language`, `appearance`, `gesturePreset`, `invertZoom`, `enableTwoFingerRotate`, `alwaysOnTop`, `showCanvasGrid`, `compareSyncZoom`, `thumbnailSize`, `favoriteFolders`, `recentBoardPaths`, `enableTwoFingerDoubleTapRemove` (`true`), `autoAdvanceOnReview` (`false`), `autoCheckUpdates` (`true`), `autoDownloadUpdates` (`true`), `restoreLastSession` (`true`), `browserSplitRatio` (`0.58`), `browserLayoutMode` (`.justified`), `showBrowserCanvasDock` (`true`), `recentContainerPaths` (`[]`)
 
 ### `ShortcutModels.swift` (v1.1.0)
 - `public enum ShortcutCategory`: `.navigation`, `.browserReview`, `.canvas`, `.viewTools`, `.fileWindow`
@@ -118,6 +119,7 @@ This document is the single source of truth for module interfaces, shared models
   - `loadFullImage(for source: MediaSource) async -> NSImage?`
   - `loadCGImage(for source: MediaSource, maxPixelSize: Int? = nil) async -> CGImage?`
   - `loadImageData(for source: MediaSource) async -> Data?`
+  - `nonisolated func probePixelSize(for source: MediaSource) -> CGSize?` (v1.2.0: fast header-only dimension probe via `CGImageSourceCopyPropertiesAtIndex`, accounts for EXIF orientation `5...8`, zero pixel decoding)
   - `extractMetadata(for source: MediaSource) async -> ImageMetadata?`
   - `computeHistogram(for image: CGImage) -> ImageHistogram`
   - `computeHistogram(for source: MediaSource) async -> ImageHistogram`
@@ -160,13 +162,14 @@ This document is the single source of truth for module interfaces, shared models
 
 `@MainActor public final class AppStore: ObservableObject`
 - Multi-window ready: instantiate `AppStore()` per window (sharing `SettingsStore.shared`, `L10n.shared`, `ShortcutManager.shared`, `UpdateService.shared`, `ImageLoaderService.shared`, `ReviewStore.shared`, `SessionStore.shared`), or use `AppStore.shared` for the primary window.
-- Holds `workspaceMode`, `currentContainerURL`, `isArchiveContainer`, `allItems`, `filteredItems`, `selectedItemIDs`, `activeItemID`, `activeItem`, `selectedItems`, `isSinglePreviewExpanded`, `approvedCount`, `rejectedCount`, `maybeCount`.
+- Holds `workspaceMode`, `currentContainerURL`, `isArchiveContainer`, `allItems`, `filteredItems`, `selectedItemIDs`, `selectionAnchorID`, `activeItemID`, `activeItem`, `inspectedMediaItem` (v1.2.0: follows Browser/Canvas/Compare selection!), `selectedItems`, `isSinglePreviewExpanded`, `approvedCount`, `rejectedCount`, `maybeCount`.
+- `public enum BrowserSelectionMode`: `.replace`, `.toggle`, `.range`.
 - Holds filter/sort state: `filterStatus`, `filterMinRating`, `filterColorTag`, `searchQuery`, `sortOrder`.
 - Holds tool/UI state: `showInspector`, `showSettingsSheet`, `showCropSheet`, `showBatchExportSheet`, `showHelpGuideSheet`, `showAboutUpdateSheet`, `isGrayscalePreview`, `isColorPickerActive`, `pickedColor`, `pickedColorHex`, `activeMetadata`, `activeHistogram`, `settings`, `toastMessage`, `toastCanUndo`, `toastUndoLabel`, `toastUndoAction`, `isLoadingFolder`, `errorMessage`.
 - Holds canvas state: `board`, `currentBoardURL`, `selectedCanvasItemIDs`, `canvasZoomPercent`, `canvasFitSceneTrigger`, `canvasResetZoomTrigger`, `canvasQuickPeekItemID`, `canvasQuickPeekItem`, `canUndoCanvas`, `canRedoCanvas`.
 - Holds compare state: `compareLeftItem`, `compareRightItem`, `compareLayoutMode`, `compareCurtainPosition`, `compareZoomPercent`, `compareResetViewTrigger`.
 - Services exposed: `imageLoader`, `archiveService`, `reviewStore`, `boardStore`, `editService`, `l10n`, `settingsStore`, `shortcutManager`, `updateService`, `sessionStore`.
-- Key methods: `openURLs(_:)`, `openFolder(_:selectFileURL:)`, `openArchive(_:selectFilename:switchMode:)`, `openBoard(from:)`, `saveBoard(to:embedImages:)`, `newEmptyBoard()`, `restoreLastSessionIfNeeded(skipIfContentLoaded:)`, `saveWindowFrame(_:)`, `savedWindowFrame()`, `promptOpenFolder()`, `promptOpenArchive()`, `promptOpenBoard()`, `promptSaveBoard()`, `promptAddImagesToCanvas()`, `promptMoveAllApproved()`, `selectItem(_:extending:)`, `selectNextItem()`, `selectPreviousItem()`, `setReviewStatus(_:for:)` (respects `autoAdvanceOnReview`), `setRating(_:for:)` (respects `autoAdvanceOnReview`), `setColorTag(_:for:)`, `recycleSelectedToTrash()`, `trashAllRejected()`, `moveAllApproved(to:)`, `moveSelected(to:)`, `copySelected(to:)`, `undoLastFileOperation()`, `revealInFinder(_:)`, `revealSourceInFinder(_:)`, `addFavoriteFolder(_:)`, `removeFavoriteFolder(_:)`, `sendSelectedToCanvas()`, `addMediaItemsToCanvas(_:at:)`, `addURLsToCanvas(_:at:)`, `commitCanvasMutation(recordUndo:_:)`, `updateCanvasViewport(_:)`, `removeSelectedCanvasItems()`, `removeCanvasItems(ids:)` (with clickable Undo toast!), `toggleCanvasQuickPeek()`, `dismissCanvasQuickPeek()`, `undoCanvas()`, `redoCanvas()`, `arrangeCanvasGrid(spacing:)`, `alignSelectedCanvasItems(_:)`, `normalizeSelectedCanvasItems(_:)`, `packCanvasOptimal(spacing:)`, `flipSelectedCanvasItems(horizontal:)`, `rotateSelectedCanvasItems(byDegrees:)`, `resetSelectedCanvasItemsTransform()`, `bringSelectedCanvasItemsToFront()`, `triggerCanvasFitScene()`, `compareSelectedItems()`, `setCompareLeft(_:)`, `setCompareRight(_:)`, `swapCompareItems()`, `saveTransformedCopy(of:rotateDegrees:flipH:flipV:cropRect:to:)`, `updateSettings(_:)`, `setLanguage(_:)`, `setAppearance(_:)`, `toggleAlwaysOnTop()`, `toggleGrayscale()`, `toggleColorPicker()`, `setPickedColor(_:)`, `showToast(_:canUndo:undoLabel:undoAction:)`, `performToastUndo()`.
+- Key methods: `openURLs(_:)`, `openFolder(_:selectFileURL:switchMode:)` (probes `pixelSize` via header, resets Compare slots on new container, records recent container), `openArchive(_:selectFilename:switchMode:)` (resets Compare slots on new container, records recent container), `removeRecentContainer(_:)`, `clearRecentContainers()`, `openBoard(from:)`, `saveBoard(to:embedImages:)`, `newEmptyBoard()`, `restoreLastSessionIfNeeded(skipIfContentLoaded:)`, `saveWindowFrame(_:)`, `savedWindowFrame()`, `promptOpenFolder()` (in Canvas mode imports folder directly to Canvas + auto-fit!), `promptAddFolderToCanvas()`, `promptOpenArchive()`, `promptOpenBoard()`, `promptSaveBoard()`, `promptAddImagesToCanvas()`, `promptMoveAllApproved()`, `selectItem(_:mode:)` (`.replace`/`.toggle`/`.range`), `selectItem(_:extending:)`, `setSelection(_:activeID:)` (marquee selection), `selectNextItem()`, `selectPreviousItem()`, `setReviewStatus(_:for:)` (works in Browser & Canvas; respects `autoAdvanceOnReview`), `setRating(_:for:)`, `setColorTag(_:for:)`, `recycleSelectedToTrash()`, `trashAllRejected()`, `moveAllApproved(to:)`, `moveSelected(to:)`, `copySelected(to:)`, `undoLastFileOperation()`, `revealInFinder(_:)`, `revealSourceInFinder(_:)`, `addFavoriteFolder(_:)`, `removeFavoriteFolder(_:)`, `sendSelectedToCanvas()`, `addMediaItemsToCanvas(_:at:switchToCanvas:showFeedback:autoFit:)`, `addURLsToCanvas(_:at:autoFitIfEmptyOrRequested:showFeedback:)`, `clearCanvas()` (undoable with clickable Undo toast), `commitCanvasMutation(recordUndo:_:)`, `updateCanvasViewport(_:)`, `removeSelectedCanvasItems()`, `removeCanvasItems(ids:)` (with clickable Undo toast!), `toggleCanvasQuickPeek()`, `dismissCanvasQuickPeek()`, `undoCanvas()`, `redoCanvas()`, `arrangeCanvasGrid(spacing:)`, `alignSelectedCanvasItems(_:)`, `normalizeSelectedCanvasItems(_:)`, `packCanvasOptimal(spacing:)`, `flipSelectedCanvasItems(horizontal:)`, `rotateSelectedCanvasItems(byDegrees:)`, `resetSelectedCanvasItemsTransform()`, `bringSelectedCanvasItemsToFront()`, `triggerCanvasFitScene()`, `compareSelectedItems()`, `setCompareLeft(_:)`, `setCompareRight(_:)`, `swapCompareItems()`, `saveTransformedCopy(of:rotateDegrees:flipH:flipV:cropRect:to:)`, `updateSettings(_:)`, `setLanguage(_:)`, `setAppearance(_:)`, `toggleAlwaysOnTop()`, `toggleGrayscale()`, `toggleColorPicker()`, `setPickedColor(_:)`, `showToast(_:canUndo:undoLabel:undoAction:)`, `performToastUndo()`.
 
 ---
 
@@ -553,3 +556,27 @@ All 10 JSON files under `Sources/LoopView/Resources/Locales/` (`zh-Hans.json`, `
 - `canvas.quickPeek.close`
 - `canvas.removedFromCanvas` (format `%d`)
 - `canvas.toolbar.quickPeek`
+
+### v1.2.0 Browser Layouts, Multi-Selection, Canvas Dock, Recent Containers & Canvas Clear
+- `browser.layout.label`
+- `browser.layout.justified`
+- `browser.layout.uniformGrid`
+- `browser.layout.masonry`
+- `browser.selection.count` (format `%d`)
+- `browser.selection.selectAll`
+- `browser.selection.clear`
+- `browser.dock.title`
+- `browser.dock.dropHint`
+- `browser.dock.count` (format `%d`)
+- `browser.dock.openCanvas`
+- `browser.dock.toggle`
+- `browser.dock.clear`
+- `browser.recent.title`
+- `browser.recent.empty`
+- `browser.recent.clear`
+- `canvas.toolbar.addFolder`
+- `canvas.toolbar.clearCanvas`
+- `canvas.menu.addFolder`
+- `canvas.menu.clearCanvas`
+- `canvas.cleared` (format `%d`)
+- `inspector.canvasSelectionHint`

@@ -452,6 +452,7 @@ public final class SingleImageNSView: NSView {
 
     public override func mouseExited(with event: NSEvent) {
         hoverPoint = nil
+        NSCursor.arrow.set()
         if store?.isColorPickerActive == true {
             needsDisplay = true
         }

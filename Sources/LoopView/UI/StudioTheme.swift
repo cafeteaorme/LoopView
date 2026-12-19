@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Refined macOS Dark-Studio-first visual tokens with adaptive Light mode support.
 public enum StudioTheme {
@@ -129,45 +130,60 @@ struct StudioIconButton: View {
     }
 }
 
-/// Async thumbnail loader with lightweight view-scoped caching backed by `ImageLoaderService`.
+/// Zero-overlap async thumbnail loader backed by `ImageLoaderService`.
+/// Always wraps the image inside `Color.clear.overlay(...).clipped()` so no aspect ratio can ever expand past its frame.
 struct AsyncThumbnailImage: View {
     let source: MediaSource
     let maxPixelSize: Int
     let imageLoader: ImageLoaderService
+    var contentMode: ContentMode = .fit
 
     @State private var image: NSImage?
     @State private var loadedKey: String = ""
 
     var body: some View {
-        Group {
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.medium)
-                    .aspectRatio(contentMode: .fill)
-            } else {
-                ZStack {
-                    Color.primary.opacity(0.05)
-                    Image(systemName: "photo")
-                        .font(.system(size: 18, weight: .light))
-                        .foregroundStyle(.tertiary)
+        Color.clear
+            .overlay {
+                if let image {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.medium)
+                        .aspectRatio(contentMode: contentMode)
+                } else {
+                    ZStack {
+                        Color.primary.opacity(0.05)
+                        Image(systemName: "photo")
+                            .font(.system(size: 18, weight: .light))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
             }
-        }
-        .task(id: "\(source.canonicalKey)@\(maxPixelSize)") {
-            let key = "\(source.canonicalKey)@\(maxPixelSize)"
-            if loadedKey == key, image != nil { return }
-            let loaded = await imageLoader.loadThumbnail(for: source, maxPixelSize: maxPixelSize)
-            if !Task.isCancelled {
-                self.image = loaded
-                self.loadedKey = key
+            .clipped()
+            .contentShape(Rectangle())
+            .task(id: "\(source.canonicalKey)@\(maxPixelSize)") {
+                let key = "\(source.canonicalKey)@\(maxPixelSize)"
+                if loadedKey == key, image != nil { return }
+                let loaded = await imageLoader.loadThumbnail(for: source, maxPixelSize: maxPixelSize)
+                if !Task.isCancelled {
+                    self.image = loaded
+                    self.loadedKey = key
+                }
             }
-        }
     }
 }
 
-/// Helper to extract file URLs dropped onto SwiftUI drop zones.
+/// Helper to extract file URLs and internal dragged Browser media IDs dropped onto SwiftUI drop zones.
 enum DropURLHelper {
+    static let mediaIDsPrefix = "loopview-media-ids:"
+
+    static func makeItemProvider(for items: [MediaItem]) -> NSItemProvider {
+        let ids = items.map(\.id)
+        let jsonData = (try? JSONEncoder().encode(ids)) ?? Data("[]".utf8)
+        let jsonText = String(data: jsonData, encoding: .utf8) ?? "[]"
+        let payload = mediaIDsPrefix + jsonText
+        return NSItemProvider(object: payload as NSString)
+    }
+
     static func extractURLs(from providers: [NSItemProvider], completion: @escaping @MainActor ([URL]) -> Void) -> Bool {
         let validProviders = providers.filter { $0.hasItemConformingToTypeIdentifier("public.file-url") }
         guard !validProviders.isEmpty else { return false }
@@ -198,5 +214,70 @@ enum DropURLHelper {
             }
         }
         return true
+    }
+
+    /// Handles drops from either Browser thumbnails (internal media IDs) or Finder file URLs onto Canvas Drop Dock / Canvas tab.
+    @MainActor
+    static func handleCanvasDrop(
+        providers: [NSItemProvider],
+        store: AppStore,
+        switchToCanvas: Bool = false
+    ) -> Bool {
+        let textProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }
+        if !textProviders.isEmpty {
+            let group = DispatchGroup()
+            let lock = NSLock()
+            var collectedIDs: [String] = []
+
+            for provider in textProviders {
+                group.enter()
+                provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+                    defer { group.leave() }
+                    let rawString: String?
+                    if let s = item as? String {
+                        rawString = s
+                    } else if let ns = item as? NSString {
+                        rawString = ns as String
+                    } else if let data = item as? Data {
+                        rawString = String(data: data, encoding: .utf8)
+                    } else {
+                        rawString = nil
+                    }
+
+                    guard let text = rawString, text.hasPrefix(mediaIDsPrefix) else { return }
+                    let jsonPart = String(text.dropFirst(mediaIDsPrefix.count))
+                    if let data = jsonPart.data(using: .utf8),
+                       let ids = try? JSONDecoder().decode([String].self, from: data) {
+                        lock.lock()
+                        collectedIDs.append(contentsOf: ids)
+                        lock.unlock()
+                    }
+                }
+            }
+
+            group.notify(queue: .main) {
+                Task { @MainActor in
+                    let idSet = Set(collectedIDs)
+                    let matched = store.allItems.filter { idSet.contains($0.id) }
+                    if !matched.isEmpty {
+                        store.addMediaItemsToCanvas(
+                            matched,
+                            switchToCanvas: switchToCanvas,
+                            showFeedback: true,
+                            autoFit: store.board.items.isEmpty
+                        )
+                    }
+                }
+            }
+            return true
+        }
+
+        return extractURLs(from: providers) { urls in
+            guard !urls.isEmpty else { return }
+            store.addURLsToCanvas(urls, autoFitIfEmptyOrRequested: switchToCanvas, showFeedback: true)
+            if switchToCanvas {
+                store.workspaceMode = .canvas
+            }
+        }
     }
 }

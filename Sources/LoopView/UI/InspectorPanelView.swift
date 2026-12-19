@@ -40,7 +40,7 @@ public struct InspectorPanelView: View {
                     // Color Picker section is useful in all modes even without a browser selection
                     colorPickerSection
 
-                    if let item = store.activeItem {
+                    if let item = store.inspectedMediaItem {
                         histogramSection
                         reviewSection(item: item)
                         quickEditSection(item: item)
@@ -51,7 +51,11 @@ public struct InspectorPanelView: View {
                             Image(systemName: "photo.on.rectangle.angled")
                                 .font(.system(size: 24, weight: .light))
                                 .foregroundStyle(.tertiary)
-                            Text(l10n.t("inspector.noSelection"))
+                            Text(
+                                store.workspaceMode == .canvas && !store.board.items.isEmpty
+                                ? l10n.t("inspector.canvasSelectionHint")
+                                : l10n.t("inspector.noSelection")
+                            )
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)

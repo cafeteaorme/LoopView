@@ -37,6 +37,13 @@ public struct CanvasWorkspaceView: View {
                 store.promptAddImagesToCanvas()
             }
 
+            StudioIconButton(
+                systemImage: "folder.badge.plus",
+                label: l10n.t("canvas.toolbar.addFolder")
+            ) {
+                store.promptAddFolderToCanvas()
+            }
+
             pillDivider
 
             StudioIconButton(
@@ -157,6 +164,15 @@ public struct CanvasWorkspaceView: View {
                 isDisabled: store.selectedCanvasItemIDs.isEmpty
             ) {
                 store.removeSelectedCanvasItems()
+            }
+
+            StudioIconButton(
+                systemImage: "trash.slash",
+                label: l10n.t("canvas.toolbar.clearCanvas"),
+                isDestructive: true,
+                isDisabled: store.board.items.isEmpty
+            ) {
+                store.clearCanvas()
             }
         }
         .padding(.horizontal, 10)

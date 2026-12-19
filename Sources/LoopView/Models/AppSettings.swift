@@ -182,7 +182,29 @@ public struct BatchExportOptions: Sendable, Equatable {
     }
 }
 
-// MARK: - App Settings (v1.1.0 backward-compatible Codable)
+// MARK: - Browser Layout Mode (v1.2.0)
+
+public enum BrowserLayoutMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case justified
+    case uniformGrid
+    case masonry
+
+    public var id: String { rawValue }
+
+    public var localizationKey: String {
+        "browser.layout.\(rawValue)"
+    }
+
+    public var sfSymbolName: String {
+        switch self {
+        case .justified: return "rectangle.grid.3x2"
+        case .uniformGrid: return "square.grid.3x3"
+        case .masonry: return "rectangle.split.3x1"
+        }
+    }
+}
+
+// MARK: - App Settings (v1.2.0 backward-compatible Codable)
 
 public struct AppSettings: Codable, Equatable, Sendable {
     public var language: AppLanguage
@@ -205,6 +227,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var restoreLastSession: Bool
     public var browserSplitRatio: Double
 
+    // v1.2.0 Additions
+    public var browserLayoutMode: BrowserLayoutMode
+    public var showBrowserCanvasDock: Bool
+    public var recentContainerPaths: [String]
+
     public init(
         language: AppLanguage = .system,
         appearance: AppAppearance = .dark,
@@ -222,7 +249,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         autoCheckUpdates: Bool = true,
         autoDownloadUpdates: Bool = true,
         restoreLastSession: Bool = true,
-        browserSplitRatio: Double = 0.58
+        browserSplitRatio: Double = 0.58,
+        browserLayoutMode: BrowserLayoutMode = .justified,
+        showBrowserCanvasDock: Bool = true,
+        recentContainerPaths: [String] = []
     ) {
         self.language = language
         self.appearance = appearance
@@ -241,6 +271,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.autoDownloadUpdates = autoDownloadUpdates
         self.restoreLastSession = restoreLastSession
         self.browserSplitRatio = min(max(browserSplitRatio, 0.25), 0.80)
+        self.browserLayoutMode = browserLayoutMode
+        self.showBrowserCanvasDock = showBrowserCanvasDock
+        self.recentContainerPaths = recentContainerPaths
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -249,6 +282,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case favoriteFolders, recentBoardPaths
         case enableTwoFingerDoubleTapRemove, autoAdvanceOnReview
         case autoCheckUpdates, autoDownloadUpdates, restoreLastSession, browserSplitRatio
+        case browserLayoutMode, showBrowserCanvasDock, recentContainerPaths
     }
 
     public init(from decoder: Decoder) throws {
@@ -271,5 +305,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.restoreLastSession = try c.decodeIfPresent(Bool.self, forKey: .restoreLastSession) ?? true
         let ratio = try c.decodeIfPresent(Double.self, forKey: .browserSplitRatio) ?? 0.58
         self.browserSplitRatio = min(max(ratio, 0.25), 0.80)
+        self.browserLayoutMode = try c.decodeIfPresent(BrowserLayoutMode.self, forKey: .browserLayoutMode) ?? .justified
+        self.showBrowserCanvasDock = try c.decodeIfPresent(Bool.self, forKey: .showBrowserCanvasDock) ?? true
+        self.recentContainerPaths = try c.decodeIfPresent([String].self, forKey: .recentContainerPaths) ?? []
     }
 }

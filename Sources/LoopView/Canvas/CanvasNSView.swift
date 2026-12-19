@@ -1563,9 +1563,17 @@ public final class CanvasNSView: NSView {
         hoveredItemID = nil
         hoveredMiniAction = nil
         isHoveringQuickPeekClose = false
+        NSCursor.arrow.set()
         if hadHover || store?.isColorPickerActive == true {
             needsDisplay = true
         }
+    }
+
+    public override func selectAll(_ sender: Any?) {
+        guard quickPeekItemID == nil else { return }
+        selectedIDs = Set(localItems.map(\.id))
+        store?.selectedCanvasItemIDs = selectedIDs
+        needsDisplay = true
     }
 
     public override func mouseDown(with event: NSEvent) {
@@ -2231,6 +2239,9 @@ public final class CanvasNSView: NSView {
             menu.addItem(item)
         }
 
+        addItem("canvas.menu.addFolder", symbol: "folder.badge.plus", action: #selector(menuAddFolder), enabled: true)
+        menu.addItem(.separator())
+
         addItem("canvas.menu.arrangeGrid", symbol: "square.grid.2x2", action: #selector(menuArrangeGrid), enabled: hasAny)
         addItem("canvas.menu.packOptimal", symbol: "rectangle.grid.1x2", action: #selector(menuPackOptimal), enabled: hasAny)
         menu.addItem(.separator())
@@ -2257,10 +2268,13 @@ public final class CanvasNSView: NSView {
         menu.addItem(.separator())
 
         addItem("canvas.menu.removeFromCanvas", symbol: "trash", action: #selector(menuRemoveFromCanvas), enabled: hasSelection)
+        addItem("canvas.menu.clearCanvas", symbol: "trash.slash", action: #selector(menuClearCanvas), enabled: hasAny)
 
         return menu
     }
 
+    @objc private func menuAddFolder() { store?.promptAddFolderToCanvas() }
+    @objc private func menuClearCanvas() { store?.clearCanvas() }
     @objc private func menuArrangeGrid() { store?.arrangeCanvasGrid() }
     @objc private func menuPackOptimal() { store?.packCanvasOptimal() }
     @objc private func menuAlignLeft() { store?.alignSelectedCanvasItems(.left) }
