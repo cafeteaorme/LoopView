@@ -5,79 +5,239 @@ import SwiftUI
 
 /// Global macOS floating tooltip engine with exact 200ms hover delay,
 /// synchronous pixel-accurate AppKit measurement (zero NSHostingView frame-fighting),
-/// live visibleRect anchoring at presentation time, superview/CALayer visibility guards
-/// (zero ghost tooltips from opacity-0 workspaces), shortcut keycap pills, and instant dismiss.
+/// and a single unified pointer hit-test monitor (ZERO per-button NSTrackingArea race conditions!).
+///
+/// Why zero per-button NSTrackingAreas:
+/// - Eliminates spurious `mouseExited` flashes when moving Top->Bottom off the macOS titlebar,
+///   Left<->Right across adjacent toolbar buttons, or when SwiftUI `.onHover` re-renders a button.
+/// - Smooth 50ms inter-button gap grace + 60ms handoff prevents flickering when sweeping across toolbars.
+/// - Lightweight 100ms watchdog (active ONLY while pending/visible) cleanly hides if pointer leaves the window.
 @MainActor
 public final class StudioTooltipManager {
     public static let shared = StudioTooltipManager()
 
     public nonisolated static let defaultDelaySeconds: TimeInterval = 0.20
 
+    private final class WeakAnchor {
+        weak var view: TooltipTrackingNSView?
+        init(_ view: TooltipTrackingNSView) { self.view = view }
+    }
+
+    private var anchors: [UUID: WeakAnchor] = [:]
     private var panel: NSPanel?
     private var bubbleView: StudioTooltipBubbleNSView?
+
     private var showWorkItem: DispatchWorkItem?
+    private var hideGraceWorkItem: DispatchWorkItem?
+    private var watchdogTimer: Timer?
+
     private var activeOwnerID: UUID?
     private weak var activeAnchorView: TooltipTrackingNSView?
+    private var lastPresentedText: String = ""
+    private var lastPresentedAnchorRect: CGRect = .zero
     private var localMonitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
 
     private init() {
-        installDismissMonitors()
+        installMonitors()
     }
 
-    /// Schedules showing a tooltip anchored to `anchorView` after `delay` (default 200ms).
-    /// Re-queries `anchorView`'s live screen rect when the timer fires so tooltips never misalign.
-    fileprivate func scheduleShow(
-        ownerID: UUID,
-        text: String,
-        anchorView: TooltipTrackingNSView,
-        delay: TimeInterval = StudioTooltipManager.defaultDelaySeconds
-    ) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, anchorView.isEffectivelyVisibleInWindow() else {
-            hide(ownerID: ownerID)
+    // MARK: - Anchor Registration
+
+    func register(anchor: TooltipTrackingNSView) {
+        anchors[anchor.ownerID] = WeakAnchor(anchor)
+    }
+
+    func unregister(ownerID: UUID) {
+        anchors.removeValue(forKey: ownerID)
+        if activeOwnerID == ownerID {
+            hideImmediately()
+        }
+    }
+
+    // MARK: - Unified Pointer Hit-Testing (Zero NSTrackingArea Races)
+
+    func evaluatePointerNow() {
+        guard NSApp.isActive, let keyWin = NSApp.keyWindow, keyWin.isVisible else {
+            hideImmediately()
             return
         }
 
+        let mouse = NSEvent.mouseLocation
+        guard let hit = resolveAnchor(at: mouse, in: keyWin) else {
+            scheduleHideWithGraceIfVisible()
+            return
+        }
+
+        // Pointer is inside a valid tooltip anchor -> cancel any pending gap-grace hide!
+        hideGraceWorkItem?.cancel()
+        hideGraceWorkItem = nil
+
+        let trimmed = hit.tooltipText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            hideImmediately()
+            return
+        }
+
+        // Already tracking this exact control: do nothing (zero flicker / zero redundant redraws!)
+        if activeOwnerID == hit.ownerID, activeAnchorView === hit {
+            if panel?.isVisible == true, let rect = hit.currentAnchorScreenRect() {
+                let textChanged = (trimmed != lastPresentedText)
+                let rectChanged = abs(rect.origin.x - lastPresentedAnchorRect.origin.x) > 0.5
+                    || abs(rect.origin.y - lastPresentedAnchorRect.origin.y) > 0.5
+                    || abs(rect.width - lastPresentedAnchorRect.width) > 0.5
+                if textChanged || rectChanged {
+                    present(text: trimmed, anchorScreenRect: rect, sourceWindow: hit.window)
+                }
+            }
+            return
+        }
+
+        // Transitioning to a new control (either from empty space or Left<->Right from an adjacent button)
         showWorkItem?.cancel()
-        activeOwnerID = ownerID
-        activeAnchorView = anchorView
+        activeOwnerID = hit.ownerID
+        activeAnchorView = hit
 
-        // If a tooltip is already visible for another control, hand off smoothly after 60ms
-        let effectiveDelay = (panel?.isVisible == true) ? min(delay, 0.06) : delay
+        let isAlreadyVisible = (panel?.isVisible == true)
+        let effectiveDelay = isAlreadyVisible ? min(hit.delay, 0.055) : hit.delay
 
-        let work = DispatchWorkItem { [weak self, weak anchorView] in
+        let ownerID = hit.ownerID
+        let work = DispatchWorkItem { [weak self, weak hit] in
             guard let self,
                   self.activeOwnerID == ownerID,
-                  let anchorView,
-                  anchorView.isEffectivelyVisibleInWindow(),
-                  let screenRect = anchorView.currentAnchorScreenRect() else {
-                self?.hide(ownerID: ownerID)
+                  let hit,
+                  hit.isEffectivelyVisibleInWindow(),
+                  let screenRect = hit.currentAnchorScreenRect() else {
+                self?.hideImmediately()
                 return
             }
 
-            // Verify pointer is still over this control (guards stale mouseEntered during fast sweeps/scrolls)
-            let mouse = NSEvent.mouseLocation
-            guard screenRect.insetBy(dx: -8, dy: -8).contains(mouse) else {
-                self.hide(ownerID: ownerID)
+            let liveMouse = NSEvent.mouseLocation
+            guard screenRect.insetBy(dx: -2, dy: -2).contains(liveMouse) else {
+                self.hideImmediately()
                 return
             }
 
-            self.present(text: trimmed, anchorScreenRect: screenRect, sourceWindow: anchorView.window)
+            let liveText = hit.tooltipText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !liveText.isEmpty else {
+                self.hideImmediately()
+                return
+            }
+
+            self.present(text: liveText, anchorScreenRect: screenRect, sourceWindow: hit.window)
         }
         showWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + effectiveDelay, execute: work)
+        startWatchdogIfNeeded()
+    }
+
+    /// Finds the innermost visible registered anchor in `window` containing `screenPoint`.
+    func resolveAnchor(at screenPoint: CGPoint, in window: NSWindow, requireVisibleWindow: Bool = true) -> TooltipTrackingNSView? {
+        var staleIDs: [UUID] = []
+        var bestView: TooltipTrackingNSView?
+        var bestArea: CGFloat = .greatestFiniteMagnitude
+
+        for (id, box) in anchors {
+            guard let view = box.view else {
+                staleIDs.append(id)
+                continue
+            }
+            guard view.window === window,
+                  !view.tooltipText.isEmpty,
+                  view.isEffectivelyVisibleInWindow(requireVisibleWindow: requireVisibleWindow),
+                  let rect = view.currentAnchorScreenRect(),
+                  rect.contains(screenPoint) else {
+                continue
+            }
+            let area = rect.width * rect.height
+            if area < bestArea {
+                bestArea = area
+                bestView = view
+            }
+        }
+
+        for id in staleIDs {
+            anchors.removeValue(forKey: id)
+        }
+        return bestView
+    }
+
+    private func scheduleHideWithGraceIfVisible() {
+        showWorkItem?.cancel()
+        showWorkItem = nil
+
+        if panel?.isVisible == true {
+            // Brief 65ms grace when sweeping across the 4pt gap between adjacent toolbar buttons
+            guard hideGraceWorkItem == nil else { return }
+            let grace = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.hideGraceWorkItem = nil
+                if let keyWin = NSApp.keyWindow,
+                   self.resolveAnchor(at: NSEvent.mouseLocation, in: keyWin) != nil {
+                    self.evaluatePointerNow()
+                } else {
+                    self.hideImmediately()
+                }
+            }
+            hideGraceWorkItem = grace
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.065, execute: grace)
+        } else {
+            hideImmediately()
+        }
     }
 
     public func hide(ownerID: UUID? = nil) {
         if let ownerID, activeOwnerID != nil, activeOwnerID != ownerID {
             return
         }
+        hideImmediately()
+    }
+
+    private func hideImmediately() {
         showWorkItem?.cancel()
         showWorkItem = nil
+        hideGraceWorkItem?.cancel()
+        hideGraceWorkItem = nil
         activeOwnerID = nil
         activeAnchorView = nil
+        lastPresentedText = ""
+        lastPresentedAnchorRect = .zero
+        stopWatchdog()
         panel?.orderOut(nil)
+    }
+
+    // MARK: - Lightweight Visibility Watchdog (Active ONLY while Pending or Visible)
+
+    private func startWatchdogIfNeeded() {
+        guard watchdogTimer == nil else { return }
+        watchdogTimer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.watchdogTick()
+            }
+        }
+    }
+
+    private func stopWatchdog() {
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
+    }
+
+    private func watchdogTick() {
+        guard NSApp.isActive,
+              let keyWin = NSApp.keyWindow,
+              keyWin.isVisible,
+              let anchor = activeAnchorView,
+              anchor.window === keyWin,
+              anchor.isEffectivelyVisibleInWindow(),
+              let rect = anchor.currentAnchorScreenRect() else {
+            hideImmediately()
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        if !rect.insetBy(dx: -2, dy: -2).contains(mouse) {
+            // Pointer moved off the button (e.g., straight out of the window onto desktop)
+            evaluatePointerNow()
+        }
     }
 
     // MARK: - Pure Frame Math (Unit-Testable)
@@ -132,6 +292,9 @@ public final class StudioTooltipManager {
         p.invalidateShadow()
         content.needsDisplay = true
         p.orderFrontRegardless()
+        lastPresentedText = text
+        lastPresentedAnchorRect = anchorScreenRect
+        startWatchdogIfNeeded()
     }
 
     private func ensurePanel() -> NSPanel {
@@ -181,13 +344,25 @@ public final class StudioTooltipManager {
         NSScreen.screens.first(where: { $0.frame.contains(point) })
     }
 
-    private func installDismissMonitors() {
-        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown]
-        if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            self?.hide()
+    private func installMonitors() {
+        // 1. Unified pointer movement monitor: works identically from Top->Bottom, Bottom->Top, Left<->Right!
+        if let moveMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.mouseMoved, .mouseEntered, .mouseExited],
+            handler: { [weak self] event in
+                self?.evaluatePointerNow()
+                return event
+            }
+        ) {
+            localMonitors.append(moveMonitor)
+        }
+
+        // 2. Instant dismiss on any click, scroll, drag, or keypress
+        let dismissMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown]
+        if let dismissMonitor = NSEvent.addLocalMonitorForEvents(matching: dismissMask, handler: { [weak self] event in
+            self?.hideImmediately()
             return event
         }) {
-            localMonitors.append(monitor)
+            localMonitors.append(dismissMonitor)
         }
 
         let nc = NotificationCenter.default
@@ -202,7 +377,7 @@ public final class StudioTooltipManager {
             observers.append(
                 nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                     Task { @MainActor [weak self] in
-                        self?.hide()
+                        self?.hideImmediately()
                     }
                 }
             )
@@ -390,7 +565,7 @@ public extension EnvironmentValues {
     }
 }
 
-// MARK: - Invisible AppKit Anchor Probe for Live Screen Rect + Visibility-Safe Hover
+// MARK: - Passive Click-Through Anchor Probe (ZERO Per-View NSTrackingAreas!)
 
 private struct TooltipAnchorView: NSViewRepresentable {
     let ownerID: UUID
@@ -408,16 +583,22 @@ private struct TooltipAnchorView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: TooltipTrackingNSView, context: Context) {
-        nsView.ownerID = ownerID
+        if nsView.ownerID != ownerID {
+            StudioTooltipManager.shared.unregister(ownerID: nsView.ownerID)
+            nsView.ownerID = ownerID
+            if nsView.window != nil {
+                StudioTooltipManager.shared.register(anchor: nsView)
+            }
+        }
         nsView.tooltipText = text
         nsView.delay = delay
         if nsView.isTooltipEnabled && !isEnabled {
-            let id = ownerID
-            Task { @MainActor in
-                StudioTooltipManager.shared.hide(ownerID: id)
-            }
+            StudioTooltipManager.shared.hide(ownerID: ownerID)
         }
         nsView.isTooltipEnabled = isEnabled
+        if nsView.window != nil {
+            StudioTooltipManager.shared.register(anchor: nsView)
+        }
     }
 }
 
@@ -426,12 +607,11 @@ final class TooltipTrackingNSView: NSView {
     var tooltipText: String = ""
     var delay: TimeInterval = StudioTooltipManager.defaultDelaySeconds
     var isTooltipEnabled: Bool = true
-    private var trackingAreaRef: NSTrackingArea?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         // CRITICAL (macOS 14+): default `clipsToBounds` is false, which makes `visibleRect` equal
-        // the ENTIRE window rect and causes `NSTrackingArea(.inVisibleRect)` & anchor rects to cover the whole window!
+        // the ENTIRE window rect! Must stay true so `bounds.intersection(visibleRect)` is exact.
         self.clipsToBounds = true
     }
 
@@ -445,26 +625,21 @@ final class TooltipTrackingNSView: NSView {
         nil
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        self.clipsToBounds = true
-        if let existing = trackingAreaRef {
-            removeTrackingArea(existing)
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let win = window {
+            // Ensure this window delivers `.mouseMoved` events to our unified local monitor
+            win.acceptsMouseMovedEvents = true
+            StudioTooltipManager.shared.register(anchor: self)
+        } else {
+            StudioTooltipManager.shared.unregister(ownerID: ownerID)
         }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
     }
 
     /// Walks Environment gate, NSView superview chain, AND CALayer superlayer chain to reject hidden workspaces.
-    func isEffectivelyVisibleInWindow() -> Bool {
+    func isEffectivelyVisibleInWindow(requireVisibleWindow: Bool = true) -> Bool {
         guard isTooltipEnabled else { return false }
-        guard let win = window, win.isVisible, win.isKeyWindow else { return false }
+        guard let win = window, (!requireVisibleWindow || win.isVisible) else { return false }
         guard !isHiddenOrHasHiddenAncestor else { return false }
 
         let vis = bounds.intersection(visibleRect)
@@ -508,43 +683,10 @@ final class TooltipTrackingNSView: NSView {
         return screenRect
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        guard !tooltipText.isEmpty, isEffectivelyVisibleInWindow() else { return }
-        let id = ownerID
-        let text = tooltipText
-        let d = delay
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            StudioTooltipManager.shared.scheduleShow(
-                ownerID: id,
-                text: text,
-                anchorView: self,
-                delay: d
-            )
-        }
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        let id = ownerID
-        Task { @MainActor in
-            StudioTooltipManager.shared.hide(ownerID: id)
-        }
-    }
-
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil {
-            let id = ownerID
-            Task { @MainActor in
-                StudioTooltipManager.shared.hide(ownerID: id)
-            }
-        }
-        super.viewWillMove(toWindow: newWindow)
-    }
-
     deinit {
         let id = ownerID
         Task { @MainActor in
-            StudioTooltipManager.shared.hide(ownerID: id)
+            StudioTooltipManager.shared.unregister(ownerID: id)
         }
     }
 }
@@ -569,7 +711,7 @@ private struct StudioTooltipModifier: ViewModifier {
                 }
             }
             .onDisappear {
-                StudioTooltipManager.shared.hide(ownerID: ownerID)
+                StudioTooltipManager.shared.unregister(ownerID: ownerID)
             }
     }
 }

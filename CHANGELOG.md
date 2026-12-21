@@ -2,6 +2,11 @@
 
 All notable changes to **LoopView** are documented in this file.
 
+## [1.9.3] - 2026-12-22
+
+### Fixed
+- **Zero-Flicker Unified Pointer Hit-Test Tooltip Engine (`StudioTooltip`)**: Replaced all per-button `NSTrackingArea` `mouseEntered`/`mouseExited` listeners with passive click-through anchor registration + a single unified `NSEvent` pointer hit-tester (`StudioTooltipManager.resolveAnchor(at:in:)`), 65ms inter-button gap grace, 55ms smooth handoff, and a lightweight 100ms watchdog active only while pending/visible — completely eliminating tooltip flash-and-vanish when entering buttons Top→Bottom from the titlebar or sweeping Left↔Right across adjacent toolbar icons.
+
 ## [1.9.2] - 2026-12-22
 
 ### Fixed

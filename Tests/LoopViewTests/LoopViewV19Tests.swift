@@ -229,5 +229,15 @@ final class LoopViewV19Tests: XCTestCase {
         XCTAssertEqual(rectC.minX - rectB.maxX, 12, accuracy: 1.0)
         XCTAssertFalse(rectA.intersects(rectB))
         XCTAssertFalse(rectB.intersects(rectC))
+
+        // Verify unified single-monitor hit-tester resolves A, gap(nil), B, C identically from any entry direction
+        let mgr = StudioTooltipManager.shared
+        mgr.register(anchor: a)
+        mgr.register(anchor: b)
+        mgr.register(anchor: c)
+        XCTAssertEqual(mgr.resolveAnchor(at: CGPoint(x: rectA.midX, y: rectA.midY), in: win, requireVisibleWindow: false)?.tooltipText, "Button A (A)")
+        XCTAssertNil(mgr.resolveAnchor(at: CGPoint(x: rectA.maxX + 6, y: rectA.midY), in: win, requireVisibleWindow: false))
+        XCTAssertEqual(mgr.resolveAnchor(at: CGPoint(x: rectB.midX, y: rectB.midY), in: win, requireVisibleWindow: false)?.tooltipText, "Button B (B)")
+        XCTAssertEqual(mgr.resolveAnchor(at: CGPoint(x: rectC.midX, y: rectC.midY), in: win, requireVisibleWindow: false)?.tooltipText, "Button C (C)")
     }
 }
