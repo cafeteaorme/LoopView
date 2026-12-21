@@ -127,8 +127,8 @@ public final class StudioTooltipManager {
             screenVisibleFrame: screenFrame
         )
 
-        content.frame = CGRect(origin: .zero, size: frame.size)
         p.setFrame(frame, display: true)
+        content.frame = CGRect(origin: .zero, size: frame.size)
         p.invalidateShadow()
         content.needsDisplay = true
         p.orderFrontRegardless()
@@ -303,7 +303,7 @@ private final class StudioTooltipBubbleNSView: NSView {
                 with: CGSize(width: 140, height: 30),
                 options: [.usesLineFragmentOrigin, .usesFontLeading]
             )
-            badgeDrawSize = CGSize(width: ceil(raw.width), height: ceil(raw.height))
+            badgeDrawSize = CGSize(width: ceil(raw.width) + 2, height: ceil(raw.height))
             badgePillWidth = badgeDrawSize.width + badgePadH * 2
             badgePillHeight = badgeDrawSize.height + badgePadV * 2
         } else {
@@ -317,7 +317,7 @@ private final class StudioTooltipBubbleNSView: NSView {
             with: CGSize(width: maxBodyW, height: 180),
             options: [.usesLineFragmentOrigin, .usesFontLeading]
         )
-        bodyDrawSize = CGSize(width: ceil(rawBody.width), height: ceil(rawBody.height))
+        bodyDrawSize = CGSize(width: ceil(rawBody.width) + 3, height: ceil(rawBody.height))
 
         let totalW = min(max(padH * 2 + bodyDrawSize.width + reservedForBadge, 44), maxTotalWidth)
         let contentH = max(bodyDrawSize.height, badgePillHeight)
@@ -421,12 +421,24 @@ private struct TooltipAnchorView: NSViewRepresentable {
     }
 }
 
-private final class TooltipTrackingNSView: NSView {
+final class TooltipTrackingNSView: NSView {
     var ownerID: UUID = UUID()
     var tooltipText: String = ""
     var delay: TimeInterval = StudioTooltipManager.defaultDelaySeconds
     var isTooltipEnabled: Bool = true
     private var trackingAreaRef: NSTrackingArea?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // CRITICAL (macOS 14+): default `clipsToBounds` is false, which makes `visibleRect` equal
+        // the ENTIRE window rect and causes `NSTrackingArea(.inVisibleRect)` & anchor rects to cover the whole window!
+        self.clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        self.clipsToBounds = true
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         // Completely click-through so underlying controls retain 100% hit area
@@ -435,6 +447,7 @@ private final class TooltipTrackingNSView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
+        self.clipsToBounds = true
         if let existing = trackingAreaRef {
             removeTrackingArea(existing)
         }
@@ -454,8 +467,8 @@ private final class TooltipTrackingNSView: NSView {
         guard let win = window, win.isVisible, win.isKeyWindow else { return false }
         guard !isHiddenOrHasHiddenAncestor else { return false }
 
-        let vis = visibleRect
-        guard vis.width > 1, vis.height > 1 else { return false }
+        let vis = bounds.intersection(visibleRect)
+        guard !vis.isNull, vis.width > 1, vis.height > 1 else { return false }
 
         var firstLayer: CALayer? = self.layer
         var curView: NSView? = self
@@ -487,8 +500,8 @@ private final class TooltipTrackingNSView: NSView {
 
     func currentAnchorScreenRect() -> CGRect? {
         guard let win = window else { return nil }
-        let vis = visibleRect
-        guard vis.width > 1, vis.height > 1 else { return nil }
+        let vis = bounds.intersection(visibleRect)
+        guard !vis.isNull, vis.width > 1, vis.height > 1 else { return nil }
         let rectInWin = convert(vis, to: nil)
         let screenRect = win.convertToScreen(rectInWin)
         guard screenRect.width > 1, screenRect.height > 1 else { return nil }

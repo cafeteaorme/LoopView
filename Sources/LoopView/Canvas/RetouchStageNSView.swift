@@ -221,6 +221,7 @@ public final class RetouchStageNSView: NSView {
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
+        clipsToBounds = true
         layer?.masksToBounds = true
         installStageNotifications()
     }
@@ -228,6 +229,7 @@ public final class RetouchStageNSView: NSView {
     public required init?(coder: NSCoder) {
         super.init(coder: coder)
         wantsLayer = true
+        clipsToBounds = true
         layer?.masksToBounds = true
         installStageNotifications()
     }

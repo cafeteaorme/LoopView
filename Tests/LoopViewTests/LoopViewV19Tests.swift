@@ -1,6 +1,8 @@
+import AppKit
 import CoreGraphics
 import CoreML
 import Foundation
+import SwiftUI
 import XCTest
 @testable import LoopViewCore
 
@@ -155,5 +157,77 @@ final class LoopViewV19Tests: XCTestCase {
         XCTAssertEqual(ratioAt8x, ratioAt1x / 8.0, accuracy: 0.0001)
         XCTAssertLessThan(ratioAt4x, ratioAt1x)
         XCTAssertLessThan(ratioAt8x, ratioAt4x)
+    }
+
+    // MARK: - 6. Real NSWindow SwiftUI Tooltip Anchor Geometry Test (macOS 14+ clipsToBounds Guard, v1.9.2)
+
+    @MainActor
+    func testSwiftUITooltipAnchorsResolveExactButtonRectsNotWindowRect() throws {
+        let testView = HStack(spacing: 12) {
+            Button("A") {}
+                .buttonStyle(.plain)
+                .frame(width: 60, height: 28)
+                .studioTooltip("Button A (A)")
+            Button("B") {}
+                .buttonStyle(.plain)
+                .frame(width: 80, height: 28)
+                .studioTooltip("Button B (B)")
+            Button("C") {}
+                .buttonStyle(.plain)
+                .frame(width: 100, height: 28)
+                .studioTooltip("Button C (C)")
+        }
+        .padding(20)
+        .frame(width: 400, height: 200, alignment: .topLeading)
+
+        let win = NSWindow(
+            contentRect: CGRect(x: 300, y: 300, width: 400, height: 200),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        let hosting = NSHostingView(rootView: testView)
+        win.contentView = hosting
+        win.layoutIfNeeded()
+        hosting.layoutSubtreeIfNeeded()
+
+        func collectAnchors(in view: NSView) -> [TooltipTrackingNSView] {
+            var result: [TooltipTrackingNSView] = []
+            if let anchor = view as? TooltipTrackingNSView {
+                result.append(anchor)
+            }
+            for sub in view.subviews {
+                result.append(contentsOf: collectAnchors(in: sub))
+            }
+            return result
+        }
+
+        let anchors = collectAnchors(in: hosting)
+        XCTAssertEqual(anchors.count, 3)
+
+        let byText = Dictionary(uniqueKeysWithValues: anchors.map { ($0.tooltipText, $0) })
+        let a = try XCTUnwrap(byText["Button A (A)"])
+        let b = try XCTUnwrap(byText["Button B (B)"])
+        let c = try XCTUnwrap(byText["Button C (C)"])
+
+        for anchor in [a, b, c] {
+            XCTAssertTrue(anchor.clipsToBounds, "TooltipTrackingNSView MUST set clipsToBounds = true on macOS 14+")
+        }
+
+        let rectA = try XCTUnwrap(a.currentAnchorScreenRect())
+        let rectB = try XCTUnwrap(b.currentAnchorScreenRect())
+        let rectC = try XCTUnwrap(c.currentAnchorScreenRect())
+
+        // Exact individual button widths (NOT window width 400!)
+        XCTAssertEqual(rectA.width, 60, accuracy: 1.0)
+        XCTAssertEqual(rectB.width, 80, accuracy: 1.0)
+        XCTAssertEqual(rectC.width, 100, accuracy: 1.0)
+        XCTAssertEqual(rectA.height, 28, accuracy: 1.0)
+
+        // Strictly ordered left-to-right with 12pt spacing and zero overlap
+        XCTAssertEqual(rectB.minX - rectA.maxX, 12, accuracy: 1.0)
+        XCTAssertEqual(rectC.minX - rectB.maxX, 12, accuracy: 1.0)
+        XCTAssertFalse(rectA.intersects(rectB))
+        XCTAssertFalse(rectB.intersects(rectC))
     }
 }

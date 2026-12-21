@@ -12,9 +12,13 @@
   3. Every independent `NSWindow` created in code (e.g., `RetouchStudioWindow`) MUST subclass `NSWindow` and override `noResponder(for:)` + `keyDown(with:)` to suppress `NSBeep()`.
   4. Every window/sheet `.keyDown` local monitor (when `firstResponder` is NOT an editable `NSTextView` and NOT `KeyCaptureNSView.isCapturing`) MUST intercept `Space`, `←`/`→`, `⌘Z`/`⌘⇧Z`/`⌘⌫`/`⌘A`, and return `nil` for all remaining unhandled bare keys.
 
-## 2. Floating `NSPanel` Tooltips Misaligning When Hosting `NSHostingView`
-- **Root Cause**: `NSHostingView` inside a borderless `NSPanel` has automatic `sizingOptions` that fight `panel.setFrame(...)`, caches stale `fittingSize` widths, leaves stale shadows unless `invalidateShadow()` is called, and `NSTrackingArea` ignores SwiftUI `.opacity(0)` + `.allowsHitTesting(false)` on hidden workspaces.
-- **Permanent Rule**: Use a pure AppKit `NSView` with synchronous `NSAttributedString.boundingRect` measurement + `panel.invalidateShadow()`, re-query live `visibleRect` & `NSEvent.mouseLocation` at presentation time, and gate hidden workspaces with `@Environment(\.studioTooltipsEnabled)`.
+## 2. Floating `NSPanel` Tooltips Misaligning (macOS 14+ `clipsToBounds = false` + `NSHostingView`)
+- **Root Cause**:
+  1. Starting in macOS 14 Sonoma, `NSView.clipsToBounds` defaults to `false`! Because of this, `NSView.visibleRect` returns the **ENTIRE WINDOW RECT** instead of `self.bounds`, which breaks BOTH `NSTrackingArea(..., options: [.inVisibleRect])` (every button's hover area covers the entire window!) AND `convert(visibleRect, to: nil)` (every tooltip anchors to the window center instead of the button!).
+  2. `NSHostingView` inside a borderless `NSPanel` has automatic `sizingOptions` that fight `panel.setFrame(...)`, caches stale `fittingSize` widths, leaves stale shadows unless `invalidateShadow()` is called, and `NSTrackingArea` ignores SwiftUI `.opacity(0)` + `.allowsHitTesting(false)` on hidden workspaces.
+- **Permanent Rule**:
+  1. **ALWAYS set `clipsToBounds = true`** on EVERY custom `NSView` that uses `visibleRect` or `NSTrackingArea(.inVisibleRect)` (`TooltipTrackingNSView`, `RetouchStageNSView`, `SingleImageNSView`, `CanvasNSView`, `CompareViewportNSView`), and ALWAYS compute `bounds.intersection(visibleRect)` when anchoring!
+  2. Use a pure AppKit `NSView` with synchronous `NSAttributedString.boundingRect` measurement + `panel.invalidateShadow()`, re-query live `bounds.intersection(visibleRect)` & `NSEvent.mouseLocation` at presentation time, and gate hidden workspaces with `@Environment(\.studioTooltipsEnabled)`.
 
 ## 3. Multi-Column `HStack { LazyVStack }` Masonry Desync & Hidden Workspace Resize
 - **Root Cause**: Putting multiple sibling `LazyVStack`s in an `HStack` inside a macOS `ScrollView` causes sibling columns to stop materializing cards (leaving blank column holes) after `ScrollViewReader.scrollTo` or width changes (such as removing a 284pt Inspector during Preview Mode).

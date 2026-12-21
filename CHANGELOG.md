@@ -2,6 +2,11 @@
 
 All notable changes to **LoopView** are documented in this file.
 
+## [1.9.2] - 2026-12-22
+
+### Fixed
+- **macOS 14+ `clipsToBounds` Tooltip Tracking & Exact Button Anchoring (`StudioTooltip`, `RetouchStageNSView`)**: Set `clipsToBounds = true` and `bounds.intersection(visibleRect)` on `TooltipTrackingNSView` (and `clipsToBounds = true` on `RetouchStageNSView`), fixing the macOS 14+ AppKit default `clipsToBounds = false` behavior where `visibleRect` and `NSTrackingArea(.inVisibleRect)` expanded to the entire window frame and caused tooltips to fire for wrong buttons or anchor to the window bottom-center; added CJK text width slack and a real `NSWindow` 3-button integration test.
+
 ## [1.9.1] - 2026-12-22
 
 ### Fixed
