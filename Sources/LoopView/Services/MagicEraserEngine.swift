@@ -68,7 +68,7 @@ public enum MagicEraserCatalog {
     public static let defaultPackageName = "LaMa.mlpackage"
     public static let defaultCompiledName = "LaMa.mlmodelc"
 
-    /// Primary Hugging Face repo + automatic mirror fallback for users in regions where huggingface.co is unreachable.
+    /// Primary Hugging Face repo + automatic mirror fallback for regions where huggingface.co is unreachable.
     public static let baseURLs: [String] = [
         "https://huggingface.co/gumka/lama-coreml/resolve/main/LaMa.mlpackage",
         "https://hf-mirror.com/gumka/lama-coreml/resolve/main/LaMa.mlpackage"
@@ -97,7 +97,7 @@ public enum MagicEraserCatalog {
     }
 }
 
-// MARK: - Core ML Inpainting Engine (Crop-and-Stitch, Feathered Alpha-Safe Blend)
+// MARK: - Core ML Inpainting Engine (Aspect-Preserving 1:1 Square Crop, P3/sRGB Color-Matched, O(N) Feathered Stitch)
 
 public final class MagicEraserEngine: @unchecked Sendable {
     public static let shared = MagicEraserEngine()
@@ -128,7 +128,7 @@ public final class MagicEraserEngine: @unchecked Sendable {
         return (entry.inputSize, entry.imageInputName, entry.maskInputName, entry.outputName)
     }
 
-    /// Rasterizes normalized `[0...1]` brush strokes into a crisp `OneComponent8` grayscale mask at `imageSize`.
+    /// Rasterizes normalized `[0...1]` top-left brush strokes into a crisp `OneComponent8` grayscale mask at `imageSize`.
     public func renderMask(strokes: [EraserStroke], imageSize: CGSize) -> CGImage? {
         let width = Int(imageSize.width.rounded())
         let height = Int(imageSize.height.rounded())
@@ -185,7 +185,7 @@ public final class MagicEraserEngine: @unchecked Sendable {
         return ctx.makeImage()
     }
 
-    /// Computes a generous context-padded square crop around all non-zero pixels in `mask`.
+    /// Computes a generous context-padded crop rect around all non-zero pixels in `mask`.
     /// Returns `nil` if the mask has zero painted pixels.
     public func computeCropRect(mask: CGImage, imageSize: CGSize, modelSize: Int = 800) -> CGRect? {
         let w = mask.width
@@ -227,7 +227,6 @@ public final class MagicEraserEngine: @unchecked Sendable {
         let maxDim = max(boxW, boxH)
         let pad = max(96, Int((Double(maxDim) * 0.65).rounded()))
 
-        // Prefer a square window at least `modelSize` wide (or full image if smaller) so FFT convolutions have rich context
         let desiredSide = max(modelSize, maxDim + pad * 2)
         let cropW = min(imgW, desiredSide)
         let cropH = min(imgH, desiredSide)
@@ -240,7 +239,8 @@ public final class MagicEraserEngine: @unchecked Sendable {
         return CGRect(x: x0, y: y0, width: cropW, height: cropH)
     }
 
-    /// Runs native Core ML LaMa inpainting using Crop-and-Stitch + feathered alpha-safe compositing.
+    /// Runs native Core ML LaMa inpainting using aspect-preserving 1:1 square Crop-and-Stitch,
+    /// Display P3 / sRGB color-profile matching, and fast O(N) separable feathered compositing.
     /// Pixels outside the painted mask are guaranteed bit-identical to the input image.
     public func inpaint(
         image: CGImage,
@@ -254,7 +254,6 @@ public final class MagicEraserEngine: @unchecked Sendable {
             throw MagicEraserError.inferenceFailed("Invalid image dimensions.")
         }
 
-        // Ensure mask matches image pixel dimensions
         let fullMask: CGImage
         if mask.width == imgW && mask.height == imgH {
             fullMask = mask
@@ -275,9 +274,27 @@ public final class MagicEraserEngine: @unchecked Sendable {
             throw MagicEraserError.inferenceFailed("Failed to crop region around mask.")
         }
 
+        // Preserve exact 1:1 aspect ratio when feeding the square Core ML model (pads short side with edge-clamped pixels)
+        let cropW = Int(cropRect.width)
+        let cropH = Int(cropRect.height)
+        let squareSide = max(cropW, cropH)
         let targetSize = entry.inputSize
-        guard let imgPB = makeBGRAPixelBuffer(from: croppedImage, width: targetSize, height: targetSize),
-              let maskPB = makeBinaryMaskPixelBuffer(from: croppedMask, width: targetSize, height: targetSize) else {
+
+        let validScaledW = max(1, Int((Double(cropW) / Double(squareSide) * Double(targetSize)).rounded()))
+        let validScaledH = max(1, Int((Double(cropH) / Double(squareSide) * Double(targetSize)).rounded()))
+
+        guard let imgPB = makeSquarePaddedBGRAPixelBuffer(
+            from: croppedImage,
+            targetSize: targetSize,
+            validWidth: validScaledW,
+            validHeight: validScaledH
+        ),
+        let maskPB = makeSquarePaddedMaskPixelBuffer(
+            from: croppedMask,
+            targetSize: targetSize,
+            validWidth: validScaledW,
+            validHeight: validScaledH
+        ) else {
             throw MagicEraserError.pixelBufferCreationFailed
         }
 
@@ -290,23 +307,34 @@ public final class MagicEraserEngine: @unchecked Sendable {
         let prediction = try entry.model.prediction(from: inputProvider)
         let durationMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
 
+        // CRITICAL: LaMa was fed sRGB pixels, so tag its output strictly as sRGB (never mislabel as Display P3!)
         guard let outPB = prediction.featureValue(for: entry.outputName)?.imageBufferValue,
-              let inpaintedSquare = makeCGImage(fromBGRAPixelBuffer: outPB, colorSpace: image.colorSpace) else {
+              let inpaintedSquareSRGB = makeSRGBCGImage(fromBGRAPixelBuffer: outPB) else {
             throw MagicEraserError.inferenceFailed("Core ML model did not return an output image buffer.")
         }
 
-        let cropW = Int(cropRect.width)
-        let cropH = Int(cropRect.height)
-        let resizedPatch = (inpaintedSquare.width == cropW && inpaintedSquare.height == cropH)
-            ? inpaintedSquare
-            : (resizeRGBA(inpaintedSquare, width: cropW, height: cropH, colorSpace: image.colorSpace) ?? inpaintedSquare)
+        // Extract only the valid unpadded sub-rect (top-left origin in CGImage.cropping)
+        let validRegion = CGRect(x: 0, y: 0, width: min(validScaledW, inpaintedSquareSRGB.width), height: min(validScaledH, inpaintedSquareSRGB.height))
+        let validInpainted = inpaintedSquareSRGB.cropping(to: validRegion) ?? inpaintedSquareSRGB
 
-        // Blend ONLY masked pixels (with 3px soft feather) back into full-resolution original image
-        guard let stitched = stitchFeatheredPatch(
+        let baseColorSpace = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        // Convert cleanly from sRGB -> baseColorSpace (e.g. Display P3) via ColorSync while resizing to exact cropW x cropH
+        guard let matchedPatch = resizeAndConvertColorSpace(
+            validInpainted,
+            width: cropW,
+            height: cropH,
+            targetColorSpace: baseColorSpace
+        ) else {
+            throw MagicEraserError.inferenceFailed("Failed to color-match inpainted patch.")
+        }
+
+        // Fast O(N) separable feathered blend restricted to the masked region; unmasked pixels stay bit-exact
+        guard let stitched = stitchFeatheredPatchFast(
             baseImage: image,
-            patchImage: resizedPatch,
+            patchImage: matchedPatch,
             patchMask: croppedMask,
-            cropRect: cropRect
+            cropRect: cropRect,
+            colorSpace: baseColorSpace
         ) else {
             throw MagicEraserError.inferenceFailed("Failed to blend inpainted patch back onto image.")
         }
@@ -335,7 +363,6 @@ public final class MagicEraserEngine: @unchecked Sendable {
         let inputs = model.modelDescription.inputDescriptionsByName
         let outputs = model.modelDescription.outputDescriptionsByName
 
-        // Auto-detect image, mask, and output feature names (supports LaMa 800x800, 1024x1024, anime-lama, etc.)
         let imageKey = inputs["image"] != nil
             ? "image"
             : (inputs.first(where: { $0.value.imageConstraint?.pixelFormatType != kCVPixelFormatType_OneComponent8 })?.key)
@@ -369,9 +396,14 @@ public final class MagicEraserEngine: @unchecked Sendable {
         return entry
     }
 
-    // MARK: - Pixel Buffer & Blending Utilities
+    // MARK: - Aspect-Preserving Square Padded Pixel Buffers
 
-    private func makeBGRAPixelBuffer(from image: CGImage, width: Int, height: Int) -> CVPixelBuffer? {
+    private func makeSquarePaddedBGRAPixelBuffer(
+        from image: CGImage,
+        targetSize: Int,
+        validWidth: Int,
+        validHeight: Int
+    ) -> CVPixelBuffer? {
         var pb: CVPixelBuffer?
         let attrs: [CFString: Any] = [
             kCVPixelBufferCGImageCompatibilityKey: true,
@@ -379,8 +411,8 @@ public final class MagicEraserEngine: @unchecked Sendable {
         ]
         let status = CVPixelBufferCreate(
             kCFAllocatorDefault,
-            width,
-            height,
+            targetSize,
+            targetSize,
             kCVPixelFormatType_32BGRA,
             attrs as CFDictionary,
             &pb
@@ -392,30 +424,60 @@ public final class MagicEraserEngine: @unchecked Sendable {
 
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
         let bpr = CVPixelBufferGetBytesPerRow(buffer)
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
 
         guard let ctx = CGContext(
             data: base,
-            width: width,
-            height: height,
+            width: targetSize,
+            height: targetSize,
             bitsPerComponent: 8,
             bytesPerRow: bpr,
-            space: cs,
+            space: srgb,
             bitmapInfo: bitmapInfo
         ) else {
             return nil
         }
 
-        // Fill neutral white behind transparent areas so LaMa doesn't hallucinate black halos
-        ctx.setFillColor(CGColor(colorSpace: cs, components: [1, 1, 1, 1])!)
-        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        // Fill neutral white behind transparent pixels so LaMa doesn't hallucinate black halos
+        ctx.setFillColor(CGColor(colorSpace: srgb, components: [1, 1, 1, 1])!)
+        ctx.fill(CGRect(x: 0, y: 0, width: targetSize, height: targetSize))
         ctx.interpolationQuality = .high
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        // Draw valid region anchored at top-left in CGContext (bottom-left origin -> y = targetSize - validHeight)
+        let destRect = CGRect(x: 0, y: targetSize - validHeight, width: validWidth, height: validHeight)
+        ctx.draw(image, in: destRect)
+
+        // Edge-clamp replicate padding pixels to right & bottom so FFT convolutions never see artificial hard borders
+        let ptr = base.assumingMemoryBound(to: UInt8.self)
+        if validWidth < targetSize && validWidth > 0 {
+            let lastX = validWidth - 1
+            for y in 0..<validHeight {
+                let row = y * bpr
+                let srcP = row + lastX * 4
+                let b = ptr[srcP], g = ptr[srcP + 1], r = ptr[srcP + 2], a = ptr[srcP + 3]
+                for x in validWidth..<targetSize {
+                    let dstP = row + x * 4
+                    ptr[dstP] = b; ptr[dstP + 1] = g; ptr[dstP + 2] = r; ptr[dstP + 3] = a
+                }
+            }
+        }
+        if validHeight < targetSize && validHeight > 0 {
+            let lastRow = (validHeight - 1) * bpr
+            for y in validHeight..<targetSize {
+                memcpy(ptr.advanced(by: y * bpr), ptr.advanced(by: lastRow), targetSize * 4)
+            }
+        }
+
         return buffer
     }
 
-    private func makeBinaryMaskPixelBuffer(from mask: CGImage, width: Int, height: Int) -> CVPixelBuffer? {
+    private func makeSquarePaddedMaskPixelBuffer(
+        from mask: CGImage,
+        targetSize: Int,
+        validWidth: Int,
+        validHeight: Int
+    ) -> CVPixelBuffer? {
         var pb: CVPixelBuffer?
         let attrs: [CFString: Any] = [
             kCVPixelBufferCGImageCompatibilityKey: true,
@@ -423,8 +485,8 @@ public final class MagicEraserEngine: @unchecked Sendable {
         ]
         let status = CVPixelBufferCreate(
             kCFAllocatorDefault,
-            width,
-            height,
+            targetSize,
+            targetSize,
             kCVPixelFormatType_OneComponent8,
             attrs as CFDictionary,
             &pb
@@ -439,8 +501,8 @@ public final class MagicEraserEngine: @unchecked Sendable {
         let cs = CGColorSpaceCreateDeviceGray()
         guard let ctx = CGContext(
             data: base,
-            width: width,
-            height: height,
+            width: targetSize,
+            height: targetSize,
             bitsPerComponent: 8,
             bytesPerRow: bpr,
             space: cs,
@@ -449,21 +511,26 @@ public final class MagicEraserEngine: @unchecked Sendable {
             return nil
         }
 
+        // Fill 0 (unmasked) across entire square including padding area
+        ctx.setFillColor(gray: 0.0, alpha: 1.0)
+        ctx.fill(CGRect(x: 0, y: 0, width: targetSize, height: targetSize))
         ctx.interpolationQuality = .none
-        ctx.draw(mask, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-        // Strictly binarize (> 16 -> 255, else 0) so LaMa gets crisp mask boundaries
+        let destRect = CGRect(x: 0, y: targetSize - validHeight, width: validWidth, height: validHeight)
+        ctx.draw(mask, in: destRect)
+
+        // Strictly binarize (> 16 -> 255, else 0)
         let ptr = base.assumingMemoryBound(to: UInt8.self)
-        for y in 0..<height {
+        for y in 0..<validHeight {
             let row = y * bpr
-            for x in 0..<width {
+            for x in 0..<validWidth {
                 ptr[row + x] = ptr[row + x] > 16 ? 255 : 0
             }
         }
         return buffer
     }
 
-    private func makeCGImage(fromBGRAPixelBuffer buffer: CVPixelBuffer, colorSpace: CGColorSpace?) -> CGImage? {
+    private func makeSRGBCGImage(fromBGRAPixelBuffer buffer: CVPixelBuffer) -> CGImage? {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
 
@@ -472,7 +539,6 @@ public final class MagicEraserEngine: @unchecked Sendable {
         let srcBPR = CVPixelBufferGetBytesPerRow(buffer)
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
 
-        // Copy tightly packed BGRA bytes into RGBA8
         let src = base.assumingMemoryBound(to: UInt8.self)
         var rgba = [UInt8](repeating: 255, count: w * h * 4)
         for y in 0..<h {
@@ -490,20 +556,23 @@ public final class MagicEraserEngine: @unchecked Sendable {
 
         let data = Data(rgba)
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-        let cs = colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
         return CGImage(
             width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
-            bytesPerRow: w * 4, space: cs, bitmapInfo: bitmapInfo,
+            bytesPerRow: w * 4, space: srgb, bitmapInfo: bitmapInfo,
             provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
         )
     }
 
-    private func stitchFeatheredPatch(
+    // MARK: - Fast O(N) Separable Feathered Stitch (Scoped to Local Mask BBox)
+
+    private func stitchFeatheredPatchFast(
         baseImage: CGImage,
         patchImage: CGImage,
         patchMask: CGImage,
-        cropRect: CGRect
+        cropRect: CGRect,
+        colorSpace: CGColorSpace
     ) -> CGImage? {
         let imgW = baseImage.width
         let imgH = baseImage.height
@@ -512,66 +581,118 @@ public final class MagicEraserEngine: @unchecked Sendable {
         let cropW = Int(cropRect.width)
         let cropH = Int(cropRect.height)
 
-        guard var baseRGBA = extractRGBA8(from: baseImage),
-              let patchRGBA = extractRGBA8(from: patchImage),
+        guard var baseRGBA = extractRGBA8(from: baseImage, colorSpace: colorSpace),
+              let patchRGBA = extractRGBA8(from: patchImage, colorSpace: colorSpace),
               let rawMask = extractGray8(from: patchMask) else {
             return nil
         }
 
-        // Slight 2px dilate + 2-pass 3x3 box feather so painted borders blend seamlessly without hard edges
-        var dilated = [UInt8](repeating: 0, count: cropW * cropH)
+        // Find tight active mask bounds inside crop so dilation/blur only touch painted pixels (+ padding)
+        var mMinX = cropW, mMinY = cropH, mMaxX = -1, mMaxY = -1
         for y in 0..<cropH {
+            let row = y * cropW
             for x in 0..<cropW {
-                var hit: UInt8 = 0
-                let y0 = max(0, y - 2), y1 = min(cropH - 1, y + 2)
-                let x0 = max(0, x - 2), x1 = min(cropW - 1, x + 2)
-                outer: for sy in y0...y1 {
-                    let row = sy * cropW
-                    for sx in x0...x1 {
-                        if rawMask[row + sx] > 16 {
-                            hit = 255
-                            break outer
-                        }
-                    }
+                if rawMask[row + x] > 16 {
+                    if x < mMinX { mMinX = x }
+                    if x > mMaxX { mMaxX = x }
+                    if y < mMinY { mMinY = y }
+                    if y > mMaxY { mMaxY = y }
                 }
-                dilated[y * cropW + x] = hit
+            }
+        }
+        guard mMaxX >= mMinX, mMaxY >= mMinY else { return baseImage }
+
+        // Adaptive dilation & feather radius based on crop resolution (crisp on small images, seamless on 4K)
+        let dilateR = min(max(Int((Double(max(cropW, cropH)) / 420.0).rounded()), 2), 5)
+        let blurR = min(max(dilateR, 2), 5)
+        let halo = dilateR + blurR * 2 + 2
+
+        let rx0 = max(0, mMinX - halo)
+        let ry0 = max(0, mMinY - halo)
+        let rx1 = min(cropW - 1, mMaxX + halo)
+        let ry1 = min(cropH - 1, mMaxY + halo)
+        let rw = rx1 - rx0 + 1
+        let rh = ry1 - ry0 + 1
+
+        // 1. Separable 1D horizontal + vertical dilation: O(rw * rh * dilateR) instead of 2D O(r^2)
+        var dilH = [UInt8](repeating: 0, count: rw * rh)
+        for ly in 0..<rh {
+            let srcRow = (ry0 + ly) * cropW
+            let dstRow = ly * rw
+            var activeCount = 0
+            for dx in 0...min(dilateR, rw - 1) {
+                if rawMask[srcRow + rx0 + dx] > 16 { activeCount += 1 }
+            }
+            for lx in 0..<rw {
+                if activeCount > 0 { dilH[dstRow + lx] = 1 }
+                let remX = lx - dilateR
+                if remX >= 0 && rawMask[srcRow + rx0 + remX] > 16 { activeCount -= 1 }
+                let addX = lx + dilateR + 1
+                if addX < rw && rawMask[srcRow + rx0 + addX] > 16 { activeCount += 1 }
             }
         }
 
-        var feather = dilated.map { Float($0) / 255.0 }
-        var temp = feather
+        var feather = [Float](repeating: 0, count: rw * rh)
+        for lx in 0..<rw {
+            var activeCount = 0
+            for dy in 0...min(dilateR, rh - 1) {
+                if dilH[dy * rw + lx] > 0 { activeCount += 1 }
+            }
+            for ly in 0..<rh {
+                if activeCount > 0 { feather[ly * rw + lx] = 1.0 }
+                let remY = ly - dilateR
+                if remY >= 0 && dilH[remY * rw + lx] > 0 { activeCount -= 1 }
+                let addY = ly + dilateR + 1
+                if addY < rh && dilH[addY * rw + lx] > 0 { activeCount += 1 }
+            }
+        }
+
+        // 2. Two-pass separable 1D box blur (approximates smooth Gaussian feather in O(rw * rh))
+        var tmp = [Float](repeating: 0, count: rw * rh)
+        let win = Float(blurR * 2 + 1)
         for _ in 0..<2 {
-            for y in 0..<cropH {
-                let row = y * cropW
-                for x in 0..<cropW {
-                    var sum: Float = 0
-                    var cnt: Float = 0
-                    for dy in -1...1 {
-                        let sy = y + dy
-                        if sy < 0 || sy >= cropH { continue }
-                        let sRow = sy * cropW
-                        for dx in -1...1 {
-                            let sx = x + dx
-                            if sx < 0 || sx >= cropW { continue }
-                            sum += feather[sRow + sx]
-                            cnt += 1
-                        }
-                    }
-                    temp[row + x] = sum / max(cnt, 1)
+            // Horizontal pass
+            for ly in 0..<rh {
+                let row = ly * rw
+                var sum: Float = 0
+                for k in -blurR...blurR {
+                    let sx = min(max(k, 0), rw - 1)
+                    sum += feather[row + sx]
+                }
+                for lx in 0..<rw {
+                    tmp[row + lx] = sum / win
+                    let remX = min(max(lx - blurR, 0), rw - 1)
+                    let addX = min(max(lx + blurR + 1, 0), rw - 1)
+                    sum += feather[row + addX] - feather[row + remX]
                 }
             }
-            feather = temp
+            // Vertical pass
+            for lx in 0..<rw {
+                var sum: Float = 0
+                for k in -blurR...blurR {
+                    let sy = min(max(k, 0), rh - 1)
+                    sum += tmp[sy * rw + lx]
+                }
+                for ly in 0..<rh {
+                    feather[ly * rw + lx] = sum / win
+                    let remY = min(max(ly - blurR, 0), rh - 1)
+                    let addY = min(max(ly + blurR + 1, 0), rh - 1)
+                    sum += tmp[addY * rw + lx] - tmp[remY * rw + lx]
+                }
+            }
         }
 
-        // Composite patch onto baseImage only where feather > 0; preserve original alpha strictly
-        for py in 0..<cropH {
+        // 3. Composite ONLY inside local masked bbox; preserve original alpha strictly
+        for ly in 0..<rh {
+            let py = ry0 + ly
             let by = cropY + py
             if by < 0 || by >= imgH { continue }
-            for px in 0..<cropW {
+            for lx in 0..<rw {
+                let m = feather[ly * rw + lx]
+                if m <= 0.002 { continue }
+                let px = rx0 + lx
                 let bx = cropX + px
                 if bx < 0 || bx >= imgW { continue }
-                let m = feather[py * cropW + px]
-                if m <= 0.001 { continue }
 
                 let bp = (by * imgW + bx) * 4
                 let pp = (py * cropW + px) * 4
@@ -580,7 +701,6 @@ public final class MagicEraserEngine: @unchecked Sendable {
 
                 let invM = 1.0 - m
                 let aScale = Float(origA) / 255.0
-                // Premultiplied blend matching origA
                 let pr = Float(patchRGBA[pp]) * aScale
                 let pg = Float(patchRGBA[pp + 1]) * aScale
                 let pb = Float(patchRGBA[pp + 2]) * aScale
@@ -593,26 +713,24 @@ public final class MagicEraserEngine: @unchecked Sendable {
 
         let data = Data(baseRGBA)
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-        let cs = baseImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
         return CGImage(
             width: imgW, height: imgH, bitsPerComponent: 8, bitsPerPixel: 32,
-            bytesPerRow: imgW * 4, space: cs, bitmapInfo: bitmapInfo,
+            bytesPerRow: imgW * 4, space: colorSpace, bitmapInfo: bitmapInfo,
             provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
         )
     }
 
-    private func extractRGBA8(from image: CGImage) -> [UInt8]? {
+    private func extractRGBA8(from image: CGImage, colorSpace: CGColorSpace) -> [UInt8]? {
         let w = image.width
         let h = image.height
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
-        let cs = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
         let ok = bytes.withUnsafeMutableBytes { ptr -> Bool in
             guard let base = ptr.baseAddress,
                   let ctx = CGContext(
                       data: base, width: w, height: h, bitsPerComponent: 8,
-                      bytesPerRow: w * 4, space: cs, bitmapInfo: bitmapInfo
+                      bytesPerRow: w * 4, space: colorSpace, bitmapInfo: bitmapInfo
                   ) else { return false }
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
@@ -648,11 +766,10 @@ public final class MagicEraserEngine: @unchecked Sendable {
         return ctx.makeImage()
     }
 
-    private func resizeRGBA(_ image: CGImage, width: Int, height: Int, colorSpace: CGColorSpace?) -> CGImage? {
-        let cs = colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private func resizeAndConvertColorSpace(_ image: CGImage, width: Int, height: Int, targetColorSpace: CGColorSpace) -> CGImage? {
         guard let ctx = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8,
-            bytesPerRow: width * 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            bytesPerRow: width * 4, space: targetColorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         ctx.interpolationQuality = .high
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
@@ -686,7 +803,7 @@ private final class ModelFileDownloadDelegate: NSObject, URLSessionDownloadDeleg
 
                 var req = URLRequest(url: url)
                 req.timeoutInterval = 30
-                req.setValue("LoopView/1.8.0 (macOS CoreML)", forHTTPHeaderField: "User-Agent")
+                req.setValue("LoopView/1.9.0 (macOS CoreML)", forHTTPHeaderField: "User-Agent")
                 let task = session.downloadTask(with: req)
                 task.resume()
             }
@@ -780,16 +897,37 @@ public final class MagicEraserModelManager: ObservableObject {
         modelsDirectory.appendingPathComponent(MagicEraserCatalog.defaultCompiledName, isDirectory: true)
     }
 
-    /// Scans `modelsDirectory` for an existing compiled `.mlmodelc` or raw `.mlpackage` (auto-compiling if needed).
+    /// Scans `modelsDirectory` without ever interrupting an in-flight download or compile.
     public func refreshStatus() {
+        if status.isBusy { return }
         let fm = FileManager.default
+
         if fm.fileExists(atPath: defaultCompiledURL.path) {
             activeCompiledModelURL = defaultCompiledURL
-            status = .ready(modelName: MagicEraserCatalog.defaultModelDisplayName, inputSize: 800)
-            Task.detached(priority: .utility) { [engine, compiled = defaultCompiledURL] in
-                if let info = try? engine.inspectAndLoadModel(at: compiled) {
+            if !status.isReady {
+                status = .ready(modelName: MagicEraserCatalog.defaultModelDisplayName, inputSize: 800)
+            }
+            let compiled = defaultCompiledURL
+            let engineRef = self.engine
+            Task.detached(priority: .utility) { [weak self] in
+                do {
+                    let info = try engineRef.inspectAndLoadModel(at: compiled)
                     await MainActor.run {
+                        guard let self, !self.status.isBusy else { return }
+                        self.activeCompiledModelURL = compiled
                         self.status = .ready(modelName: MagicEraserCatalog.defaultModelDisplayName, inputSize: info.inputSize)
+                    }
+                } catch {
+                    // Corrupted compiled bundle -> recompile cleanly from .mlpackage if available
+                    await MainActor.run {
+                        guard let self else { return }
+                        try? FileManager.default.removeItem(at: compiled)
+                        self.activeCompiledModelURL = nil
+                        if FileManager.default.fileExists(atPath: self.defaultPackageURL.path) {
+                            self.compileExistingPackage(at: self.defaultPackageURL, displayName: MagicEraserCatalog.defaultModelDisplayName)
+                        } else {
+                            self.status = .failed(error.localizedDescription)
+                        }
                     }
                 }
             }
@@ -797,12 +935,10 @@ public final class MagicEraserModelManager: ObservableObject {
         }
 
         if fm.fileExists(atPath: defaultPackageURL.path) {
-            // Package already present on disk (e.g. pre-installed or freshly downloaded) -> compile once cleanly
             compileExistingPackage(at: defaultPackageURL, displayName: MagicEraserCatalog.defaultModelDisplayName)
             return
         }
 
-        // Check for any custom imported .mlmodelc
         if let entries = try? fm.contentsOfDirectory(at: modelsDirectory, includingPropertiesForKeys: nil),
            let customCompiled = entries.first(where: { $0.pathExtension.lowercased() == "mlmodelc" }) {
             activeCompiledModelURL = customCompiled
@@ -815,18 +951,47 @@ public final class MagicEraserModelManager: ObservableObject {
         status = .notInstalled
     }
 
+    /// Guarantees a valid compiled `.mlmodelc` URL (compiling on-the-fly from `.mlpackage` if needed).
+    public func ensureCompiledModelURL() async throws -> URL {
+        if let active = activeCompiledModelURL, FileManager.default.fileExists(atPath: active.path) {
+            return active
+        }
+        if FileManager.default.fileExists(atPath: defaultCompiledURL.path) {
+            activeCompiledModelURL = defaultCompiledURL
+            return defaultCompiledURL
+        }
+        if FileManager.default.fileExists(atPath: defaultPackageURL.path) {
+            status = .compiling
+            let pkg = defaultPackageURL
+            let dest = defaultCompiledURL
+            let engineRef = self.engine
+            let inputSize = try await Task.detached(priority: .userInitiated) {
+                let tempCompiled = try MLModel.compileModel(at: pkg)
+                let fm = FileManager.default
+                if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+                try fm.moveItem(at: tempCompiled, to: dest)
+                return try engineRef.inspectAndLoadModel(at: dest).inputSize
+            }.value
+            activeCompiledModelURL = dest
+            status = .ready(modelName: MagicEraserCatalog.defaultModelDisplayName, inputSize: inputSize)
+            return dest
+        }
+        throw MagicEraserError.modelNotInstalled
+    }
+
     public func downloadDefaultModel() {
         guard !status.isBusy else { return }
         activeTask?.cancel()
 
         let targetPkg = defaultPackageURL
         let targetCompiled = defaultCompiledURL
+        let modelsDir = modelsDirectory
         let stagingDir = modelsDirectory.appendingPathComponent(".staging_\(UUID().uuidString)", isDirectory: true)
         let engineRef = self.engine
 
         status = .downloading(progress: 0.0, fileName: "Manifest.json")
 
-        activeTask = Task {
+        activeTask = Task { [weak self] in
             defer { try? FileManager.default.removeItem(at: stagingDir) }
             do {
                 let totalBytes = Double(MagicEraserCatalog.totalExpectedBytes)
@@ -845,10 +1010,11 @@ public final class MagicEraserModelManager: ObservableObject {
                         try Task.checkCancellation()
                         guard let remoteURL = URL(string: "\(baseURL)/\(spec.relativePath)") else { continue }
                         do {
-                            let delegate = ModelFileDownloadDelegate(destinationURL: fileDest) { [weak self] written in
+                            let managerRef = self
+                            let delegate = ModelFileDownloadDelegate(destinationURL: fileDest) { written in
                                 let frac = min(max(Double(baseOffset + written) / max(totalBytes, 1.0), 0.0), 0.99)
-                                Task { @MainActor in
-                                    self?.status = .downloading(progress: frac, fileName: shortName)
+                                Task { @MainActor [weak managerRef] in
+                                    managerRef?.status = .downloading(progress: frac, fileName: shortName)
                                 }
                             }
                             _ = try await delegate.download(from: remoteURL)
@@ -870,18 +1036,18 @@ public final class MagicEraserModelManager: ObservableObject {
                     }
                     completedBytes += spec.expectedBytes
                     let frac = min(Double(completedBytes) / max(totalBytes, 1.0), 1.0)
-                    status = .downloading(progress: frac, fileName: shortName)
+                    self?.status = .downloading(progress: frac, fileName: shortName)
                 }
 
                 try Task.checkCancellation()
                 let fm = FileManager.default
-                try fm.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)
+                try fm.createDirectory(at: modelsDir, withIntermediateDirectories: true)
                 if fm.fileExists(atPath: targetPkg.path) {
                     try fm.removeItem(at: targetPkg)
                 }
                 try fm.moveItem(at: stagingDir, to: targetPkg)
 
-                status = .compiling
+                self?.status = .compiling
                 let inputSize = try await Task.detached(priority: .userInitiated) {
                     let compiledTemp = try MLModel.compileModel(at: targetPkg)
                     let fm = FileManager.default
@@ -889,24 +1055,27 @@ public final class MagicEraserModelManager: ObservableObject {
                         try fm.removeItem(at: targetCompiled)
                     }
                     try fm.moveItem(at: compiledTemp, to: targetCompiled)
+                    engineRef.unloadCachedModel()
                     let info = try engineRef.inspectAndLoadModel(at: targetCompiled)
                     return info.inputSize
                 }.value
 
-                activeCompiledModelURL = targetCompiled
-                status = .ready(modelName: MagicEraserCatalog.defaultModelDisplayName, inputSize: inputSize)
+                self?.activeCompiledModelURL = targetCompiled
+                self?.status = .ready(modelName: MagicEraserCatalog.defaultModelDisplayName, inputSize: inputSize)
             } catch is CancellationError {
-                refreshStatus()
+                self?.status = .notInstalled
+                self?.refreshStatus()
             } catch {
-                status = .failed(error.localizedDescription)
+                self?.status = .failed(error.localizedDescription)
             }
-            activeTask = nil
+            self?.activeTask = nil
         }
     }
 
     public func cancelDownload() {
         activeTask?.cancel()
         activeTask = nil
+        status = .notInstalled
         refreshStatus()
     }
 
@@ -920,7 +1089,7 @@ public final class MagicEraserModelManager: ObservableObject {
         let engineRef = self.engine
         let displayName = sourceURL.deletingPathExtension().lastPathComponent
 
-        activeTask = Task {
+        activeTask = Task { [weak self] in
             do {
                 let (compiledDest, inputSize) = try await Task.detached(priority: .userInitiated) {
                     let fm = FileManager.default
@@ -944,12 +1113,12 @@ public final class MagicEraserModelManager: ObservableObject {
                     return (destCompiled, info.inputSize)
                 }.value
 
-                activeCompiledModelURL = compiledDest
-                status = .ready(modelName: displayName, inputSize: inputSize)
+                self?.activeCompiledModelURL = compiledDest
+                self?.status = .ready(modelName: displayName, inputSize: inputSize)
             } catch {
-                status = .failed(error.localizedDescription)
+                self?.status = .failed(error.localizedDescription)
             }
-            activeTask = nil
+            self?.activeTask = nil
         }
     }
 
@@ -974,7 +1143,7 @@ public final class MagicEraserModelManager: ObservableObject {
         let destCompiled = defaultCompiledURL
         let engineRef = self.engine
         activeTask?.cancel()
-        activeTask = Task {
+        activeTask = Task { [weak self] in
             do {
                 let inputSize = try await Task.detached(priority: .userInitiated) {
                     let tempCompiled = try MLModel.compileModel(at: packageURL)
@@ -983,15 +1152,16 @@ public final class MagicEraserModelManager: ObservableObject {
                         try fm.removeItem(at: destCompiled)
                     }
                     try fm.moveItem(at: tempCompiled, to: destCompiled)
+                    engineRef.unloadCachedModel()
                     let info = try engineRef.inspectAndLoadModel(at: destCompiled)
                     return info.inputSize
                 }.value
-                activeCompiledModelURL = destCompiled
-                status = .ready(modelName: displayName, inputSize: inputSize)
+                self?.activeCompiledModelURL = destCompiled
+                self?.status = .ready(modelName: displayName, inputSize: inputSize)
             } catch {
-                status = .failed(error.localizedDescription)
+                self?.status = .failed(error.localizedDescription)
             }
-            activeTask = nil
+            self?.activeTask = nil
         }
     }
 

@@ -428,6 +428,10 @@ public final class AppStore: ObservableObject {
     public func openRetouchSheet(for item: MediaItem? = nil) {
         guard let target = item ?? inspectedMediaItem ?? activeItem ?? filteredItems.first else { return }
         retouchTargetItem = target
+        // Open independent resizable native macOS Retouch Studio window (skip GUI window creation in headless unit tests)
+        if NSApp != nil && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            RetouchStudioWindowController.shared.open(store: self, item: target)
+        }
     }
 
     public func openBatchExportSheet(applyRetouch: Bool = false) {
@@ -2374,26 +2378,39 @@ public final class AppStore: ObservableObject {
         recipe: RetouchRecipe? = nil,
         to destinationURL: URL? = nil
     ) {
-        let targetURL = destinationURL ?? editService.suggestedEditedCopyURL(for: sourceItem, suffix: "_retouched")
-        let finalImage: CGImage
-        if let recipe, !recipe.isIdentity {
-            finalImage = retouchEngine.apply(recipe: recipe, to: cgImage)
-        } else {
-            finalImage = cgImage
-        }
-        let format = ImageEditService.inferFormat(from: targetURL)
         Task {
-            do {
-                try editService.saveImage(finalImage, to: targetURL, format: format, quality: 0.94)
-                showToast(l10n.t("toast.savedCopy", targetURL.lastPathComponent))
-                if let folder = currentContainerURL,
-                   !isArchiveContainer,
-                   targetURL.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
-                    openFolder(folder, selectFileURL: targetURL)
+            await saveRetouchedCGImageAsync(cgImage, sourceItem: sourceItem, recipe: recipe, to: destinationURL)
+        }
+    }
+
+    public func saveRetouchedCGImageAsync(
+        _ cgImage: CGImage,
+        sourceItem: MediaItem,
+        recipe: RetouchRecipe? = nil,
+        to destinationURL: URL? = nil
+    ) async {
+        let targetURL = destinationURL ?? editService.suggestedEditedCopyURL(for: sourceItem, suffix: "_retouched")
+        let format = ImageEditService.inferFormat(from: targetURL)
+        let engine = retouchEngine
+        let editSvc = editService
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                let finalImage: CGImage
+                if let recipe, !recipe.isIdentity {
+                    finalImage = engine.apply(recipe: recipe, to: cgImage)
+                } else {
+                    finalImage = cgImage
                 }
-            } catch {
-                showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+                try editSvc.saveImage(finalImage, to: targetURL, format: format, quality: 0.94)
+            }.value
+            showToast(l10n.t("toast.savedCopy", targetURL.lastPathComponent))
+            if let folder = currentContainerURL,
+               !isArchiveContainer,
+               targetURL.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
+                openFolder(folder, selectFileURL: targetURL)
             }
+        } catch {
+            showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
         }
     }
 
@@ -2402,23 +2419,31 @@ public final class AppStore: ObservableObject {
         recipe: RetouchRecipe,
         to destinationURL: URL? = nil
     ) {
-        let targetURL = destinationURL ?? editService.suggestedEditedCopyURL(for: item, suffix: "_retouched")
         Task {
-            do {
-                let saved = try await editService.saveRetouchedCopy(
-                    source: item.source,
-                    recipe: recipe,
-                    destinationURL: targetURL
-                )
-                showToast(l10n.t("toast.savedCopy", saved.lastPathComponent))
-                if let folder = currentContainerURL,
-                   !isArchiveContainer,
-                   saved.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
-                    openFolder(folder, selectFileURL: saved)
-                }
-            } catch {
-                showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+            await saveRetouchedCopyAsync(of: item, recipe: recipe, to: destinationURL)
+        }
+    }
+
+    public func saveRetouchedCopyAsync(
+        of item: MediaItem,
+        recipe: RetouchRecipe,
+        to destinationURL: URL? = nil
+    ) async {
+        let targetURL = destinationURL ?? editService.suggestedEditedCopyURL(for: item, suffix: "_retouched")
+        do {
+            let saved = try await editService.saveRetouchedCopy(
+                source: item.source,
+                recipe: recipe,
+                destinationURL: targetURL
+            )
+            showToast(l10n.t("toast.savedCopy", saved.lastPathComponent))
+            if let folder = currentContainerURL,
+               !isArchiveContainer,
+               saved.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
+                openFolder(folder, selectFileURL: saved)
             }
+        } catch {
+            showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
         }
     }
 

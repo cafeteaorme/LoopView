@@ -594,5 +594,13 @@
   "tip.retouch.eraser.saveErasedOnly": "色調補正やサインを付けず、消去した状態だけを別名保存します",
   "tip.retouch.done": "現在の仕上げ設定を保持したままスタジオを閉じます（一括書き出しで利用可）",
   "tip.retouch.batchExport": "現在の仕上げ・サイン設定をオンにした状態で一括書き出しを開きます",
-  "tip.retouch.saveCopy": "消去・色調補正・サインをすべて適用したフル解像度コピーを保存します"
+  "tip.retouch.saveCopy": "消去・色調補正・サインをすべて適用したフル解像度コピーを保存します",
+  "retouch.zoom.in": "拡大",
+  "retouch.zoom.out": "縮小",
+  "tip.retouch.zoomIn": "仕上げキャンバスを拡大して細部を塗ったり確認したりします（⌘+）",
+  "tip.retouch.zoomOut": "仕上げキャンバスを縮小します（⌘-）",
+  "tip.retouch.zoom100": "等倍ピクセル表示（100%）に切り替えます（⌘1）",
+  "tip.retouch.zoomFit": "画像全体を仕上げ画面に収めます（⌘0）",
+  "tip.retouch.zoomHint": "ピンチやホイールで拡大縮小（25%–800%）、Space+ドラッグや2本指スクロールで移動",
+  "tip.retouch.eraser.redoErase": "取り消した AI 消去をやり直します（⌘⇧Z）"
 }

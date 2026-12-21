@@ -113,7 +113,7 @@ public struct CropAndSaveSheet: View {
                                 )
                         }
                         .buttonStyle(.plain)
-                        .help(l10n.t("tip.crop.aspect"))
+                        .studioTooltip(l10n.t("tip.crop.aspect"))
                     }
                 }
 
@@ -123,7 +123,7 @@ public struct CropAndSaveSheet: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help(l10n.t("tip.crop.reset"))
+                .studioTooltip(l10n.t("tip.crop.reset"))
 
                 Spacer()
 
@@ -142,7 +142,7 @@ public struct CropAndSaveSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(previewImage == nil || isSaving)
-                .help(l10n.t("tip.crop.saveAs"))
+                .studioTooltip(l10n.t("tip.crop.saveAs"))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -523,7 +523,7 @@ public struct BatchExportSheet: View {
                         Button(l10n.t("export.chooseFolder")) {
                             chooseDestinationFolder()
                         }
-                        .help(l10n.t("tip.export.chooseFolder"))
+                        .studioTooltip(l10n.t("tip.export.chooseFolder"))
                     }
                 }
             }
@@ -567,7 +567,7 @@ public struct BatchExportSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(activeTargetItems.isEmpty || isExporting)
-                .help(l10n.t("tip.export.start"))
+                .studioTooltip(l10n.t("tip.export.start"))
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)

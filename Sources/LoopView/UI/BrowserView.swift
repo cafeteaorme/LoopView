@@ -201,7 +201,7 @@ public struct BrowserView: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(StudioTheme.accentCyan)
-                    .help(l10n.t("tip.browser.resetFilters"))
+                    .studioTooltip(l10n.t("tip.browser.resetFilters"))
                 }
             }
 
@@ -222,7 +222,7 @@ public struct BrowserView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .help(l10n.t("tip.browser.clearSearch"))
+                    .studioTooltip(l10n.t("tip.browser.clearSearch"))
                 }
             }
             .padding(.horizontal, 8)
@@ -291,7 +291,7 @@ public struct BrowserView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(l10n.t("tip.browser.minRating", star))
+                        .studioTooltip(l10n.t("tip.browser.minRating", star))
                     }
                     Spacer()
                 }
@@ -337,7 +337,7 @@ public struct BrowserView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(l10n.t(colorFilter.localizationKey))
+                        .studioTooltip(l10n.t(colorFilter.localizationKey))
                     }
                     Spacer(minLength: 0)
                 }
@@ -438,7 +438,7 @@ public struct BrowserView: View {
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(.plain)
-                .help(l10n.t("browser.favorites.add"))
+                .studioTooltip(l10n.t("browser.favorites.add"))
             }
 
             if store.settings.favoriteFolders.isEmpty {
@@ -485,7 +485,7 @@ public struct BrowserView: View {
                             .buttonStyle(.plain)
                             .disabled(store.selectedItems.isEmpty || store.isArchiveContainer)
                             .opacity((store.selectedItems.isEmpty || store.isArchiveContainer) ? 0.55 : 1.0)
-                            .help(folder.path)
+                            .studioTooltip(folder.path)
                             .contextMenu {
                                 Button(l10n.t("browser.favorites.remove"), role: .destructive) {
                                     store.removeFavoriteFolder(folder)
@@ -559,7 +559,7 @@ public struct BrowserView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(path)
+                        .studioTooltip(path)
                         .contextMenu {
                             Button(l10n.t("browser.favorites.remove"), role: .destructive) {
                                 store.removeRecentContainer(path)
@@ -589,7 +589,7 @@ public struct BrowserView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(path)
+                        .studioTooltip(path)
                         .contextMenu {
                             Button(l10n.t("browser.favorites.remove"), role: .destructive) {
                                 store.updateSettings { s in
@@ -736,7 +736,7 @@ public struct BrowserView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(l10n.t(layoutMode.localizationKey))
+                        .studioTooltip(l10n.t(layoutMode.localizationKey))
                     }
                 }
                 .padding(2)
@@ -811,7 +811,7 @@ public struct BrowserView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help(l10n.t("tip.browser.sortOrder"))
+            .studioTooltip(l10n.t("tip.browser.sortOrder"))
 
             // Enter Full-Window Lightbox Preview Mode
             StudioIconButton(
@@ -1174,7 +1174,7 @@ private struct CanvasDropDockView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(l10n.t("browser.dock.toggle"))
+                .studioTooltip(l10n.t("browser.dock.toggle"))
 
                 if !isExpanded {
                     Text(l10n.t("browser.dock.dropHint"))
@@ -1209,7 +1209,7 @@ private struct CanvasDropDockView: View {
                         )
                     }
                     .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
-                    .help(l10n.t("tip.browser.dockAddSelected"))
+                    .studioTooltip(l10n.t("tip.browser.dockAddSelected"))
                 }
 
                 if !store.board.items.isEmpty {
@@ -1223,7 +1223,7 @@ private struct CanvasDropDockView: View {
                             .frame(height: 23)
                     }
                     .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
-                    .help(l10n.t("tip.canvas.clearCanvas"))
+                    .studioTooltip(l10n.t("tip.canvas.clearCanvas"))
                 }
 
                 Button {
@@ -1253,7 +1253,7 @@ private struct CanvasDropDockView: View {
                     )
                 }
                 .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
-                .help(l10n.t("tip.browser.dockOpenCanvas"))
+                .studioTooltip(l10n.t("tip.browser.dockOpenCanvas"))
             }
             .padding(.horizontal, 12)
             .frame(height: 38)
@@ -1300,7 +1300,7 @@ private struct CanvasDropDockView: View {
                                         RoundedRectangle(cornerRadius: 5, style: .continuous)
                                             .strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1)
                                     )
-                                    .help(cItem.displayName)
+                                    .studioTooltip(cItem.displayName)
                                 }
                             }
                             .padding(.horizontal, 12)

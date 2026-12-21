@@ -723,6 +723,46 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
         pan = clampedPan(pan, forZoom: zoomMultiplier)
     }
 
+    // MARK: - Smart Double-Click Routing (v1.9.0)
+
+    public enum DoubleClickPreviewAction: Equatable, Sendable {
+        case resetToFit
+        case enterQuickPreview
+        case expandWorkspace
+    }
+
+    /// Pure decision helper:
+    /// - If zoomed in (`!isFitted`), double-click smoothly resets back to Fit.
+    /// - Otherwise, in Browser split preview -> enters Quick Preview; in Quick Preview -> expands full Workspace.
+    public nonisolated static func resolveDoubleClickAction(
+        isPreviewLightbox: Bool,
+        isZoomedIn: Bool
+    ) -> DoubleClickPreviewAction {
+        if isZoomedIn {
+            return .resetToFit
+        }
+        return isPreviewLightbox ? .expandWorkspace : .enterQuickPreview
+    }
+
+    private func handleSmartDoubleClick(at viewPoint: CGPoint) {
+        let action = Self.resolveDoubleClickAction(
+            isPreviewLightbox: isPreviewLightbox,
+            isZoomedIn: !isFitted
+        )
+        switch action {
+        case .resetToFit:
+            animateTransform(toZoom: 1.0, toPan: .zero, toRotation: 0.0, animated: true)
+        case .enterQuickPreview:
+            if let store, let item = currentItem ?? store.activeItem {
+                store.enterPreviewMode(for: item, origin: .browserGrid)
+            } else {
+                toggle100PercentOrFit(at: viewPoint)
+            }
+        case .expandWorkspace:
+            store?.expandPreviewToWorkspace()
+        }
+    }
+
     private func toggle100PercentOrFit(at viewPoint: CGPoint, deferZoomSync: Bool = false) {
         let effectiveZoom = transformAnimation?.targetZoom ?? zoomMultiplier
         let currentRot = transformAnimation?.targetRotation ?? previewRotationDegrees
@@ -1088,7 +1128,7 @@ public final class SingleImageNSView: NSView, NSDraggingSource {
             dragOutStartEvent = nil
             didStartDragSession = false
             if event.clickCount % 2 == 0 {
-                toggle100PercentOrFit(at: pt)
+                handleSmartDoubleClick(at: pt)
             }
             return
         }

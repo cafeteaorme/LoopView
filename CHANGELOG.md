@@ -2,6 +2,24 @@
 
 All notable changes to **LoopView** are documented in this file.
 
+## [1.9.0] - 2026-12-22
+
+### Added & Improved
+- **200ms Native Floating Studio Tooltips (`StudioTooltip.swift`)**:
+  - Replaced all 74 macOS `.help()` tooltips (~1000ms system delay) with a custom non-activating `NSPanel` floating bubble (`StudioTooltipManager`, `.studioTooltip(...)`) that appears in **200ms** (60ms smooth handoff between adjacent controls), automatically parses keyboard shortcuts into crisp keycap pills, clamps safely inside screen edges (never clipped by ScrollViews or Toolbars), and dismisses immediately on click/scroll/exit.
+- **Independent Resizable Retouch Studio Window (`RetouchStudioWindowController`)**:
+  - Upgraded Retouch Studio from a fixed-size SwiftUI sheet to a native resizable macOS window with full resize edges, green fullscreen/maximize support, persistent window frame memory (`LoopViewRetouchStudioWindow`), and window-scoped zero-beep shortcuts (`⌘Z` / `⌘⇧Z`, `[` / `]`, `⌘+` / `⌘-`, `⌘0`, `⌘1`, `Space`, `Esc`).
+- **Zoomable & Pannable Native AppKit Retouch Stage (`RetouchStageNSView`)**:
+  - Built a unified native AppKit canvas supporting **25%–800% cursor-anchored zoom** (trackpad pinch, mouse wheel, `⌘+`/`⌘-`, floating zoom pill) and smooth panning (`Space+drag`, middle-drag, or two-finger scroll) across **Tone Split Curtain, Signature Drag/Resize, and Magic Eraser Brush Painting**.
+- **Smart Double-Click Preview Routing (`SingleImageNSView`)**:
+  - Double-clicking an image in **Browser split preview** smoothly enters **Instant Quick Preview**; double-clicking an image in **Quick Preview** expands into the **full Studio Workspace** (if currently zoomed in, double-click smoothly resets to Fit first; `Space` and toolbar buttons remain dedicated to `100% <-> Fit`).
+
+### Fixed (Comprehensive Bug Audit)
+- **Magic Eraser Display P3 Color Shift & Seam Fix (`MagicEraserEngine`)**: Fixed sRGB LaMa output being mislabeled with Display P3 color profiles (which caused visible tinted patches on wide-gamut images); output is now strictly tagged sRGB and ColorSync-matched back into the source image's exact color space.
+- **Magic Eraser Aspect-Ratio Distortion & Edge Feather Performance**: Added 1:1 square edge-clamped padding for non-square / near-edge crops (eliminating aspect distortion) and replaced O(N·r²) 2D loops with local-bbox O(N) separable dilation + 2-pass feathering (~20x faster).
+- **Magic Eraser Brush Flicker, Coordinate Drift & Stale Closure Fix**: Replaced the SwiftUI-overlaid `beginTransparencyLayer` brush view with an offscreen-rasterized uniform-alpha bitmap overlay inside `RetouchStageNSView`, fixing stroke flicker, right-click mask erasing, zoom alignment, and SwiftUI binding races.
+- **Magic Eraser Model Readiness, Redo History & Non-Blocking Save**: Guarded `refreshStatus()` against interrupting in-flight downloads/compiles, added `ensureCompiledModelURL()`, added full-res Erase Redo stack, moved final save encoding off the main thread, and eliminated the last Swift 6 concurrency compiler warning (`0 errors, 0 warnings`).
+
 ## [1.8.1] - 2026-12-22
 
 ### Improved

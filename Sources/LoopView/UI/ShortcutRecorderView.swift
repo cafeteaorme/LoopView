@@ -110,7 +110,7 @@ public struct ShortcutRecorderRow: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    .help(l10n.t("settings.shortcuts.clickToRecord"))
+                    .studioTooltip(l10n.t("settings.shortcuts.clickToRecord"))
 
                     if isRecording {
                         ShortcutKeyCaptureRepresentable(
@@ -138,7 +138,7 @@ public struct ShortcutRecorderRow: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!shortcutManager.isCustomized(action))
-                .help(l10n.t("settings.shortcuts.resetOne"))
+                .studioTooltip(l10n.t("settings.shortcuts.resetOne"))
             }
 
             if let conflictText {

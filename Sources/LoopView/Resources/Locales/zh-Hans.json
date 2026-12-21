@@ -594,5 +594,13 @@
   "tip.retouch.eraser.saveErasedOnly": "仅保存 AI 消除后的原色图像，不附加 8 项调色和签名水印",
   "tip.retouch.done": "关闭精修工作台，并保留当前精修与签名配方以便随时用于批量导出",
   "tip.retouch.batchExport": "直接打开批量导出并自动勾选「套用当前精修方案」，一键批处理多张图",
-  "tip.retouch.saveCopy": "将当前全分辨率图像连同魔法消除、调色与签名另存为新副本（绝不改动原图）"
+  "tip.retouch.saveCopy": "将当前全分辨率图像连同魔法消除、调色与签名另存为新副本（绝不改动原图）",
+  "retouch.zoom.in": "放大",
+  "retouch.zoom.out": "缩小",
+  "tip.retouch.zoomIn": "放大精修画布以便精细涂抹橡皮擦或检查像素细节（⌘+）",
+  "tip.retouch.zoomOut": "缩小精修画布视图（⌘-）",
+  "tip.retouch.zoom100": "按原始像素大小显示（100%）（⌘1）",
+  "tip.retouch.zoomFit": "缩放画布使整张图片完整适应精修窗口（⌘0）",
+  "tip.retouch.zoomHint": "支持滚轮/双指捏合缩放（25%–800%），按住空格+拖动或双指滚动平移画面",
+  "tip.retouch.eraser.redoErase": "重做刚才撤销的 AI 消除结果（⌘⇧Z）"
 }

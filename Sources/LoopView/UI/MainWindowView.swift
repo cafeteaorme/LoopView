@@ -103,10 +103,6 @@ public struct MainWindowView: View {
             CropAndSaveSheet(store: store, item: item)
                 .preferredColorScheme(resolvedColorScheme)
         }
-        .sheet(item: $store.retouchTargetItem) { item in
-            RetouchStudioSheet(store: store, item: item)
-                .preferredColorScheme(resolvedColorScheme)
-        }
         .sheet(isPresented: $store.showBatchExportSheet) {
             BatchExportSheet(store: store)
                 .preferredColorScheme(resolvedColorScheme)
@@ -261,7 +257,7 @@ public struct MainWindowView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(l10n.t("tip.mode.\(mode.rawValue)"))
+                    .studioTooltip(l10n.t("tip.mode.\(mode.rawValue)"))
 
                     if mode == .canvas {
                         modeButton
@@ -382,7 +378,7 @@ public struct MainWindowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(l10n.t("toolbar.updates"))
+            .studioTooltip(l10n.t("toolbar.updates"))
         case .available(let release):
             Button {
                 store.showAboutUpdateSheet = true
@@ -408,7 +404,7 @@ public struct MainWindowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(l10n.t("toolbar.updates"))
+            .studioTooltip(l10n.t("toolbar.updates"))
         default:
             EmptyView()
         }
@@ -446,7 +442,7 @@ public struct MainWindowView: View {
             return event
         }
 
-        if store.showSettingsSheet || store.cropTargetItem != nil || store.retouchTargetItem != nil || store.showBatchExportSheet
+        if store.showSettingsSheet || store.cropTargetItem != nil || store.showBatchExportSheet
             || store.showHelpGuideSheet || store.showAboutUpdateSheet || store.pendingLargeFolderAlert != nil {
             return event
         }
@@ -854,7 +850,7 @@ private struct StudioHUDToastOverlay: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(l10n.t("common.close"))
+                    .studioTooltip(l10n.t("common.close"))
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)

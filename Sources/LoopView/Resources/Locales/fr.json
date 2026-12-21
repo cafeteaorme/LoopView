@@ -594,5 +594,13 @@
   "tip.retouch.eraser.saveErasedOnly": "Enregistrer uniquement le résultat effacé sans retouche ni signature",
   "tip.retouch.done": "Fermer en conservant la recette active pour l'export en lot",
   "tip.retouch.batchExport": "Ouvrir l'export en lot avec cette recette pré-activée",
-  "tip.retouch.saveCopy": "Enregistrer une copie pleine résolution avec effacement, tons et signature"
+  "tip.retouch.saveCopy": "Enregistrer une copie pleine résolution avec effacement, tons et signature",
+  "retouch.zoom.in": "Zoom avant",
+  "retouch.zoom.out": "Zoom arrière",
+  "tip.retouch.zoomIn": "Zoomer sur le canevas pour peindre avec précision (⌘+)",
+  "tip.retouch.zoomOut": "Dézoomer le canevas de retouche (⌘-)",
+  "tip.retouch.zoom100": "Afficher en pixels réels (100%) (⌘1)",
+  "tip.retouch.zoomFit": "Ajuster toute l'image dans la fenêtre de retouche (⌘0)",
+  "tip.retouch.zoomHint": "Pincez ou molette pour zoomer (25%-800%) ; Espace+glisser pour déplacer",
+  "tip.retouch.eraser.redoErase": "Rétablir l'effacement IA annulé (⌘⇧Z)"
 }

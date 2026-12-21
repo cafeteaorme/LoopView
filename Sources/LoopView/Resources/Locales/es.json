@@ -594,5 +594,13 @@
   "tip.retouch.eraser.saveErasedOnly": "Guardar solo el resultado borrado sin ajustes de tono ni firma",
   "tip.retouch.done": "Cerrar manteniendo la receta activa para la exportación por lotes",
   "tip.retouch.batchExport": "Abrir Exportar lote con esta receta de retoque activada",
-  "tip.retouch.saveCopy": "Guardar una copia a resolución completa con borrado, tono y firma"
+  "tip.retouch.saveCopy": "Guardar una copia a resolución completa con borrado, tono y firma",
+  "retouch.zoom.in": "Acercar",
+  "retouch.zoom.out": "Alejar",
+  "tip.retouch.zoomIn": "Acercar el lienzo de retoque para pintar con precisión (⌘+)",
+  "tip.retouch.zoomOut": "Alejar el lienzo de retoque (⌘-)",
+  "tip.retouch.zoom100": "Ver en píxeles reales (100%) (⌘1)",
+  "tip.retouch.zoomFit": "Ajustar toda la imagen a la ventana de retoque (⌘0)",
+  "tip.retouch.zoomHint": "Pellizca o usa la rueda para hacer zoom (25%-800%); Espacio+arrastre para mover",
+  "tip.retouch.eraser.redoErase": "Rehacer el último borrado por IA deshecho (⌘⇧Z)"
 }

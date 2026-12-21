@@ -594,5 +594,13 @@
   "tip.retouch.eraser.saveErasedOnly": "Save only the AI-erased result without applying color adjustments or signature",
   "tip.retouch.done": "Close Retouch Studio while keeping your recipe active for Batch Export",
   "tip.retouch.batchExport": "Open Batch Export with this retouch & signature recipe pre-enabled",
-  "tip.retouch.saveCopy": "Save a full-resolution copy with all erasures, tone edits & signature applied"
+  "tip.retouch.saveCopy": "Save a full-resolution copy with all erasures, tone edits & signature applied",
+  "retouch.zoom.in": "Zoom In",
+  "retouch.zoom.out": "Zoom Out",
+  "tip.retouch.zoomIn": "Zoom in on the retouch canvas for fine brush or tone inspection (Cmd+Plus)",
+  "tip.retouch.zoomOut": "Zoom out of the retouch canvas (Cmd+-)",
+  "tip.retouch.zoom100": "Jump to actual pixels (100%) (Cmd+1)",
+  "tip.retouch.zoomFit": "Fit the full image cleanly inside the Retouch Studio stage (Cmd+0)",
+  "tip.retouch.zoomHint": "Pinch or scroll to zoom (25%-800%); hold Space+drag or two-finger scroll to pan",
+  "tip.retouch.eraser.redoErase": "Redo the previously undone AI erase pass (Cmd+Shift+Z)"
 }

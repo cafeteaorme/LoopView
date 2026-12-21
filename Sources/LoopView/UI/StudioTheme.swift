@@ -121,7 +121,7 @@ struct StudioIconButton: View {
         .buttonStyle(StudioPressButtonStyle(animationsEnabled: animationsEnabled))
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.42 : 1.0)
-        .help(tooltip ?? label)
+        .studioTooltip(tooltip ?? label)
         .onHover { hovering in
             isHovering = hovering
         }

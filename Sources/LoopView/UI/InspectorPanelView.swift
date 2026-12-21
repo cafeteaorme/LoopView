@@ -31,7 +31,7 @@ public struct InspectorPanelView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(l10n.t("tip.inspector.close"))
+                .studioTooltip(l10n.t("tip.inspector.close"))
             }
             .padding(.horizontal, 12)
             .frame(height: 36)
@@ -152,7 +152,7 @@ public struct InspectorPanelView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(l10n.t("tip.inspector.copyColor", value))
+        .studioTooltip(l10n.t("tip.inspector.copyColor", value))
     }
 
     // MARK: - Review Controls
@@ -183,7 +183,7 @@ public struct InspectorPanelView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(l10n.t(status.localizationKey))
+                        .studioTooltip(l10n.t(status.localizationKey))
                     }
                 }
 
@@ -202,7 +202,7 @@ public struct InspectorPanelView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(l10n.t("tip.inspector.starRating", star))
+                        .studioTooltip(l10n.t("tip.inspector.starRating", star))
                     }
                 }
 
@@ -233,7 +233,7 @@ public struct InspectorPanelView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(l10n.t(tag.localizationKey))
+                        .studioTooltip(l10n.t(tag.localizationKey))
                     }
                     Spacer(minLength: 0)
                 }
@@ -313,7 +313,7 @@ public struct InspectorPanelView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(tooltip)
+        .studioTooltip(tooltip)
     }
 
     private func quickEditRowButton(systemImage: String, title: String, tooltip: String? = nil, action: @escaping () -> Void) -> some View {
@@ -340,7 +340,7 @@ public struct InspectorPanelView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(tooltip ?? title)
+        .studioTooltip(tooltip ?? title)
     }
 
     // MARK: - File & EXIF Details

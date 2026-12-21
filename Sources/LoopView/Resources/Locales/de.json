@@ -594,5 +594,13 @@
   "tip.retouch.eraser.saveErasedOnly": "Nur das bereinigte Bild ohne Tonwerte oder Signatur speichern",
   "tip.retouch.done": "Schließen und Rezept für Stapelexport behalten",
   "tip.retouch.batchExport": "Stapelexport mit diesem Retusche-Rezept öffnen",
-  "tip.retouch.saveCopy": "Vollauflösende Kopie mit Radierer, Tonwerten und Signatur speichern"
+  "tip.retouch.saveCopy": "Vollauflösende Kopie mit Radierer, Tonwerten und Signatur speichern",
+  "retouch.zoom.in": "Vergrößern",
+  "retouch.zoom.out": "Verkleinern",
+  "tip.retouch.zoomIn": "Retusche-Leinwand für präzises Malen vergrößern (⌘+)",
+  "tip.retouch.zoomOut": "Retusche-Leinwand verkleinern (⌘-)",
+  "tip.retouch.zoom100": "Originalpixel-Ansicht (100%) anzeigen (⌘1)",
+  "tip.retouch.zoomFit": "Gesamtes Bild in das Retusche-Fenster einpassen (⌘0)",
+  "tip.retouch.zoomHint": "Zoomen per Geste/Mausrad (25%-800%); Leertaste+Ziehen zum Verschieben",
+  "tip.retouch.eraser.redoErase": "Rückgängig gemachte KI-Entfernung wiederholen (⌘⇧Z)"
 }

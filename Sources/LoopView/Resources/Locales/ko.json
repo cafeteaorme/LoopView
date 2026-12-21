@@ -594,5 +594,13 @@
   "tip.retouch.eraser.saveErasedOnly": "색감 보정과 서명 없이 지워진 결과만 별도 저장합니다",
   "tip.retouch.done": "일괄 내보내기에서 쓸 수 있도록 현재 설정을 유지한 채 닫습니다",
   "tip.retouch.batchExport": "현재 리터치·서명 설정이 켜진 상태로 일괄 내보내기를 엽니다",
-  "tip.retouch.saveCopy": "지우기, 색감 보정, 서명이 모두 적용된 원본 해상도 사본을 저장합니다"
+  "tip.retouch.saveCopy": "지우기, 색감 보정, 서명이 모두 적용된 원본 해상도 사본을 저장합니다",
+  "retouch.zoom.in": "확대",
+  "retouch.zoom.out": "축소",
+  "tip.retouch.zoomIn": "세밀한 지우개 칠 및 픽셀 확인을 위해 캔버스를 확대합니다 (⌘+)",
+  "tip.retouch.zoomOut": "리터치 캔버스를 축소합니다 (⌘-)",
+  "tip.retouch.zoom100": "원본 픽셀 크기(100%)로 보기 (⌘1)",
+  "tip.retouch.zoomFit": "리터치 창 크기에 맞춰 전체 이미지 보기 (⌘0)",
+  "tip.retouch.zoomHint": "핀치/휠로 확대·축소(25%–800%), Space+드래그 또는 두 손가락 스크롤로 이동",
+  "tip.retouch.eraser.redoErase": "취소한 AI 지우기를 다시 실행합니다 (⌘⇧Z)"
 }

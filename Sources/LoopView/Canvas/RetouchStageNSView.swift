@@ -1,0 +1,840 @@
+import AppKit
+import CoreGraphics
+import SwiftUI
+
+// MARK: - Unified Zoomable Native AppKit Retouch & Magic Eraser Stage
+
+/// High-precision native AppKit viewport for Retouch Studio.
+/// Supports 25%–800% cursor-anchored zoom (pinch, wheel, toolbar triggers), Space+drag & trackpad pan,
+/// Before/After split curtain at any zoom level, draggable/resizable PNG signature overlay,
+/// and zero-flicker offscreen-rasterized Magic Eraser green mask painting (left-drag paint, right-drag unpaint).
+public struct RetouchStageViewRepresentable: NSViewRepresentable {
+    public var beforeImage: CGImage?
+    public var afterImage: CGImage?
+    public var isEraserMode: Bool
+    public var showSplitCurtain: Bool
+    public var isHoldingOriginal: Bool
+    public var isInteractionDisabled: Bool
+
+    @Binding public var curtainFraction: CGFloat
+    @Binding public var zoomPercent: Int
+    public var zoomStepTrigger: (id: Int, factor: CGFloat)
+    public var zoomFitTrigger: Int
+    public var zoom100Trigger: Int
+
+    // Signature overlay state
+    public var signatureImage: CGImage?
+    @Binding public var signatureSettings: SignatureOverlaySettings
+
+    // Magic Eraser brush state
+    @Binding public var eraserStrokes: [EraserStroke]
+    /// Brush diameter in screen points at 100% Fit scale; scales cleanly with image zoom.
+    public var brushSizePoints: CGFloat
+    public var isBrushRemoveMode: Bool
+    public var onStrokeCommitted: () -> Void
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    public func makeNSView(context: Context) -> RetouchStageNSView {
+        let view = RetouchStageNSView()
+        view.coordinator = context.coordinator
+        sync(view, context: context)
+        return view
+    }
+
+    public func updateNSView(_ nsView: RetouchStageNSView, context: Context) {
+        context.coordinator.parent = self
+        nsView.coordinator = context.coordinator
+        sync(nsView, context: context)
+    }
+
+    private func sync(_ view: RetouchStageNSView, context: Context) {
+        view.beforeImage = beforeImage
+        view.afterImage = afterImage
+        view.isEraserMode = isEraserMode
+        view.showSplitCurtain = showSplitCurtain
+        view.isHoldingOriginal = isHoldingOriginal
+        view.isInteractionDisabled = isInteractionDisabled
+        view.curtainFraction = curtainFraction
+        view.signatureImage = signatureImage
+        view.signatureSettings = signatureSettings
+        view.brushSizePoints = brushSizePoints
+        view.isBrushRemoveMode = isBrushRemoveMode
+
+        if view.strokes != eraserStrokes && !view.isActivelyDrawingStroke {
+            view.strokes = eraserStrokes
+            view.rebuildMaskOverlayImage()
+        }
+
+        // Handle imperative zoom triggers
+        if context.coordinator.lastZoomStepID != zoomStepTrigger.id {
+            context.coordinator.lastZoomStepID = zoomStepTrigger.id
+            if zoomStepTrigger.id > 0 {
+                view.applyZoomFactor(zoomStepTrigger.factor, around: CGPoint(x: view.bounds.midX, y: view.bounds.midY))
+            }
+        }
+        if context.coordinator.lastZoomFitTrigger != zoomFitTrigger {
+            context.coordinator.lastZoomFitTrigger = zoomFitTrigger
+            if zoomFitTrigger > 0 {
+                view.resetToFit()
+            }
+        }
+        if context.coordinator.lastZoom100Trigger != zoom100Trigger {
+            context.coordinator.lastZoom100Trigger = zoom100Trigger
+            if zoom100Trigger > 0 {
+                view.zoomToActualPixels()
+            }
+        }
+
+        view.needsDisplay = true
+    }
+
+    public final class Coordinator {
+        var parent: RetouchStageViewRepresentable
+        var lastZoomStepID: Int = 0
+        var lastZoomFitTrigger: Int = 0
+        var lastZoom100Trigger: Int = 0
+
+        init(parent: RetouchStageViewRepresentable) {
+            self.parent = parent
+        }
+
+        func commitStroke(_ stroke: EraserStroke) {
+            DispatchQueue.main.async {
+                self.parent.eraserStrokes.append(stroke)
+                self.parent.onStrokeCommitted()
+            }
+        }
+
+        func updateCurtain(_ fraction: CGFloat) {
+            DispatchQueue.main.async {
+                self.parent.curtainFraction = fraction
+            }
+        }
+
+        func updateSignature(_ settings: SignatureOverlaySettings) {
+            DispatchQueue.main.async {
+                self.parent.signatureSettings = settings
+            }
+        }
+
+        func reportZoomPercent(_ pct: Int) {
+            if self.parent.zoomPercent != pct {
+                DispatchQueue.main.async {
+                    if self.parent.zoomPercent != pct {
+                        self.parent.zoomPercent = pct
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Native AppKit View Implementation
+
+@MainActor
+public final class RetouchStageNSView: NSView {
+    weak var coordinator: RetouchStageViewRepresentable.Coordinator?
+
+    var beforeImage: CGImage? {
+        didSet {
+            if oldValue !== beforeImage {
+                let oldSize = oldValue.map { CGSize(width: $0.width, height: $0.height) }
+                let newSize = beforeImage.map { CGSize(width: $0.width, height: $0.height) }
+                if oldSize != newSize {
+                    zoomMultiplier = 1.0
+                    pan = .zero
+                    reportZoom()
+                }
+                needsDisplay = true
+            }
+        }
+    }
+    var afterImage: CGImage?
+    var isEraserMode: Bool = false {
+        didSet {
+            if oldValue != isEraserMode {
+                activeDragKind = .none
+                needsDisplay = true
+            }
+        }
+    }
+    var showSplitCurtain: Bool = true
+    var isHoldingOriginal: Bool = false
+    var isInteractionDisabled: Bool = false
+    var curtainFraction: CGFloat = 0.5
+    var signatureImage: CGImage?
+    var signatureSettings: SignatureOverlaySettings = SignatureOverlaySettings()
+
+    var strokes: [EraserStroke] = []
+    var brushSizePoints: CGFloat = 36
+    var isBrushRemoveMode: Bool = false
+    private(set) var isActivelyDrawingStroke: Bool = false
+
+    // Viewport transform (1.0 = Fit inside bounds with 18pt inset)
+    private var zoomMultiplier: CGFloat = 1.0
+    private var pan: CGPoint = .zero
+    private let minZoomMult: CGFloat = 0.25
+    private let maxZoomMult: CGFloat = 8.0
+
+    // Offscreen green mask overlay (zero beginTransparencyLayer flicker)
+    private var cachedMaskOverlay: CGImage?
+    private var activeStroke: EraserStroke?
+
+    // Pointer & Drag state
+    private enum DragKind {
+        case none
+        case panViewport
+        case curtain
+        case signatureMove(startNorm: CGPoint, startViewPt: CGPoint)
+        case signatureResize(startPercent: Double, startViewPt: CGPoint)
+        case brushStroke
+    }
+    private var activeDragKind: DragKind = .none
+    private var lastPanPoint: CGPoint = .zero
+    private var isSpaceBarHeld: Bool = false
+    private var hoverPoint: CGPoint?
+    private var trackingAreaRef: NSTrackingArea?
+
+    public override var isFlipped: Bool { true }
+    public override var acceptsFirstResponder: Bool { true }
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    public override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = true
+    }
+
+    public required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+        layer?.masksToBounds = true
+    }
+
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        clampPan()
+        reportZoom()
+        needsDisplay = true
+    }
+
+    // MARK: - Coordinate Geometry
+
+    private var activeDisplayImage: CGImage? {
+        afterImage ?? beforeImage
+    }
+
+    private func fitScale(for img: CGImage) -> CGFloat {
+        let inset: CGFloat = 20
+        let availW = max(bounds.width - inset * 2, 1)
+        let availH = max(bounds.height - inset * 2, 1)
+        let iw = max(CGFloat(img.width), 1)
+        let ih = max(CGFloat(img.height), 1)
+        return min(availW / iw, availH / ih)
+    }
+
+    /// Exact rendered rect of the image in view coordinates (flipped top-left origin).
+    func imageDrawRect() -> CGRect {
+        guard let img = activeDisplayImage, bounds.width > 4, bounds.height > 4 else { return .zero }
+        let scale = fitScale(for: img) * zoomMultiplier
+        let w = CGFloat(img.width) * scale
+        let h = CGFloat(img.height) * scale
+        let cx = bounds.midX + pan.x
+        let cy = bounds.midY + pan.y
+        return CGRect(x: cx - w * 0.5, y: cy - h * 0.5, width: w, height: h)
+    }
+
+    private func clampPan() {
+        let rect = imageDrawRect()
+        guard rect.width > 1, rect.height > 1 else {
+            pan = .zero
+            return
+        }
+        let maxPanX = max((rect.width - bounds.width) * 0.5 + 80, 0)
+        let maxPanY = max((rect.height - bounds.height) * 0.5 + 80, 0)
+        if zoomMultiplier <= 1.01 {
+            pan = .zero
+        } else {
+            pan.x = min(max(pan.x, -maxPanX), maxPanX)
+            pan.y = min(max(pan.y, -maxPanY), maxPanY)
+        }
+    }
+
+    /// Brush diameter in current view points (scales cleanly with zoomMultiplier so zooming in allows fine hair/line painting).
+    private func effectiveBrushViewDiameter() -> CGFloat {
+        let imgRect = imageDrawRect()
+        guard imgRect.width > 1 else { return brushSizePoints }
+        // Reference brush width ratio at Fit scale (1.0) so brush corresponds to consistent real image pixels
+        let fitW = imgRect.width / max(zoomMultiplier, 0.01)
+        let ratio = min(max(brushSizePoints / max(fitW, 1), 0.004), 0.30)
+        return max(ratio * imgRect.width, 4.0)
+    }
+
+    private func brushWidthRatioForImage() -> CGFloat {
+        let imgRect = imageDrawRect()
+        let fitW = max(imgRect.width / max(zoomMultiplier, 0.01), 1)
+        return min(max(brushSizePoints / fitW, 0.004), 0.30)
+    }
+
+    // MARK: - Zoom Controls
+
+    func resetToFit() {
+        zoomMultiplier = 1.0
+        pan = .zero
+        reportZoom()
+        needsDisplay = true
+    }
+
+    func zoomToActualPixels() {
+        guard let img = activeDisplayImage else { return }
+        let backing = window?.backingScaleFactor ?? 2.0
+        let fs = max(fitScale(for: img), 0.0001)
+        let targetMult = min(max(1.0 / (fs * backing), minZoomMult), maxZoomMult)
+        zoomMultiplier = targetMult
+        pan = .zero
+        clampPan()
+        reportZoom()
+        needsDisplay = true
+    }
+
+    func applyZoomFactor(_ factor: CGFloat, around anchor: CGPoint) {
+        let oldZoom = zoomMultiplier
+        let newZoom = min(max(oldZoom * factor, minZoomMult), maxZoomMult)
+        guard abs(newZoom - oldZoom) > 0.0001 else { return }
+
+        let ratio = newZoom / oldZoom
+        let dx = anchor.x - (bounds.midX + pan.x)
+        let dy = anchor.y - (bounds.midY + pan.y)
+        pan.x -= dx * (ratio - 1.0)
+        pan.y -= dy * (ratio - 1.0)
+        zoomMultiplier = newZoom
+        clampPan()
+        reportZoom()
+        needsDisplay = true
+    }
+
+    private func reportZoom() {
+        guard let img = activeDisplayImage, bounds.width > 10, bounds.height > 10 else {
+            coordinator?.reportZoomPercent(max(Int((zoomMultiplier * 100).rounded()), 1))
+            return
+        }
+        let backing = window?.backingScaleFactor ?? 2.0
+        let actualScale = fitScale(for: img) * zoomMultiplier * backing
+        coordinator?.reportZoomPercent(max(Int((actualScale * 100).rounded()), 1))
+    }
+
+    // MARK: - Keyboard Spacebar Pan Support
+
+    public override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 {
+            isSpaceBarHeld = true
+            NSCursor.openHand.set()
+            needsDisplay = true
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    public override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 {
+            isSpaceBarHeld = false
+            NSCursor.arrow.set()
+            needsDisplay = true
+            return
+        }
+        super.keyUp(with: event)
+    }
+
+    // MARK: - Trackpad Pinch & Scroll Zoom / Pan
+
+    public override func magnify(with event: NSEvent) {
+        guard activeDisplayImage != nil else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let factor = max(0.5, 1.0 + event.magnification)
+        applyZoomFactor(factor, around: pt)
+    }
+
+    public override func scrollWheel(with event: NSEvent) {
+        guard activeDisplayImage != nil else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let mods = event.modifierFlags.intersection([.command, .option, .control])
+
+        if event.hasPreciseScrollingDeltas {
+            // Trackpad: Cmd/Option+scroll zooms smoothly; bare two-finger scroll pans when zoomed in
+            if !mods.isEmpty {
+                let delta = event.scrollingDeltaY
+                let factor = pow(1.008, delta)
+                applyZoomFactor(factor, around: pt)
+            } else if zoomMultiplier > 1.01 {
+                pan.x += event.scrollingDeltaX
+                pan.y += event.scrollingDeltaY
+                clampPan()
+                needsDisplay = true
+            }
+        } else {
+            // Traditional mouse wheel zooms smoothly around cursor
+            let delta = event.scrollingDeltaY
+            if abs(delta) > 0.01 {
+                let factor = delta > 0 ? 1.14 : (1.0 / 1.14)
+                applyZoomFactor(factor, around: pt)
+            }
+        }
+    }
+
+    // MARK: - Pointer Events (Brush, Curtain, Signature, Pan)
+
+    public override func mouseEntered(with event: NSEvent) {
+        hoverPoint = convert(event.locationInWindow, from: nil)
+        needsDisplay = true
+    }
+
+    public override func mouseMoved(with event: NSEvent) {
+        hoverPoint = convert(event.locationInWindow, from: nil)
+        needsDisplay = true
+    }
+
+    public override func mouseExited(with event: NSEvent) {
+        hoverPoint = nil
+        needsDisplay = true
+    }
+
+    public override func otherMouseDown(with event: NSEvent) {
+        // Middle mouse drag always pans viewport
+        lastPanPoint = convert(event.locationInWindow, from: nil)
+        activeDragKind = .panViewport
+        NSCursor.closedHand.set()
+    }
+
+    public override func otherMouseDragged(with event: NSEvent) {
+        if case .panViewport = activeDragKind {
+            let pt = convert(event.locationInWindow, from: nil)
+            pan.x += pt.x - lastPanPoint.x
+            pan.y += pt.y - lastPanPoint.y
+            lastPanPoint = pt
+            clampPan()
+            needsDisplay = true
+        }
+    }
+
+    public override func otherMouseUp(with event: NSEvent) {
+        if case .panViewport = activeDragKind {
+            activeDragKind = .none
+            NSCursor.arrow.set()
+        }
+    }
+
+    public override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard !isInteractionDisabled else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        hoverPoint = pt
+
+        // Space+drag always pans viewport cleanly in both Tone & Eraser modes
+        if isSpaceBarHeld {
+            lastPanPoint = pt
+            activeDragKind = .panViewport
+            NSCursor.closedHand.set()
+            return
+        }
+
+        let imgRect = imageDrawRect()
+        guard imgRect.width > 1, imgRect.height > 1 else { return }
+
+        if isEraserMode && !isHoldingOriginal {
+            beginBrushStroke(at: pt, imgRect: imgRect, forceRemove: isBrushRemoveMode)
+            return
+        }
+
+        if !isEraserMode && !isHoldingOriginal {
+            // 1. Check Curtain handle hit first (within 20pt horizontal band)
+            if showSplitCurtain {
+                let splitX = imgRect.minX + imgRect.width * curtainFraction
+                if abs(pt.x - splitX) <= 18 && pt.y >= imgRect.minY - 10 && pt.y <= imgRect.maxY + 10 {
+                    activeDragKind = .curtain
+                    updateCurtain(at: pt, imgRect: imgRect)
+                    return
+                }
+            }
+
+            // 2. Check Signature resize handle & body hit
+            if signatureSettings.isEnabled, let sigImg = signatureImage {
+                let sigGlobal = signatureGlobalRect(imgRect: imgRect, sigImg: sigImg)
+                let handleCenter = CGPoint(x: sigGlobal.maxX, y: sigGlobal.maxY)
+                if hypot(pt.x - handleCenter.x, pt.y - handleCenter.y) <= 14 {
+                    activeDragKind = .signatureResize(startPercent: signatureSettings.sizePercent, startViewPt: pt)
+                    return
+                }
+                if sigGlobal.insetBy(dx: -4, dy: -4).contains(pt) {
+                    activeDragKind = .signatureMove(
+                        startNorm: CGPoint(x: signatureSettings.normalizedX, y: signatureSettings.normalizedY),
+                        startViewPt: pt
+                    )
+                    return
+                }
+            }
+
+            // 3. Otherwise, if zoomed in, left-drag pans the image smoothly
+            if zoomMultiplier > 1.01 {
+                lastPanPoint = pt
+                activeDragKind = .panViewport
+                NSCursor.closedHand.set()
+                return
+            }
+        }
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        guard !isInteractionDisabled else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        hoverPoint = pt
+        let imgRect = imageDrawRect()
+
+        switch activeDragKind {
+        case .panViewport:
+            pan.x += pt.x - lastPanPoint.x
+            pan.y += pt.y - lastPanPoint.y
+            lastPanPoint = pt
+            clampPan()
+            needsDisplay = true
+
+        case .curtain:
+            updateCurtain(at: pt, imgRect: imgRect)
+
+        case .signatureMove(let startNorm, let startViewPt):
+            guard imgRect.width > 1, imgRect.height > 1 else { return }
+            let nx = startNorm.x + (pt.x - startViewPt.x) / imgRect.width
+            let ny = startNorm.y + (pt.y - startViewPt.y) / imgRect.height
+            signatureSettings.normalizedX = min(max(Double(nx), 0.02), 0.98)
+            signatureSettings.normalizedY = min(max(Double(ny), 0.02), 0.98)
+            coordinator?.updateSignature(signatureSettings)
+            needsDisplay = true
+
+        case .signatureResize(let startPercent, let startViewPt):
+            guard imgRect.width > 1 else { return }
+            let deltaPct = Double((pt.x - startViewPt.x) / imgRect.width) * 200.0
+            signatureSettings.sizePercent = min(max(startPercent + deltaPct, 5.0), 60.0)
+            coordinator?.updateSignature(signatureSettings)
+            needsDisplay = true
+
+        case .brushStroke:
+            continueBrushStroke(at: pt, imgRect: imgRect)
+
+        case .none:
+            break
+        }
+    }
+
+    public override func mouseUp(with event: NSEvent) {
+        switch activeDragKind {
+        case .brushStroke:
+            finishBrushStroke()
+        case .panViewport:
+            NSCursor.arrow.set()
+        default:
+            break
+        }
+        activeDragKind = .none
+    }
+
+    public override func rightMouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard !isInteractionDisabled, isEraserMode, !isHoldingOriginal else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        hoverPoint = pt
+        let imgRect = imageDrawRect()
+        guard imgRect.width > 1, imgRect.height > 1 else { return }
+        // Right-click drag always trims green mask strokes cleanly
+        beginBrushStroke(at: pt, imgRect: imgRect, forceRemove: true)
+    }
+
+    public override func rightMouseDragged(with event: NSEvent) {
+        guard !isInteractionDisabled, case .brushStroke = activeDragKind else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        hoverPoint = pt
+        continueBrushStroke(at: pt, imgRect: imageDrawRect())
+    }
+
+    public override func rightMouseUp(with event: NSEvent) {
+        if case .brushStroke = activeDragKind {
+            finishBrushStroke()
+            activeDragKind = .none
+        }
+    }
+
+    // MARK: - Brush & Curtain Helpers
+
+    private func updateCurtain(at pt: CGPoint, imgRect: CGRect) {
+        guard imgRect.width > 1 else { return }
+        let rel = (pt.x - imgRect.minX) / imgRect.width
+        curtainFraction = min(max(rel, 0.02), 0.98)
+        coordinator?.updateCurtain(curtainFraction)
+        needsDisplay = true
+    }
+
+    private func normalizedImagePoint(from viewPt: CGPoint, imgRect: CGRect) -> CGPoint {
+        CGPoint(
+            x: min(max((viewPt.x - imgRect.minX) / max(imgRect.width, 1), 0), 1),
+            y: min(max((viewPt.y - imgRect.minY) / max(imgRect.height, 1), 0), 1)
+        )
+    }
+
+    private func beginBrushStroke(at viewPt: CGPoint, imgRect: CGRect, forceRemove: Bool) {
+        let norm = normalizedImagePoint(from: viewPt, imgRect: imgRect)
+        let ratio = brushWidthRatioForImage()
+        activeStroke = EraserStroke(points: [norm], brushWidthRatio: ratio, isRemoveMask: forceRemove)
+        isActivelyDrawingStroke = true
+        activeDragKind = .brushStroke
+        rebuildMaskOverlayImage()
+        needsDisplay = true
+    }
+
+    private func continueBrushStroke(at viewPt: CGPoint, imgRect: CGRect) {
+        guard activeStroke != nil, imgRect.width > 1, imgRect.height > 1 else { return }
+        let norm = normalizedImagePoint(from: viewPt, imgRect: imgRect)
+        if let last = activeStroke?.points.last {
+            let dx = (norm.x - last.x) * imgRect.width
+            let dy = (norm.y - last.y) * imgRect.height
+            if hypot(dx, dy) < 1.2 { return }
+        }
+        activeStroke?.points.append(norm)
+        rebuildMaskOverlayImage()
+        needsDisplay = true
+    }
+
+    private func finishBrushStroke() {
+        isActivelyDrawingStroke = false
+        guard let stroke = activeStroke else { return }
+        activeStroke = nil
+        if !stroke.points.isEmpty {
+            strokes.append(stroke)
+            rebuildMaskOverlayImage()
+            coordinator?.commitStroke(stroke)
+        }
+        needsDisplay = true
+    }
+
+    /// Renders all brush strokes into an offscreen tinted green RGBA bitmap (zero beginTransparencyLayer flicker, uniform translucency).
+    func rebuildMaskOverlayImage() {
+        let allStrokes = activeStroke.map { strokes + [$0] } ?? strokes
+        guard !allStrokes.isEmpty, let img = activeDisplayImage else {
+            cachedMaskOverlay = nil
+            return
+        }
+        // Cap overlay bitmap at 1024px long edge so live brush strokes stay 120fps even on 8K illustrations
+        let iw = CGFloat(img.width)
+        let ih = CGFloat(img.height)
+        let maxEdge: CGFloat = 1024
+        let scale = min(1.0, maxEdge / max(iw, ih, 1))
+        let w = max(Int((iw * scale).rounded()), 1)
+        let h = max(Int((ih * scale).rounded()), 1)
+
+        guard let grayMask = MagicEraserEngine.shared.renderMask(strokes: allStrokes, imageSize: CGSize(width: w, height: h)) else {
+            cachedMaskOverlay = nil
+            return
+        }
+
+        // Convert 1-channel mask into premultiplied green RGBA with uniform 0.50 alpha
+        var grayBytes = [UInt8](repeating: 0, count: w * h)
+        let grayCS = CGColorSpaceCreateDeviceGray()
+        let ok = grayBytes.withUnsafeMutableBytes { ptr -> Bool in
+            guard let base = ptr.baseAddress,
+                  let ctx = CGContext(
+                      data: base, width: w, height: h, bitsPerComponent: 8,
+                      bytesPerRow: w, space: grayCS, bitmapInfo: CGImageAlphaInfo.none.rawValue
+                  ) else { return false }
+            ctx.draw(grayMask, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard ok else {
+            cachedMaskOverlay = nil
+            return
+        }
+
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        // Premultiplied bright emerald green at alpha 132/255 (~52%)
+        for i in 0..<(w * h) {
+            let m = grayBytes[i]
+            if m > 16 {
+                let p = i * 4
+                let a = UInt8((Int(m) * 132) / 255)
+                rgba[p]     = UInt8((36 * Int(a)) / 255)
+                rgba[p + 1] = UInt8((228 * Int(a)) / 255)
+                rgba[p + 2] = UInt8((142 * Int(a)) / 255)
+                rgba[p + 3] = a
+            }
+        }
+
+        let data = Data(rgba)
+        guard let provider = CGDataProvider(data: data as CFData) else {
+            cachedMaskOverlay = nil
+            return
+        }
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+        cachedMaskOverlay = CGImage(
+            width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: w * 4, space: srgb, bitmapInfo: info,
+            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+        )
+    }
+
+    private func signatureGlobalRect(imgRect: CGRect, sigImg: CGImage) -> CGRect {
+        let local = signatureSettings.resolvedRect(
+            for: imgRect.size,
+            signatureSize: CGSize(width: sigImg.width, height: sigImg.height)
+        )
+        return CGRect(
+            x: imgRect.minX + local.minX,
+            y: imgRect.minY + local.minY,
+            width: local.width,
+            height: local.height
+        )
+    }
+
+    // MARK: - CoreGraphics Drawing (Exact Flipped Orientation Handling)
+
+    private func drawFlippedCGImage(_ cg: CGImage, in rect: CGRect, context ctx: CGContext, interpolation: CGInterpolationQuality) {
+        ctx.saveGState()
+        ctx.interpolationQuality = interpolation
+        ctx.translateBy(x: 0, y: rect.minY + rect.maxY)
+        ctx.scaleBy(x: 1.0, y: -1.0)
+        ctx.draw(cg, in: rect)
+        ctx.restoreGState()
+    }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+
+        // Dark studio canvas backdrop
+        let isDark = CanvasDrawingHelpers.isDarkAppearance(for: self)
+        (isDark ? NSColor(calibratedRed: 0.065, green: 0.07, blue: 0.085, alpha: 1.0)
+                : NSColor(calibratedRed: 0.14, green: 0.145, blue: 0.165, alpha: 1.0)).setFill()
+        bounds.fill()
+
+        guard let displayAfter = activeDisplayImage else { return }
+        let imgRect = imageDrawRect()
+        guard imgRect.width > 1, imgRect.height > 1 else { return }
+
+        let interp: CGInterpolationQuality = zoomMultiplier >= 3.5 ? .none : .high
+
+        // Subtle checkerboard / matte frame behind transparent images
+        ctx.saveGState()
+        ctx.setFillColor(NSColor(calibratedWhite: 0.11, alpha: 1.0).cgColor)
+        ctx.fill(imgRect)
+        ctx.restoreGState()
+
+        // 1. Primary Image Layer (Original if holding, otherwise After / Working)
+        let mainImg = (isHoldingOriginal ? (beforeImage ?? displayAfter) : displayAfter)
+        drawFlippedCGImage(mainImg, in: imgRect, context: ctx, interpolation: interp)
+
+        // 2. Tone Mode: Signature Overlay & Split Curtain Before/After
+        if !isEraserMode && !isHoldingOriginal {
+            if signatureSettings.isEnabled, let sigImg = signatureImage {
+                let sigRect = signatureGlobalRect(imgRect: imgRect, sigImg: sigImg)
+                ctx.saveGState()
+                ctx.setAlpha(CGFloat(min(max(signatureSettings.opacity, 0.05), 1.0)))
+                drawFlippedCGImage(sigImg, in: sigRect, context: ctx, interpolation: .high)
+                ctx.restoreGState()
+
+                // Dashed interactive selection box + bottom-right resize handle
+                ctx.saveGState()
+                ctx.setStrokeColor(NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: 0.82).cgColor)
+                ctx.setLineWidth(1.25)
+                ctx.setLineDash(phase: 0, lengths: [4, 3])
+                ctx.stroke(sigRect)
+                ctx.setLineDash(phase: 0, lengths: [])
+
+                let handleRect = CGRect(x: sigRect.maxX - 6.5, y: sigRect.maxY - 6.5, width: 13, height: 13)
+                ctx.setFillColor(NSColor.white.cgColor)
+                ctx.fillEllipse(in: handleRect)
+                ctx.setStrokeColor(NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0).cgColor)
+                ctx.setLineWidth(2.2)
+                ctx.strokeEllipse(in: handleRect)
+                ctx.restoreGState()
+            }
+
+            if showSplitCurtain, let orig = beforeImage {
+                let splitX = imgRect.minX + imgRect.width * curtainFraction
+                let clipRect = CGRect(x: imgRect.minX, y: imgRect.minY, width: max(splitX - imgRect.minX, 0), height: imgRect.height)
+
+                ctx.saveGState()
+                ctx.clip(to: clipRect)
+                drawFlippedCGImage(orig, in: imgRect, context: ctx, interpolation: interp)
+                ctx.restoreGState()
+
+                // Crisp cyan divider line + circular drag handle
+                let clampedHandleY = min(max(bounds.midY, imgRect.minY + 24), imgRect.maxY - 24)
+                ctx.saveGState()
+                ctx.setShadow(offset: CGSize(width: 0, height: 0), blur: 4, color: NSColor.black.withAlphaComponent(0.65).cgColor)
+                ctx.setStrokeColor(NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0).cgColor)
+                ctx.setLineWidth(2.0)
+                ctx.move(to: CGPoint(x: splitX, y: max(imgRect.minY, 0)))
+                ctx.addLine(to: CGPoint(x: splitX, y: min(imgRect.maxY, bounds.maxY)))
+                ctx.strokePath()
+
+                let circleRect = CGRect(x: splitX - 14, y: clampedHandleY - 14, width: 28, height: 28)
+                ctx.setFillColor(NSColor.black.withAlphaComponent(0.78).cgColor)
+                ctx.fillEllipse(in: circleRect)
+                ctx.setLineWidth(2.0)
+                ctx.strokeEllipse(in: circleRect)
+
+                // Draw clean left/right chevrons inside circle handle
+                ctx.setShadow(offset: .zero, blur: 0, color: nil)
+                ctx.setStrokeColor(NSColor.white.cgColor)
+                ctx.setLineWidth(1.6)
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                ctx.move(to: CGPoint(x: splitX - 3, y: clampedHandleY - 4))
+                ctx.addLine(to: CGPoint(x: splitX - 7, y: clampedHandleY))
+                ctx.addLine(to: CGPoint(x: splitX - 3, y: clampedHandleY + 4))
+                ctx.move(to: CGPoint(x: splitX + 3, y: clampedHandleY - 4))
+                ctx.addLine(to: CGPoint(x: splitX + 7, y: clampedHandleY))
+                ctx.addLine(to: CGPoint(x: splitX + 3, y: clampedHandleY + 4))
+                ctx.strokePath()
+                ctx.restoreGState()
+            }
+        }
+
+        // 3. Magic Eraser Mode: Uniform Green Mask Bitmap Overlay + Live Zoom-Matched Cursor Ring
+        if isEraserMode && !isHoldingOriginal {
+            if let maskOverlay = cachedMaskOverlay {
+                drawFlippedCGImage(maskOverlay, in: imgRect, context: ctx, interpolation: .medium)
+            }
+
+            if let hover = hoverPoint, !isInteractionDisabled, !isSpaceBarHeld {
+                let d = effectiveBrushViewDiameter()
+                let r = max(d * 0.5, 2.5)
+                let rect = CGRect(x: hover.x - r, y: hover.y - r, width: r * 2, height: r * 2)
+                ctx.saveGState()
+                ctx.setLineWidth(2.4)
+                ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.7).cgColor)
+                ctx.strokeEllipse(in: rect)
+                ctx.setLineWidth(1.3)
+                let ringColor = isBrushRemoveMode
+                    ? NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: 0.96)
+                    : NSColor(calibratedRed: 0.20, green: 0.94, blue: 0.58, alpha: 0.96)
+                ctx.setStrokeColor(ringColor.cgColor)
+                ctx.strokeEllipse(in: rect)
+                ctx.restoreGState()
+            }
+        }
+    }
+}

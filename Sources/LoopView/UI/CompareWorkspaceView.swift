@@ -72,7 +72,7 @@ public struct CompareWorkspaceView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(l10n.t("tip.compare.\(mode.rawValue)"))
+                        .studioTooltip(l10n.t("tip.compare.\(mode.rawValue)"))
                     }
                 }
                 .padding(2)
@@ -241,7 +241,7 @@ public struct CompareWorkspaceView: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .help(l10n.t("compare.filmstrip.setLeft"))
+                            .studioTooltip(l10n.t("compare.filmstrip.setLeft"))
 
                             Button {
                                 store.compareRightItem = item
@@ -258,7 +258,7 @@ public struct CompareWorkspaceView: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .help(l10n.t("compare.filmstrip.setRight"))
+                            .studioTooltip(l10n.t("compare.filmstrip.setRight"))
                         }
                         .frame(width: 92)
                     }

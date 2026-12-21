@@ -219,7 +219,7 @@ public struct PreviewModeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
-            .help(l10n.t("tip.preview.openWorkspace"))
+            .studioTooltip(l10n.t("tip.preview.openWorkspace"))
 
             // Quick Tools: Info, Always on Top, Grayscale, Eyedropper, Exit
             HStack(spacing: 3) {
@@ -452,7 +452,7 @@ public struct PreviewModeView: View {
         }
         .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
         .disabled(store.activeItem == nil)
-        .help(label)
+        .studioTooltip(label)
     }
 
     private var pillDivider: some View {
@@ -755,7 +755,7 @@ private struct PreviewFloatingInfoCard: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(l10n.t("inspector.colorPicker.copyHex"))
+                    .studioTooltip(l10n.t("inspector.colorPicker.copyHex"))
                 }
             }
         }

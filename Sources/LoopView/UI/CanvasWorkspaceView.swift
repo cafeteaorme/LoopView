@@ -106,7 +106,7 @@ public struct CanvasWorkspaceView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
-                        .help(l10n.t("tip.canvas.exitPureFullscreen"))
+                        .studioTooltip(l10n.t("tip.canvas.exitPureFullscreen"))
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -354,6 +354,6 @@ private struct CanvasZoomBadge: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(store.l10n.t("tip.canvas.resetZoom"))
+        .studioTooltip(store.l10n.t("tip.canvas.resetZoom"))
     }
 }

@@ -355,7 +355,7 @@ public struct SettingsView: View {
                                     .foregroundStyle(StudioTheme.rejectedRed)
                             }
                             .buttonStyle(.plain)
-                            .help(l10n.t("browser.favorites.remove"))
+                            .studioTooltip(l10n.t("browser.favorites.remove"))
                         }
                     }
                 }

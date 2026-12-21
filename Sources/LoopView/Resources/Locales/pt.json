@@ -594,5 +594,13 @@
   "tip.retouch.eraser.saveErasedOnly": "Salvar somente a imagem limpa sem ajustes de cor ou assinatura",
   "tip.retouch.done": "Fechar mantendo a receita ativa para exportação em lote",
   "tip.retouch.batchExport": "Abrir Exportação em lote com esta receita ativada",
-  "tip.retouch.saveCopy": "Salvar cópia em resolução total com borracha, tom e assinatura"
+  "tip.retouch.saveCopy": "Salvar cópia em resolução total com borracha, tom e assinatura",
+  "retouch.zoom.in": "Ampliar",
+  "retouch.zoom.out": "Reduzir",
+  "tip.retouch.zoomIn": "Ampliar a tela de retoque para pintar com precisão (⌘+)",
+  "tip.retouch.zoomOut": "Reduzir a tela de retoque (⌘-)",
+  "tip.retouch.zoom100": "Exibir em pixels reais (100%) (⌘1)",
+  "tip.retouch.zoomFit": "Ajustar toda a imagem à janela de retoque (⌘0)",
+  "tip.retouch.zoomHint": "Pinça ou roda do mouse para zoom (25%-800%); Espaço+arrastar para mover",
+  "tip.retouch.eraser.redoErase": "Refazer a remoção por IA desfeita (⌘⇧Z)"
 }
