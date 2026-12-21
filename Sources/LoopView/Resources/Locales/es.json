@@ -4,7 +4,6 @@
   "mode.browser": "Explorador",
   "mode.canvas": "Lienzo",
   "mode.compare": "Comparar",
-
   "toolbar.openFolder": "Abrir carpeta",
   "toolbar.openArchive": "Abrir archivo",
   "toolbar.sendToCanvas": "Enviar al lienzo",
@@ -15,7 +14,6 @@
   "toolbar.inspector": "Inspector",
   "toolbar.settings": "Ajustes",
   "toolbar.export": "Exportación por lotes",
-
   "menu.file": "Archivo",
   "menu.file.openFolder": "Abrir carpeta…",
   "menu.file.openArchive": "Abrir archivo (ZIP/CBZ)…",
@@ -38,7 +36,6 @@
   "menu.review.clearStatus": "Borrar estado de revisión",
   "menu.review.rate": "Asignar valoración",
   "menu.review.moveToTrash": "Trasladar a la papelera",
-
   "browser.source.title": "Origen",
   "browser.source.none": "Ninguna carpeta ni archivo abierto",
   "browser.source.archiveBadge": "Archivo (solo lectura)",
@@ -66,7 +63,6 @@
   "browser.context.moveToTrash": "Trasladar a la papelera",
   "browser.context.cropSaveAs": "Recortar y guardar como…",
   "browser.context.batchExport": "Exportación por lotes…",
-
   "filter.status.all": "Todas",
   "filter.status.approved": "Aprobadas",
   "filter.status.maybe": "Pendientes",
@@ -90,7 +86,6 @@
   "review.tag.green": "Verde",
   "review.tag.blue": "Azul",
   "review.tag.purple": "Morado",
-
   "canvas.empty.title": "Lienzo infinito de referencias",
   "canvas.empty.subtitle": "Suelta imágenes, carpetas o archivos ZIP/CBZ aquí, o envía selecciones desde el Explorador.",
   "canvas.toolbar.addImages": "Añadir imágenes",
@@ -121,7 +116,6 @@
   "canvas.menu.bringToFront": "Traer al frente",
   "canvas.menu.removeFromCanvas": "Quitar del lienzo",
   "canvas.menu.revealInFinder": "Mostrar en el Finder",
-
   "compare.mode.sideBySide": "Lado a lado",
   "compare.mode.splitCurtain": "Cortina dividida",
   "compare.syncZoom": "Sincronizar zoom",
@@ -134,7 +128,6 @@
   "compare.filmstrip.setLeft": "Poner a la izq.",
   "compare.filmstrip.setRight": "Poner a la der.",
   "compare.noSlotImage": "Sin imagen asignada",
-
   "inspector.title": "Inspector",
   "inspector.noSelection": "Ninguna imagen seleccionada",
   "inspector.section.file": "Información del archivo",
@@ -165,7 +158,6 @@
   "inspector.edit.cropSaveAs": "Recortar y guardar como…",
   "inspector.edit.batchExport": "Exportación por lotes…",
   "inspector.edit.revealInFinder": "Mostrar en el Finder",
-
   "crop.title": "Recortar y guardar como",
   "crop.aspect.free": "Libre",
   "crop.aspect.square": "1:1",
@@ -188,7 +180,6 @@
   "export.start": "Exportar",
   "export.progress": "Exportando %d de %d…",
   "export.done": "Se exportaron %d imagen(es)",
-
   "settings.title": "Ajustes",
   "settings.section.language": "Idioma",
   "settings.language.label": "Idioma de la interfaz",
@@ -210,7 +201,6 @@
   "settings.gesture.twoFingerRotate": "Rotación con dos dedos en el lienzo",
   "settings.section.favorites": "Carpetas favoritas de destino",
   "settings.favorites.empty": "Aún no hay carpetas favoritas configuradas.",
-
   "common.cancel": "Cancelar",
   "common.done": "Aceptar",
   "common.close": "Cerrar",
@@ -228,7 +218,6 @@
   "toast.archiveReadOnly": "Los elementos de un archivo comprimido son de solo lectura y no se pueden mover ni eliminar",
   "toast.errorGeneric": "Error: %@",
   "toast.sessionRestored": "Sesión anterior restaurada",
-
   "shortcut.category.navigation": "Navegación y modos",
   "shortcut.category.browserReview": "Explorador y revisión",
   "shortcut.category.canvas": "Lienzo",
@@ -264,7 +253,6 @@
   "shortcut.action.showHelpGuide": "Mostrar guía de ayuda y gestos",
   "shortcut.action.newWindow": "Nueva ventana",
   "shortcut.action.checkForUpdates": "Buscar actualizaciones",
-
   "settings.tab.general": "General",
   "settings.tab.gestures": "Gestos",
   "settings.tab.shortcuts": "Atajos",
@@ -287,7 +275,6 @@
   "settings.updates.autoDownload": "Descargar actualizaciones automáticamente en segundo plano",
   "settings.updates.currentVersion": "Versión actual: %@",
   "settings.updates.checkNow": "Buscar actualizaciones…",
-
   "update.title": "Acerca de y actualizaciones",
   "update.repoLabel": "Repositorio de GitHub",
   "update.checkNow": "Buscar actualizaciones",
@@ -307,7 +294,6 @@
   "update.openGitHub": "Abrir lanzamientos en GitHub",
   "update.failed": "Error al actualizar: %@",
   "update.badge.new": "Versión v%@",
-
   "help.title": "Ayuda y guía de trackpad",
   "help.subtitle": "Domina los gestos del Magic Trackpad, los atajos personalizables y los flujos de estudio.",
   "help.tab.trackpad": "Gestos de trackpad",
@@ -333,7 +319,6 @@
   "help.workflow.compare.desc": "Selecciona dos imágenes y pulsa K para inspeccionar detalles con zoom sincronizado o una cortina vertical arrastrable.",
   "help.workflow.archive.title": "Exploración ZIP y CBZ sin descomprimir",
   "help.workflow.archive.desc": "Arrastra archivos ZIP o CBZ directamente para navegar, comparar o fijar páginas al Lienzo desde memoria sin extraer nada al disco.",
-
   "menu.file.newWindow": "Nueva ventana",
   "menu.help.guide": "Ayuda y guía de trackpad",
   "menu.help.checkUpdates": "Buscar actualizaciones…",
@@ -348,7 +333,6 @@
   "canvas.quickPeek.close": "Cerrar vista previa",
   "canvas.removedFromCanvas": "Se quitaron %d elemento(s) del lienzo",
   "canvas.toolbar.quickPeek": "Vista rápida",
-
   "browser.layout.label": "Diseño",
   "browser.layout.justified": "Justificado",
   "browser.layout.uniformGrid": "Cuadrícula uniforme",
@@ -371,7 +355,6 @@
   "canvas.menu.clearCanvas": "Vaciar lienzo",
   "canvas.cleared": "Se vaciaron %d elemento(s) del lienzo",
   "inspector.canvasSelectionHint": "Selecciona una imagen en el lienzo para inspeccionar sus detalles.",
-
   "settings.section.feedback": "Sonido y movimiento",
   "settings.feedback.soundEffects": "Efectos de sonido de estudio",
   "settings.feedback.soundEffects.desc": "Reproduce sutiles tonos acústicos al revisar, editar en el lienzo, encajar ángulos o deshacer.",
@@ -381,7 +364,6 @@
   "settings.feedback.animations.desc": "Activa transiciones fluidas, suavizado de zoom y respuesta elástica (respeta Reducir movimiento de macOS).",
   "settings.gesture.twoFingerRotate.desc": "Gira dos dedos sobre cualquier imagen del lienzo para rotarla con ajuste magnético en 0° / 90° / 180° / 270°.",
   "canvas.snap.angle": "%d°",
-
   "settings.section.defaultViewer": "Visor de imágenes predeterminado de macOS",
   "settings.defaultViewer.statusDefault": "LoopView es actualmente tu visor de imágenes predeterminado",
   "settings.defaultViewer.statusNotDefault": "LoopView no es el visor de imágenes predeterminado",
@@ -394,7 +376,6 @@
   "browser.loading": "Cargando carpeta…",
   "canvas.importing": "Importando imágenes al lienzo…",
   "canvas.importingCount": "Importando %d imagen(es) al lienzo…",
-
   "shortcut.action.toggleCanvasPureFullscreen": "Alternar lienzo en pantalla completa pura",
   "canvas.toolbar.pureFullscreen": "Pantalla completa pura",
   "canvas.pureFullscreen.exit": "Salir del modo puro",
@@ -414,7 +395,6 @@
   "folderGuard.topLevelOnly": "Solo carpeta principal (%d)",
   "folderGuard.loadCapped": "Cargar primeras %d",
   "browser.streamingProgress": "Cargando %d de %d imágenes…",
-
   "settings.section.preview": "Vista previa instantánea Lightbox",
   "settings.preview.openInPreviewMode": "Abrir imágenes del Finder en modo vista previa",
   "settings.preview.openInPreviewMode.desc": "Al hacer doble clic en una imagen del Finder se abre una ventana limpia ajustada a su proporción, sin barras laterales.",
@@ -434,5 +414,55 @@
   "preview.nextImage": "Imagen siguiente",
   "preview.counter": "%d / %d",
   "preview.hint.escClose": "Esc para cerrar · Tab para abrir el espacio completo",
-  "preview.hint.escBack": "Esc para volver · Tab para el espacio completo"
+  "preview.hint.escBack": "Esc para volver · Tab para el espacio completo",
+  "toolbar.retouch": "Estudio de retoque",
+  "menu.file.retouchStudio": "Estudio de retoque...",
+  "inspector.edit.retouchStudio": "Retoque y firma...",
+  "browser.context.retouchStudio": "Abrir en Estudio de retoque...",
+  "export.retouch.section": "Retoque y firma",
+  "export.retouch.toggle": "Aplicar receta actual de retoque",
+  "export.retouch.emptyHint": "No hay ajustes de tono ni firma activos",
+  "retouch.title": "Estudio de retoque",
+  "retouch.splitCompare": "Comparación dividida",
+  "retouch.holdOriginal": "Mantener para ver original",
+  "retouch.badge.before": "Original",
+  "retouch.badge.after": "Retocado",
+  "retouch.section.presets": "Preajustes",
+  "retouch.section.strength": "Intensidad",
+  "retouch.section.adjustments": "Tono y claridad",
+  "retouch.section.signature": "Firma superpuesta",
+  "retouch.preset.original": "Original",
+  "retouch.preset.illustrationPolish": "Acabado de ilustración",
+  "retouch.preset.vividPop": "Contraste vivo",
+  "retouch.preset.softPastel": "Pastel suave",
+  "retouch.preset.saveCurrent": "Guardar ajuste actual",
+  "retouch.preset.namePlaceholder": "Nombre del preajuste...",
+  "retouch.preset.saveConfirm": "Guardar",
+  "retouch.preset.delete": "Eliminar preajuste",
+  "retouch.strength.subtle": "Suave",
+  "retouch.strength.standard": "Estándar",
+  "retouch.strength.vivid": "Intenso",
+  "retouch.action.resetNeutral": "Poner a cero",
+  "retouch.action.resetDefault": "Predeterminado",
+  "retouch.action.batchExport": "Aplicar y exportar lote...",
+  "retouch.action.saveCopy": "Guardar copia como...",
+  "retouch.slider.brightness": "Brillo",
+  "retouch.slider.contrast": "Contraste",
+  "retouch.slider.highlights": "Altas luces",
+  "retouch.slider.shadows": "Sombras",
+  "retouch.slider.whites": "Blancos",
+  "retouch.slider.blacks": "Negros",
+  "retouch.slider.vibrance": "Intensidad",
+  "retouch.slider.sharpness": "Nitidez",
+  "retouch.slider.doubleClickReset": "Doble clic en la etiqueta para restablecer a 0",
+  "retouch.signature.enable": "Activar firma superpuesta",
+  "retouch.signature.chooseFile": "Elegir PNG de firma...",
+  "retouch.signature.clear": "Quitar firma",
+  "retouch.signature.tint.original": "Original",
+  "retouch.signature.tint.white": "Blanco",
+  "retouch.signature.tint.black": "Negro",
+  "retouch.signature.size": "Tamaño",
+  "retouch.signature.opacity": "Opacidad",
+  "retouch.signature.dragHint": "Arrastra la firma en la vista previa para moverla o usa el control inferior derecho para cambiar su tamaño.",
+  "retouch.footer.nonDestructiveNote": "Edición no destructiva: los archivos originales nunca se modifican."
 }

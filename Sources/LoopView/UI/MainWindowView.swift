@@ -103,6 +103,10 @@ public struct MainWindowView: View {
             CropAndSaveSheet(store: store, item: item)
                 .preferredColorScheme(resolvedColorScheme)
         }
+        .sheet(item: $store.retouchTargetItem) { item in
+            RetouchStudioSheet(store: store, item: item)
+                .preferredColorScheme(resolvedColorScheme)
+        }
         .sheet(isPresented: $store.showBatchExportSheet) {
             BatchExportSheet(store: store)
                 .preferredColorScheme(resolvedColorScheme)
@@ -187,11 +191,19 @@ public struct MainWindowView: View {
                 }
 
                 StudioIconButton(
+                    systemImage: "wand.and.stars",
+                    label: l10n.t("toolbar.retouch"),
+                    isDisabled: store.inspectedMediaItem == nil && store.activeItem == nil && store.filteredItems.isEmpty
+                ) {
+                    store.openRetouchSheet()
+                }
+
+                StudioIconButton(
                     systemImage: "square.and.arrow.up",
                     label: l10n.t("toolbar.export"),
                     isDisabled: store.filteredItems.isEmpty
                 ) {
-                    store.showBatchExportSheet = true
+                    store.openBatchExportSheet(applyRetouch: false)
                 }
             }
 
@@ -421,7 +433,7 @@ public struct MainWindowView: View {
             return event
         }
 
-        if store.showSettingsSheet || store.cropTargetItem != nil || store.showBatchExportSheet
+        if store.showSettingsSheet || store.cropTargetItem != nil || store.retouchTargetItem != nil || store.showBatchExportSheet
             || store.showHelpGuideSheet || store.showAboutUpdateSheet || store.pendingLargeFolderAlert != nil {
             return event
         }

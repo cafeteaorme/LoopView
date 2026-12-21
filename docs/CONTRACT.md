@@ -680,3 +680,10 @@ All 10 JSON files under `Sources/LoopView/Resources/Locales/` (`zh-Hans.json`, `
 - `preview.counter` (format `%d`, `%d`)
 - `preview.hint.escClose`
 - `preview.hint.escBack`
+
+### v1.7.0 Native Retouch Studio & Signature Overlay (50 keys)
+- Models (`RetouchModels.swift`): `RetouchStrength`, `ColorAdjustments`, `SignatureTintMode`, `SignatureOverlaySettings`, `RetouchRecipe`, `RetouchPreset`
+- Services (`RetouchEngine.swift`): `RetouchEngine` (Metal compute pipeline + CPU fallback + signature trim/composite), `RetouchPresetStore` (`retouch_state.json`)
+- Extended `BatchExportOptions` with optional `retouchRecipe: RetouchRecipe? = nil`; added `ImageEditService.saveRetouchedCopy(...)` and `AppStore.openRetouchSheet(for:)`, `AppStore.openBatchExportSheet(applyRetouch:)`, `AppStore.saveRetouchedCopy(of:recipe:to:)`
+- UI (`RetouchStudioSheet.swift`): 8-slider panel, built-in/custom presets, strength switcher, interactive Before/After split curtain, draggable/resizable signature overlay, single save & batch export handoff
+- Keys: `toolbar.retouch`, `menu.file.retouchStudio`, `inspector.edit.retouchStudio`, `browser.context.retouchStudio`, `export.retouch.*` (3), `retouch.*` (43)

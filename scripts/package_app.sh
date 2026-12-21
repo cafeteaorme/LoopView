@@ -12,8 +12,8 @@ fi
 
 APP_NAME="LoopView"
 BUNDLE_ID="com.ayanamid.loopview"
-VERSION="1.6.0"
-BUILD_NUMBER="7"
+VERSION="1.7.0"
+BUILD_NUMBER="8"
 ARCH="arm64"
 
 DIST_DIR="${REPO_ROOT}/dist"

@@ -404,6 +404,10 @@ struct BrowserGridContainerView: View {
             onSetCompareRight: {
                 store.setCompareRight(item)
             },
+            onRetouch: {
+                store.selectItem(item, mode: .replace)
+                store.openRetouchSheet(for: item)
+            },
             onCropSaveAs: {
                 store.selectItem(item, mode: .replace)
                 store.openCropSheet(for: item)
@@ -545,6 +549,7 @@ private struct BrowserThumbnailCard: View {
     let onSendToCanvas: () -> Void
     let onSetCompareLeft: () -> Void
     let onSetCompareRight: () -> Void
+    let onRetouch: () -> Void
     let onCropSaveAs: () -> Void
     let onBatchExport: () -> Void
     let onRevealInFinder: () -> Void
@@ -685,6 +690,12 @@ private struct BrowserThumbnailCard: View {
             }
 
             Divider()
+
+            Button {
+                onRetouch()
+            } label: {
+                Label(l10n.t("browser.context.retouchStudio"), systemImage: "wand.and.stars")
+            }
 
             Button {
                 onCropSaveAs()

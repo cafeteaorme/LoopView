@@ -164,6 +164,7 @@ public struct BatchExportOptions: Sendable, Equatable {
     public var outputDirectory: URL
     public var filenamePrefix: String
     public var filenameSuffix: String
+    public var retouchRecipe: RetouchRecipe?
 
     public init(
         format: ImageExportFormat = .jpeg,
@@ -171,7 +172,8 @@ public struct BatchExportOptions: Sendable, Equatable {
         maxEdgePixels: Int? = nil,
         outputDirectory: URL,
         filenamePrefix: String = "",
-        filenameSuffix: String = ""
+        filenameSuffix: String = "",
+        retouchRecipe: RetouchRecipe? = nil
     ) {
         self.format = format
         self.quality = min(max(quality, 0.1), 1.0)
@@ -179,6 +181,7 @@ public struct BatchExportOptions: Sendable, Equatable {
         self.outputDirectory = outputDirectory
         self.filenamePrefix = filenamePrefix
         self.filenameSuffix = filenameSuffix
+        self.retouchRecipe = retouchRecipe
     }
 }
 

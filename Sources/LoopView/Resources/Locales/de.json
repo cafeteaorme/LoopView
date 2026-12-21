@@ -4,7 +4,6 @@
   "mode.browser": "Browser",
   "mode.canvas": "Leinwand",
   "mode.compare": "Vergleich",
-
   "toolbar.openFolder": "Ordner öffnen",
   "toolbar.openArchive": "Archiv öffnen",
   "toolbar.sendToCanvas": "An Leinwand senden",
@@ -15,7 +14,6 @@
   "toolbar.inspector": "Inspektor",
   "toolbar.settings": "Einstellungen",
   "toolbar.export": "Stapelexport",
-
   "menu.file": "Ablage",
   "menu.file.openFolder": "Ordner öffnen…",
   "menu.file.openArchive": "Archiv öffnen (ZIP/CBZ)…",
@@ -38,7 +36,6 @@
   "menu.review.clearStatus": "Prüfstatus löschen",
   "menu.review.rate": "Bewertung festlegen",
   "menu.review.moveToTrash": "In den Papierkorb legen",
-
   "browser.source.title": "Quelle",
   "browser.source.none": "Kein Ordner oder Archiv geöffnet",
   "browser.source.archiveBadge": "Archiv (schreibgeschützt)",
@@ -66,7 +63,6 @@
   "browser.context.moveToTrash": "In den Papierkorb legen",
   "browser.context.cropSaveAs": "Zuschneiden & Sichern unter…",
   "browser.context.batchExport": "Stapelexport…",
-
   "filter.status.all": "Alle",
   "filter.status.approved": "Freigegeben",
   "filter.status.maybe": "Vielleicht",
@@ -90,7 +86,6 @@
   "review.tag.green": "Grün",
   "review.tag.blue": "Blau",
   "review.tag.purple": "Violett",
-
   "canvas.empty.title": "Endlose Referenz-Leinwand",
   "canvas.empty.subtitle": "Bilder, Ordner oder ZIP/CBZ-Archive hier ablegen oder aus dem Browser senden.",
   "canvas.toolbar.addImages": "Bilder hinzufügen",
@@ -121,7 +116,6 @@
   "canvas.menu.bringToFront": "In den Vordergrund",
   "canvas.menu.removeFromCanvas": "Von Leinwand entfernen",
   "canvas.menu.revealInFinder": "Im Finder zeigen",
-
   "compare.mode.sideBySide": "Nebeneinander",
   "compare.mode.splitCurtain": "Geteilter Vorhang",
   "compare.syncZoom": "Zoom synchronisieren",
@@ -134,7 +128,6 @@
   "compare.filmstrip.setLeft": "Links setzen",
   "compare.filmstrip.setRight": "Rechts setzen",
   "compare.noSlotImage": "Kein Bild zugewiesen",
-
   "inspector.title": "Inspektor",
   "inspector.noSelection": "Kein Bild ausgewählt",
   "inspector.section.file": "Dateiinformationen",
@@ -165,7 +158,6 @@
   "inspector.edit.cropSaveAs": "Zuschneiden & Sichern unter…",
   "inspector.edit.batchExport": "Stapelexport…",
   "inspector.edit.revealInFinder": "Im Finder zeigen",
-
   "crop.title": "Zuschneiden & Sichern unter",
   "crop.aspect.free": "Frei",
   "crop.aspect.square": "1:1",
@@ -188,7 +180,6 @@
   "export.start": "Exportieren",
   "export.progress": "Exportiere %d von %d…",
   "export.done": "%d Bild(er) exportiert",
-
   "settings.title": "Einstellungen",
   "settings.section.language": "Sprache",
   "settings.language.label": "Oberflächensprache",
@@ -210,7 +201,6 @@
   "settings.gesture.twoFingerRotate": "Zwei-Finger-Drehung auf der Leinwand",
   "settings.section.favorites": "Favoriten-Zielordner",
   "settings.favorites.empty": "Noch keine Favoritenordner eingerichtet.",
-
   "common.cancel": "Abbrechen",
   "common.done": "Fertig",
   "common.close": "Schließen",
@@ -228,7 +218,6 @@
   "toast.archiveReadOnly": "Archivobjekte sind schreibgeschützt und können nicht verschoben oder gelöscht werden",
   "toast.errorGeneric": "Fehler: %@",
   "toast.sessionRestored": "Vorherige Sitzung wiederhergestellt",
-
   "shortcut.category.navigation": "Navigation & Modi",
   "shortcut.category.browserReview": "Browser & Bewertung",
   "shortcut.category.canvas": "Leinwand",
@@ -264,7 +253,6 @@
   "shortcut.action.showHelpGuide": "Hilfe & Gesten-Handbuch öffnen",
   "shortcut.action.newWindow": "Neues Fenster",
   "shortcut.action.checkForUpdates": "Nach Updates suchen",
-
   "settings.tab.general": "Allgemein",
   "settings.tab.gestures": "Gesten",
   "settings.tab.shortcuts": "Kurzbefehle",
@@ -287,7 +275,6 @@
   "settings.updates.autoDownload": "Neue Updates automatisch im Hintergrund laden",
   "settings.updates.currentVersion": "Aktuelle Version: %@",
   "settings.updates.checkNow": "Nach Updates suchen…",
-
   "update.title": "Über & Updates",
   "update.repoLabel": "GitHub-Repository",
   "update.checkNow": "Nach Updates suchen",
@@ -307,7 +294,6 @@
   "update.openGitHub": "Releases auf GitHub öffnen",
   "update.failed": "Update fehlgeschlagen: %@",
   "update.badge.new": "Update v%@",
-
   "help.title": "Hilfe & Trackpad-Leitfaden",
   "help.subtitle": "Beherrsche Magic-Trackpad-Gesten, eigene Kurzbefehle und Studio-Workflows.",
   "help.tab.trackpad": "Trackpad-Gesten",
@@ -333,7 +319,6 @@
   "help.workflow.compare.desc": "Wähle zwei Bilder und drücke K, um Details mit synchronisiertem Zoom oder einem verschiebbaren Trennvorhang zu vergleichen.",
   "help.workflow.archive.title": "ZIP- & CBZ-Archive ohne Entpacken",
   "help.workflow.archive.desc": "Ziehe ZIP- oder CBZ-Archive direkt ins Fenster, um Seiten direkt aus dem Speicher zu sichten, zu vergleichen oder auf die Leinwand zu legen.",
-
   "menu.file.newWindow": "Neues Fenster",
   "menu.help.guide": "Hilfe & Trackpad-Leitfaden",
   "menu.help.checkUpdates": "Nach Updates suchen…",
@@ -348,7 +333,6 @@
   "canvas.quickPeek.close": "Vorschau schließen",
   "canvas.removedFromCanvas": "%d Objekt(e) von der Leinwand entfernt",
   "canvas.toolbar.quickPeek": "Schnellvorschau",
-
   "browser.layout.label": "Layout",
   "browser.layout.justified": "Ausgeglichen",
   "browser.layout.uniformGrid": "Gleichmäßiges Raster",
@@ -371,7 +355,6 @@
   "canvas.menu.clearCanvas": "Leinwand leeren",
   "canvas.cleared": "%d Objekt(e) von der Leinwand geleert",
   "inspector.canvasSelectionHint": "Wähle ein Bild auf der Leinwand aus, um seine Details anzuzeigen.",
-
   "settings.section.feedback": "Audio & Bewegung",
   "settings.feedback.soundEffects": "Studio-Soundeffekte",
   "settings.feedback.soundEffects.desc": "Spielt dezentes akustisches Feedback bei Bewertungen, Leinwand-Aktionen, Winkel-Einrasten und Widerrufen.",
@@ -381,7 +364,6 @@
   "settings.feedback.animations.desc": "Aktiviert geschmeidige Übergänge, Zoom-Easing und Feder-Feedback (beachtet macOS „Bewegung reduzieren“).",
   "settings.gesture.twoFingerRotate.desc": "Drehe zwei Finger über einem Leinwandbild für flüssige Rotation mit magnetischem Einrasten bei 0° / 90° / 180° / 270°.",
   "canvas.snap.angle": "%d°",
-
   "settings.section.defaultViewer": "Standard-Bildbetrachter unter macOS",
   "settings.defaultViewer.statusDefault": "LoopView ist derzeit dein Standard-Bildbetrachter",
   "settings.defaultViewer.statusNotDefault": "LoopView ist derzeit nicht als Standard festgelegt",
@@ -394,7 +376,6 @@
   "browser.loading": "Ordner wird geladen…",
   "canvas.importing": "Bilder werden auf die Leinwand importiert…",
   "canvas.importingCount": "%d Bild(er) werden auf die Leinwand importiert…",
-
   "shortcut.action.toggleCanvasPureFullscreen": "Reinen Leinwand-Vollbildmodus umschalten",
   "canvas.toolbar.pureFullscreen": "Reiner Vollbildmodus",
   "canvas.pureFullscreen.exit": "Reinen Modus beenden",
@@ -414,7 +395,6 @@
   "folderGuard.topLevelOnly": "Nur oberste Ebene (%d)",
   "folderGuard.loadCapped": "Erste %d laden",
   "browser.streamingProgress": "Lade %d von %d Bildern…",
-
   "settings.section.preview": "Sofort-Lightbox-Vorschau",
   "settings.preview.openInPreviewMode": "Finder-Bilder direkt im Lightbox-Vorschaumodus öffnen",
   "settings.preview.openInPreviewMode.desc": "Ein Doppelklick im Finder öffnet ein puristisches, an das Bildseitenverhältnis angepasstes Fenster ohne Seitenleisten.",
@@ -434,5 +414,55 @@
   "preview.nextImage": "Nächstes Bild",
   "preview.counter": "%d / %d",
   "preview.hint.escClose": "Esc zum Schließen · Tab für Arbeitsbereich",
-  "preview.hint.escBack": "Esc zurück zum Browser · Tab für Arbeitsbereich"
+  "preview.hint.escBack": "Esc zurück zum Browser · Tab für Arbeitsbereich",
+  "toolbar.retouch": "Retusche-Studio",
+  "menu.file.retouchStudio": "Retusche-Studio...",
+  "inspector.edit.retouchStudio": "Retusche & Signatur...",
+  "browser.context.retouchStudio": "Im Retusche-Studio öffnen...",
+  "export.retouch.section": "Retusche & Signatur",
+  "export.retouch.toggle": "Aktuelles Retusche-Rezept anwenden",
+  "export.retouch.emptyHint": "Keine aktiven Tonwertkorrekturen oder Signatur",
+  "retouch.title": "Retusche-Studio",
+  "retouch.splitCompare": "Geteilter Vergleich",
+  "retouch.holdOriginal": "Halten für Original",
+  "retouch.badge.before": "Original",
+  "retouch.badge.after": "Bearbeitet",
+  "retouch.section.presets": "Voreinstellungen",
+  "retouch.section.strength": "Stärke",
+  "retouch.section.adjustments": "Tonwerte & Klarheit",
+  "retouch.section.signature": "Signatur-Overlay",
+  "retouch.preset.original": "Original",
+  "retouch.preset.illustrationPolish": "Illustrations-Finish",
+  "retouch.preset.vividPop": "Kräftig & Klar",
+  "retouch.preset.softPastel": "Sanftes Pastell",
+  "retouch.preset.saveCurrent": "Aktuelle Einstellung speichern",
+  "retouch.preset.namePlaceholder": "Name der Voreinstellung...",
+  "retouch.preset.saveConfirm": "Speichern",
+  "retouch.preset.delete": "Voreinstellung löschen",
+  "retouch.strength.subtle": "Dezent",
+  "retouch.strength.standard": "Standard",
+  "retouch.strength.vivid": "Stark",
+  "retouch.action.resetNeutral": "Alle auf 0",
+  "retouch.action.resetDefault": "Standard-Finish",
+  "retouch.action.batchExport": "Stapel anwenden & exportieren...",
+  "retouch.action.saveCopy": "Kopie sichern unter...",
+  "retouch.slider.brightness": "Helligkeit",
+  "retouch.slider.contrast": "Kontrast",
+  "retouch.slider.highlights": "Lichter",
+  "retouch.slider.shadows": "Tiefen",
+  "retouch.slider.whites": "Weiß",
+  "retouch.slider.blacks": "Schwarz",
+  "retouch.slider.vibrance": "Dynamik",
+  "retouch.slider.sharpness": "Schärfe",
+  "retouch.slider.doubleClickReset": "Doppelklick auf Beschriftung setzt auf 0 zurück",
+  "retouch.signature.enable": "Signatur-Overlay aktivieren",
+  "retouch.signature.chooseFile": "Signatur-PNG auswählen...",
+  "retouch.signature.clear": "Signatur entfernen",
+  "retouch.signature.tint.original": "Original",
+  "retouch.signature.tint.white": "Weiß",
+  "retouch.signature.tint.black": "Schwarz",
+  "retouch.signature.size": "Größe",
+  "retouch.signature.opacity": "Deckkraft",
+  "retouch.signature.dragHint": "Ziehe die Signatur in der Vorschau zum Positionieren und den Griff unten rechts zum Skalieren.",
+  "retouch.footer.nonDestructiveNote": "Nicht-destruktive Bearbeitung: Originaldateien bleiben unverändert."
 }

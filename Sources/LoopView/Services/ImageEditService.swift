@@ -28,9 +28,14 @@ public final class ImageEditService: @unchecked Sendable {
     public static let shared = ImageEditService()
 
     private let imageLoader: ImageLoaderService
+    private let retouchEngine: RetouchEngine
 
-    public init(imageLoader: ImageLoaderService = .shared) {
+    public init(
+        imageLoader: ImageLoaderService = .shared,
+        retouchEngine: RetouchEngine = .shared
+    ) {
         self.imageLoader = imageLoader
+        self.retouchEngine = retouchEngine
     }
 
     // MARK: - Transform & Resize
@@ -198,7 +203,25 @@ public final class ImageEditService: @unchecked Sendable {
         return destinationURL
     }
 
-    /// Batch export multiple items to an output directory with format conversion, quality, and optional max-edge resize.
+    /// Non-destructive Save-As retouched copy (applies color adjustments & optional signature overlay).
+    @discardableResult
+    public func saveRetouchedCopy(
+        source: MediaSource,
+        recipe: RetouchRecipe,
+        format: ImageExportFormat? = nil,
+        quality: Double = 0.92,
+        destinationURL: URL
+    ) async throws -> URL {
+        guard let original = await imageLoader.loadCGImage(for: source, maxPixelSize: nil) else {
+            throw ImageEditError.failedToLoadSource(source)
+        }
+        let processed = retouchEngine.apply(recipe: recipe, to: original)
+        let resolvedFormat = format ?? Self.inferFormat(from: destinationURL)
+        try saveImage(processed, to: destinationURL, format: resolvedFormat, quality: quality)
+        return destinationURL
+    }
+
+    /// Batch export multiple items to an output directory with optional retouch recipe, format conversion, quality, and max-edge resize.
     public func batchExport(
         items: [MediaItem],
         options: BatchExportOptions,
@@ -209,13 +232,18 @@ public final class ImageEditService: @unchecked Sendable {
         var exportedURLs: [URL] = []
         exportedURLs.reserveCapacity(items.count)
         let total = items.count
+        let activeRecipe: RetouchRecipe? = {
+            if let r = options.retouchRecipe, !r.isIdentity { return r }
+            return nil
+        }()
 
         for (index, item) in items.enumerated() {
             guard let cg = await imageLoader.loadCGImage(for: item.source, maxPixelSize: nil) else {
                 progress?(index + 1, total)
                 continue
             }
-            let resized = resizeIfNeeded(image: cg, maxEdgePixels: options.maxEdgePixels)
+            let working = activeRecipe.map { retouchEngine.apply(recipe: $0, to: cg) } ?? cg
+            let resized = resizeIfNeeded(image: working, maxEdgePixels: options.maxEdgePixels)
             let baseName = (item.name as NSString).deletingPathExtension
             let desiredName = "\(options.filenamePrefix)\(baseName)\(options.filenameSuffix).\(options.format.fileExtension)"
             let dstURL = uniqueOutputURL(in: options.outputDirectory, filename: desiredName)

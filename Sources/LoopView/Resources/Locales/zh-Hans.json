@@ -4,7 +4,6 @@
   "mode.browser": "浏览",
   "mode.canvas": "画布",
   "mode.compare": "对比",
-
   "toolbar.openFolder": "打开文件夹",
   "toolbar.openArchive": "打开压缩包",
   "toolbar.sendToCanvas": "发送到画布",
@@ -15,7 +14,6 @@
   "toolbar.inspector": "检查器",
   "toolbar.settings": "设置",
   "toolbar.export": "批量导出",
-
   "menu.file": "文件",
   "menu.file.openFolder": "打开文件夹…",
   "menu.file.openArchive": "打开压缩包（ZIP/CBZ）…",
@@ -38,7 +36,6 @@
   "menu.review.clearStatus": "清除审片状态",
   "menu.review.rate": "设置星级",
   "menu.review.moveToTrash": "移到废纸篓",
-
   "browser.source.title": "当前来源",
   "browser.source.none": "尚未打开文件夹或压缩包",
   "browser.source.archiveBadge": "压缩包（只读）",
@@ -66,7 +63,6 @@
   "browser.context.moveToTrash": "移到废纸篓",
   "browser.context.cropSaveAs": "裁剪并另存为…",
   "browser.context.batchExport": "批量导出…",
-
   "filter.status.all": "全部",
   "filter.status.approved": "已通过",
   "filter.status.maybe": "待定",
@@ -90,7 +86,6 @@
   "review.tag.green": "绿色",
   "review.tag.blue": "蓝色",
   "review.tag.purple": "紫色",
-
   "canvas.empty.title": "无限参考图画布",
   "canvas.empty.subtitle": "拖入图片、文件夹或 ZIP/CBZ 压缩包，或从浏览模式发送所选图片。",
   "canvas.toolbar.addImages": "添加图片",
@@ -121,7 +116,6 @@
   "canvas.menu.bringToFront": "置于顶层",
   "canvas.menu.removeFromCanvas": "从画布移除",
   "canvas.menu.revealInFinder": "在访达中显示",
-
   "compare.mode.sideBySide": "并排对比",
   "compare.mode.splitCurtain": "卷帘对比",
   "compare.syncZoom": "同步缩放",
@@ -134,7 +128,6 @@
   "compare.filmstrip.setLeft": "设为左图",
   "compare.filmstrip.setRight": "设为右图",
   "compare.noSlotImage": "未指定图片",
-
   "inspector.title": "检查器",
   "inspector.noSelection": "未选中图片",
   "inspector.section.file": "文件信息",
@@ -165,7 +158,6 @@
   "inspector.edit.cropSaveAs": "裁剪并另存为…",
   "inspector.edit.batchExport": "批量导出…",
   "inspector.edit.revealInFinder": "在访达中显示",
-
   "crop.title": "裁剪并另存为",
   "crop.aspect.free": "自由比例",
   "crop.aspect.square": "1:1",
@@ -188,7 +180,6 @@
   "export.start": "开始导出",
   "export.progress": "正在导出 %d / %d…",
   "export.done": "已成功导出 %d 张图片",
-
   "settings.title": "设置",
   "settings.section.language": "语言",
   "settings.language.label": "界面语言",
@@ -210,7 +201,6 @@
   "settings.gesture.twoFingerRotate": "画布启用双指旋转图片",
   "settings.section.favorites": "常用移动目录",
   "settings.favorites.empty": "暂未添加常用目录。",
-
   "common.cancel": "取消",
   "common.done": "完成",
   "common.close": "关闭",
@@ -228,7 +218,6 @@
   "toast.archiveReadOnly": "压缩包内的文件为只读，无法移动或删除",
   "toast.errorGeneric": "操作失败：%@",
   "toast.sessionRestored": "已恢复上次会话",
-
   "shortcut.category.navigation": "导航与模式",
   "shortcut.category.browserReview": "浏览与审片",
   "shortcut.category.canvas": "参考画布",
@@ -264,7 +253,6 @@
   "shortcut.action.showHelpGuide": "打开帮助与手势指南",
   "shortcut.action.newWindow": "新建窗口",
   "shortcut.action.checkForUpdates": "检查更新",
-
   "settings.tab.general": "通用",
   "settings.tab.gestures": "手势",
   "settings.tab.shortcuts": "快捷键",
@@ -287,7 +275,6 @@
   "settings.updates.autoDownload": "发现新版本时后台自动下载",
   "settings.updates.currentVersion": "当前版本：%@",
   "settings.updates.checkNow": "立即检查更新…",
-
   "update.title": "关于与更新",
   "update.repoLabel": "GitHub 仓库",
   "update.checkNow": "检查更新",
@@ -307,7 +294,6 @@
   "update.openGitHub": "在 GitHub 查看发布页",
   "update.failed": "更新失败：%@",
   "update.badge.new": "新版本 v%@",
-
   "help.title": "帮助与妙控板指南",
   "help.subtitle": "快速掌握妙控板原生手势、自定义快捷键与工作室高效流程。",
   "help.tab.trackpad": "妙控板手势",
@@ -333,7 +319,6 @@
   "help.workflow.compare.desc": "选中两张图片按 K 进入对比模式，支持双图同步缩放平移或拖拽卷帘滑块逐像素比对细节。",
   "help.workflow.archive.title": "免解压直读 ZIP / CBZ",
   "help.workflow.archive.desc": "直接拖入 ZIP 或 CBZ 漫画压缩包，纯内存实时解码浏览、对比或发送到参考画布，无需在硬盘留下临时文件。",
-
   "menu.file.newWindow": "新建窗口",
   "menu.help.guide": "帮助与手势指南",
   "menu.help.checkUpdates": "检查更新…",
@@ -348,7 +333,6 @@
   "canvas.quickPeek.close": "关闭预览",
   "canvas.removedFromCanvas": "已从画布移除 %d 项",
   "canvas.toolbar.quickPeek": "快速预览",
-
   "browser.layout.label": "布局",
   "browser.layout.justified": "等高自适应",
   "browser.layout.uniformGrid": "等宽网格",
@@ -371,7 +355,6 @@
   "canvas.menu.clearCanvas": "清空画布",
   "canvas.cleared": "已清空画布中的 %d 项",
   "inspector.canvasSelectionHint": "在画布中选中一张图片即可查看详情与直方图。",
-
   "settings.section.feedback": "音效与动效",
   "settings.feedback.soundEffects": "工作室交互音效",
   "settings.feedback.soundEffects.desc": "在审片标记、画布增删、角度吸附与撤销时播放轻柔克制的质感提示音。",
@@ -381,7 +364,6 @@
   "settings.feedback.animations.desc": "启用丝滑转场、缩放缓动与弹性反馈（自动遵循 macOS「减弱动态效果」设置）。",
   "settings.gesture.twoFingerRotate.desc": "在画布图片上双指旋转即可自由调整角度，并在 0° / 90° / 180° / 270° 处自动磁吸对齐。",
   "canvas.snap.angle": "%d°",
-
   "settings.section.defaultViewer": "系统默认看图软件",
   "settings.defaultViewer.statusDefault": "LoopView 当前已是默认看图软件",
   "settings.defaultViewer.statusNotDefault": "LoopView 当前不是系统默认看图软件",
@@ -394,7 +376,6 @@
   "browser.loading": "正在载入图片…",
   "canvas.importing": "正在导入图片到画布…",
   "canvas.importingCount": "正在导入 %d 张图片到画布…",
-
   "shortcut.action.toggleCanvasPureFullscreen": "切换画布纯净全屏",
   "canvas.toolbar.pureFullscreen": "纯净全屏",
   "canvas.pureFullscreen.exit": "退出纯净模式",
@@ -414,7 +395,6 @@
   "folderGuard.topLevelOnly": "仅当前目录（%d）",
   "folderGuard.loadCapped": "仅加载前 %d 张",
   "browser.streamingProgress": "正在载入 %d / %d 张图片…",
-
   "settings.section.preview": "极简灯箱预览模式",
   "settings.preview.openInPreviewMode": "访达双击图片直接进入灯箱预览模式",
   "settings.preview.openInPreviewMode.desc": "在访达中双击图片时，以贴合原图纵横比的极简无边灯箱窗口瞬间打开，零侧栏干扰。",
@@ -434,5 +414,55 @@
   "preview.nextImage": "下一张",
   "preview.counter": "%d / %d",
   "preview.hint.escClose": "按 Esc 关闭窗口 · Tab 展开工作台",
-  "preview.hint.escBack": "按 Esc 返回浏览网格 · Tab 展开工作台"
+  "preview.hint.escBack": "按 Esc 返回浏览网格 · Tab 展开工作台",
+  "toolbar.retouch": "精修工作台",
+  "menu.file.retouchStudio": "精修工作台...",
+  "inspector.edit.retouchStudio": "精修调色与签名...",
+  "browser.context.retouchStudio": "在精修工作台打开...",
+  "export.retouch.section": "精修与签名",
+  "export.retouch.toggle": "套用当前精修工作台方案",
+  "export.retouch.emptyHint": "当前未启用任何调色或签名覆盖",
+  "retouch.title": "精修工作台",
+  "retouch.splitCompare": "卷帘对比",
+  "retouch.holdOriginal": "按住看原图",
+  "retouch.badge.before": "原图",
+  "retouch.badge.after": "精修后",
+  "retouch.section.presets": "预设方案",
+  "retouch.section.strength": "强度档位",
+  "retouch.section.adjustments": "影调与清晰度",
+  "retouch.section.signature": "签名 / 水印叠加",
+  "retouch.preset.original": "原始无改动",
+  "retouch.preset.illustrationPolish": "插画精修",
+  "retouch.preset.vividPop": "鲜明通透",
+  "retouch.preset.softPastel": "柔和粉彩",
+  "retouch.preset.saveCurrent": "保存当前为预设",
+  "retouch.preset.namePlaceholder": "输入预设名称...",
+  "retouch.preset.saveConfirm": "保存",
+  "retouch.preset.delete": "删除预设",
+  "retouch.strength.subtle": "弱",
+  "retouch.strength.standard": "标准",
+  "retouch.strength.vivid": "强",
+  "retouch.action.resetNeutral": "全部归零",
+  "retouch.action.resetDefault": "插画默认",
+  "retouch.action.batchExport": "批量套用并导出...",
+  "retouch.action.saveCopy": "另存副本...",
+  "retouch.slider.brightness": "亮度",
+  "retouch.slider.contrast": "对比度",
+  "retouch.slider.highlights": "高光",
+  "retouch.slider.shadows": "阴影",
+  "retouch.slider.whites": "白色色阶",
+  "retouch.slider.blacks": "黑色色阶",
+  "retouch.slider.vibrance": "自然饱和度",
+  "retouch.slider.sharpness": "清晰锐化",
+  "retouch.slider.doubleClickReset": "双击参数名可归零",
+  "retouch.signature.enable": "启用签名叠加",
+  "retouch.signature.chooseFile": "选择透明签名 PNG...",
+  "retouch.signature.clear": "清除签名",
+  "retouch.signature.tint.original": "原色",
+  "retouch.signature.tint.white": "纯白",
+  "retouch.signature.tint.black": "纯黑",
+  "retouch.signature.size": "尺寸",
+  "retouch.signature.opacity": "不透明度",
+  "retouch.signature.dragHint": "可在右侧画布直接拖动签名调整位置，拖动右下角圆点缩放大小。",
+  "retouch.footer.nonDestructiveNote": "非破坏性编辑：始终另存为新副本，绝不改动原图。"
 }

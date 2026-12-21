@@ -4,7 +4,6 @@
   "mode.browser": "브라우저",
   "mode.canvas": "캔버스",
   "mode.compare": "비교",
-
   "toolbar.openFolder": "폴더 열기",
   "toolbar.openArchive": "압축 파일 열기",
   "toolbar.sendToCanvas": "캔버스로 보내기",
@@ -15,7 +14,6 @@
   "toolbar.inspector": "인스펙터",
   "toolbar.settings": "설정",
   "toolbar.export": "일괄 내보내기",
-
   "menu.file": "파일",
   "menu.file.openFolder": "폴더 열기…",
   "menu.file.openArchive": "압축 파일 열기 (ZIP/CBZ)…",
@@ -38,7 +36,6 @@
   "menu.review.clearStatus": "리뷰 상태 지우기",
   "menu.review.rate": "별점 설정",
   "menu.review.moveToTrash": "휴지통으로 이동",
-
   "browser.source.title": "소스",
   "browser.source.none": "열린 폴더 또는 압축 파일 없음",
   "browser.source.archiveBadge": "압축 파일 (읽기 전용)",
@@ -66,7 +63,6 @@
   "browser.context.moveToTrash": "휴지통으로 이동",
   "browser.context.cropSaveAs": "자르기 및 다른 이름으로 저장…",
   "browser.context.batchExport": "일괄 내보내기…",
-
   "filter.status.all": "전체",
   "filter.status.approved": "승인됨",
   "filter.status.maybe": "보류",
@@ -90,7 +86,6 @@
   "review.tag.green": "초록",
   "review.tag.blue": "파랑",
   "review.tag.purple": "보라",
-
   "canvas.empty.title": "무한 레퍼런스 캔버스",
   "canvas.empty.subtitle": "이미지, 폴더 또는 ZIP/CBZ 파일을 드롭하거나 브라우저 모드에서 항목을 보내세요.",
   "canvas.toolbar.addImages": "이미지 추가",
@@ -121,7 +116,6 @@
   "canvas.menu.bringToFront": "맨 앞으로 가져오기",
   "canvas.menu.removeFromCanvas": "캔버스에서 제거",
   "canvas.menu.revealInFinder": "Finder에서 보기",
-
   "compare.mode.sideBySide": "나란히 비교",
   "compare.mode.splitCurtain": "분할 커튼",
   "compare.syncZoom": "확대/축소 동기화",
@@ -134,7 +128,6 @@
   "compare.filmstrip.setLeft": "왼쪽 지정",
   "compare.filmstrip.setRight": "오른쪽 지정",
   "compare.noSlotImage": "지정된 이미지 없음",
-
   "inspector.title": "인스펙터",
   "inspector.noSelection": "선택된 이미지 없음",
   "inspector.section.file": "파일 정보",
@@ -165,7 +158,6 @@
   "inspector.edit.cropSaveAs": "자르기 및 다른 이름으로 저장…",
   "inspector.edit.batchExport": "일괄 내보내기…",
   "inspector.edit.revealInFinder": "Finder에서 보기",
-
   "crop.title": "자르기 및 다른 이름으로 저장",
   "crop.aspect.free": "자유",
   "crop.aspect.square": "1:1",
@@ -188,7 +180,6 @@
   "export.start": "내보내기",
   "export.progress": "%d / %d 내보내는 중…",
   "export.done": "%d개 이미지를 내보냈습니다",
-
   "settings.title": "설정",
   "settings.section.language": "언어",
   "settings.language.label": "인터페이스 언어",
@@ -210,7 +201,6 @@
   "settings.gesture.twoFingerRotate": "캔버스에서 두 손가락 회전 사용",
   "settings.section.favorites": "즐겨찾기 이동 폴더",
   "settings.favorites.empty": "등록된 즐겨찾기 폴더가 없습니다.",
-
   "common.cancel": "취소",
   "common.done": "완료",
   "common.close": "닫기",
@@ -228,7 +218,6 @@
   "toast.archiveReadOnly": "압축 파일 항목은 읽기 전용이므로 이동하거나 삭제할 수 없습니다",
   "toast.errorGeneric": "오류: %@",
   "toast.sessionRestored": "이전 세션을 복원했습니다",
-
   "shortcut.category.navigation": "탐색 및 모드",
   "shortcut.category.browserReview": "브라우저 및 리뷰",
   "shortcut.category.canvas": "캔버스",
@@ -264,7 +253,6 @@
   "shortcut.action.showHelpGuide": "도움말 및 제스처 가이드 열기",
   "shortcut.action.newWindow": "새 창",
   "shortcut.action.checkForUpdates": "업데이트 확인",
-
   "settings.tab.general": "일반",
   "settings.tab.gestures": "제스처",
   "settings.tab.shortcuts": "단축키",
@@ -287,7 +275,6 @@
   "settings.updates.autoDownload": "새 업데이트를 백그라운드에서 자동 다운로드",
   "settings.updates.currentVersion": "현재 버전: %@",
   "settings.updates.checkNow": "지금 업데이트 확인…",
-
   "update.title": "정보 및 업데이트",
   "update.repoLabel": "GitHub 저장소",
   "update.checkNow": "업데이트 확인",
@@ -307,7 +294,6 @@
   "update.openGitHub": "GitHub 릴리스 페이지 열기",
   "update.failed": "업데이트 실패: %@",
   "update.badge.new": "업데이트 v%@",
-
   "help.title": "도움말 및 트랙패드 가이드",
   "help.subtitle": "Magic Trackpad 제스처, 사용자 지정 단축키, 스튜디오 워크플로를 한눈에 익히세요.",
   "help.tab.trackpad": "트랙패드 제스처",
@@ -333,7 +319,6 @@
   "help.workflow.compare.desc": "이미지 두 장을 선택해 K를 누르면 동기화 줌/이동 또는 드래그 가능한 분할 커튼으로 미세한 차이를 비교할 수 있습니다.",
   "help.workflow.archive.title": "압축 해제 없는 ZIP / CBZ 탐색",
   "help.workflow.archive.desc": "ZIP·CBZ 파일을 바로 끌어다 놓으면 디스크에 풀지 않고 메모리에서 즉시 탐색, 비교, 캔버스 고정이 가능합니다.",
-
   "menu.file.newWindow": "새 창",
   "menu.help.guide": "도움말 및 트랙패드 가이드",
   "menu.help.checkUpdates": "업데이트 확인…",
@@ -348,7 +333,6 @@
   "canvas.quickPeek.close": "미리보기 닫기",
   "canvas.removedFromCanvas": "캔버스에서 %d개 항목을 제거했습니다",
   "canvas.toolbar.quickPeek": "빠른 미리보기",
-
   "browser.layout.label": "레이아웃",
   "browser.layout.justified": "균등 높이",
   "browser.layout.uniformGrid": "균일 격자",
@@ -371,7 +355,6 @@
   "canvas.menu.clearCanvas": "캔버스 비우기",
   "canvas.cleared": "캔버스에서 %d개 항목을 비웠습니다",
   "inspector.canvasSelectionHint": "캔버스에서 이미지를 선택하면 상세 정보를 표시합니다.",
-
   "settings.section.feedback": "사운드 및 애니메이션",
   "settings.feedback.soundEffects": "스튜디오 효과음",
   "settings.feedback.soundEffects.desc": "리뷰 표시, 캔버스 작업, 각도 스냅 및 실행 취소 시 부드러운 어쿠스틱 피드백을 재생합니다.",
@@ -381,7 +364,6 @@
   "settings.feedback.animations.desc": "부드러운 화면 전환, 확대 이징 및 스프링 피드백을 사용합니다(macOS 동작 줄이기 설정 자동 반영).",
   "settings.gesture.twoFingerRotate.desc": "캔버스 이미지 위에서 두 손가락을 돌려 부드럽게 회전하며 0° / 90° / 180° / 270°에서 자석처럼 정렬됩니다.",
   "canvas.snap.angle": "%d°",
-
   "settings.section.defaultViewer": "macOS 기본 이미지 뷰어",
   "settings.defaultViewer.statusDefault": "LoopView가 현재 기본 이미지 뷰어로 설정되어 있습니다",
   "settings.defaultViewer.statusNotDefault": "LoopView가 기본 이미지 뷰어로 설정되어 있지 않습니다",
@@ -394,7 +376,6 @@
   "browser.loading": "폴더 불러오는 중…",
   "canvas.importing": "캔버스로 이미지 가져오는 중…",
   "canvas.importingCount": "캔버스로 이미지 %d개 가져오는 중…",
-
   "shortcut.action.toggleCanvasPureFullscreen": "순수 캔버스 전체 화면 전환",
   "canvas.toolbar.pureFullscreen": "순수 전체 화면",
   "canvas.pureFullscreen.exit": "순수 모드 종료",
@@ -414,7 +395,6 @@
   "folderGuard.topLevelOnly": "최상위 폴더만 (%d)",
   "folderGuard.loadCapped": "처음 %d개만 불러오기",
   "browser.streamingProgress": "이미지 %d / %d개 불러오는 중…",
-
   "settings.section.preview": "인스턴트 라이트박스 미리보기",
   "settings.preview.openInPreviewMode": "Finder 이미지를 라이트박스 미리보기 모드로 바로 열기",
   "settings.preview.openInPreviewMode.desc": "Finder에서 이미지를 이중 클릭하면 사이드바 없이 이미지 비율에 맞춘 깔끔한 라이트박스 창으로 즉시 엽니다.",
@@ -434,5 +414,55 @@
   "preview.nextImage": "다음 이미지",
   "preview.counter": "%d / %d",
   "preview.hint.escClose": "Esc 닫기 · Tab 작업 공간 펼치기",
-  "preview.hint.escBack": "Esc 브라우저로 돌아가기 · Tab 작업 공간"
+  "preview.hint.escBack": "Esc 브라우저로 돌아가기 · Tab 작업 공간",
+  "toolbar.retouch": "리터치 스튜디오",
+  "menu.file.retouchStudio": "리터치 스튜디오...",
+  "inspector.edit.retouchStudio": "보정 및 서명...",
+  "browser.context.retouchStudio": "리터치 스튜디오에서 열기...",
+  "export.retouch.section": "보정 및 서명",
+  "export.retouch.toggle": "현재 리터치 설정 적용",
+  "export.retouch.emptyHint": "적용할 색감 보정 또는 서명이 없습니다",
+  "retouch.title": "리터치 스튜디오",
+  "retouch.splitCompare": "분할 비교",
+  "retouch.holdOriginal": "눌러서 원본 보기",
+  "retouch.badge.before": "원본",
+  "retouch.badge.after": "보정 후",
+  "retouch.section.presets": "프리셋",
+  "retouch.section.strength": "강도",
+  "retouch.section.adjustments": "톤 및 선명도",
+  "retouch.section.signature": "서명 오버레이",
+  "retouch.preset.original": "원본",
+  "retouch.preset.illustrationPolish": "일러스트 보정",
+  "retouch.preset.vividPop": "선명한 팝",
+  "retouch.preset.softPastel": "부드러운 파스텔",
+  "retouch.preset.saveCurrent": "현재 설정 저장",
+  "retouch.preset.namePlaceholder": "프리셋 이름...",
+  "retouch.preset.saveConfirm": "저장",
+  "retouch.preset.delete": "프리셋 삭제",
+  "retouch.strength.subtle": "약하게",
+  "retouch.strength.standard": "보통",
+  "retouch.strength.vivid": "강하게",
+  "retouch.action.resetNeutral": "모두 초기화",
+  "retouch.action.resetDefault": "일러스트 기본값",
+  "retouch.action.batchExport": "일괄 적용 및 내보내기...",
+  "retouch.action.saveCopy": "사본 저장...",
+  "retouch.slider.brightness": "밝기",
+  "retouch.slider.contrast": "대비",
+  "retouch.slider.highlights": "하이라이트",
+  "retouch.slider.shadows": "그림자",
+  "retouch.slider.whites": "흰색 계열",
+  "retouch.slider.blacks": "검정 계열",
+  "retouch.slider.vibrance": "활기",
+  "retouch.slider.sharpness": "선명도",
+  "retouch.slider.doubleClickReset": "라벨을 두 번 클릭하면 0으로 초기화됩니다",
+  "retouch.signature.enable": "서명 오버레이 사용",
+  "retouch.signature.chooseFile": "투명 PNG 서명 선택...",
+  "retouch.signature.clear": "서명 제거",
+  "retouch.signature.tint.original": "원본",
+  "retouch.signature.tint.white": "흰색",
+  "retouch.signature.tint.black": "검정",
+  "retouch.signature.size": "크기",
+  "retouch.signature.opacity": "불투명도",
+  "retouch.signature.dragHint": "미리보기에서 서명을 드래그해 이동하고 오른쪽 아래 핸들로 크기를 조절하세요.",
+  "retouch.footer.nonDestructiveNote": "비파괴 편집: 원본 파일은 변경되지 않습니다."
 }

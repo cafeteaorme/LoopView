@@ -2,6 +2,19 @@
 
 All notable changes to **LoopView** are documented in this file.
 
+## [1.7.0] - 2026-12-22
+
+### Added
+- **Native Metal-Accelerated Retouch Studio (`RetouchModels`, `RetouchEngine`, `RetouchPresetStore`, `RetouchStudioSheet`)**:
+  - **8-Slider Hue-Preserving Tone & Clarity Engine**: Runtime-compiled Metal compute pipeline (with deterministic CPU fallback, verified `<= 2/255` parity) implementing hue-preserving luminance tone mapping (Brightness, Highlights, Shadows, Whites, Blacks), smooth mid-gray Contrast, skin-aware Vibrance, and separable 7-tap luminance-only Unsharp Masking (Sharpness) while strictly preserving original Alpha channels.
+  - **Strength Multipliers & Built-In / Custom Presets**: Switch effortlessly between `Subtle (0.6x)`, `Standard (1.0x)`, and `Vivid (1.4x)` intensity; includes 4 built-in presets (`Original`, `Illustration Polish`, `Vivid Pop`, `Soft Pastel`) plus persistent user-saved custom presets (`~/Library/Application Support/LoopView/retouch_state.json`).
+  - **Interactive Split-Curtain & Hold-for-Original Preview**: Real-time Before/After split curtain directly inside Retouch Studio with live Metal GPU frame-time telemetry, `Hold for Original` comparison, and inline prev/next image navigation across the current container.
+  - **Transparent PNG Signature / Watermark Overlay**: Auto-trims surrounding transparent borders, supports `Original / White / Black` tint modes, opacity and size controls, and direct canvas drag-to-position + corner handle drag-to-resize (stored in normalized coordinates so batch exports align consistently across varying image resolutions).
+  - **Non-Destructive Single Save & Batch Export Handoff (`ImageEditService`, `BatchExportSheet`)**: Save individual retouched copies (`Save Copy As...`) or pass the active Retouch Studio recipe directly into `Batch Export` (`BatchExportOptions.retouchRecipe`) to apply consistent color polish and signature stamping across selected, approved, or filtered illustrations.
+  - **Multi-Entry Access**: Accessible from the top Studio toolbar (`wand.and.stars`), Inspector Quick Edit panel, Browser thumbnail context menu, Instant Lightbox Preview pill, and File menu (`Cmd+Shift+R`).
+- **10-Language Localization & Unit Tests**:
+  - Expanded all 10 locale dictionaries from 416 to **466 keys** (+50 v1.7.0 Retouch Studio keys, 100% parity across 43 Swift files, 0 UI Emoji) and added 5 new unit tests in `LoopViewV17Tests.swift` (41/41 tests passing).
+
 ## [1.6.0] - 2026-12-20
 
 ### Added

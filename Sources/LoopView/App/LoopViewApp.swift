@@ -410,8 +410,14 @@ struct LoopViewCommands: Commands {
 
             Divider()
 
+            Button(l10n.t("menu.file.retouchStudio")) {
+                store.openRetouchSheet()
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(store.inspectedMediaItem == nil && store.activeItem == nil && store.filteredItems.isEmpty)
+
             Button(l10n.t("menu.file.batchExport")) {
-                store.showBatchExportSheet = true
+                store.openBatchExportSheet(applyRetouch: false)
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
             .disabled(store.filteredItems.isEmpty)

@@ -4,7 +4,6 @@
   "mode.browser": "瀏覽",
   "mode.canvas": "畫布",
   "mode.compare": "比較",
-
   "toolbar.openFolder": "開啟資料夾",
   "toolbar.openArchive": "開啟壓縮檔",
   "toolbar.sendToCanvas": "傳送到畫布",
@@ -15,7 +14,6 @@
   "toolbar.inspector": "檢閱器",
   "toolbar.settings": "設定",
   "toolbar.export": "批次匯出",
-
   "menu.file": "檔案",
   "menu.file.openFolder": "開啟資料夾…",
   "menu.file.openArchive": "開啟壓縮檔（ZIP/CBZ）…",
@@ -38,7 +36,6 @@
   "menu.review.clearStatus": "清除審片狀態",
   "menu.review.rate": "設定星等",
   "menu.review.moveToTrash": "丟到垃圾桶",
-
   "browser.source.title": "目前來源",
   "browser.source.none": "尚未開啟資料夾或壓縮檔",
   "browser.source.archiveBadge": "壓縮檔（唯讀）",
@@ -66,7 +63,6 @@
   "browser.context.moveToTrash": "丟到垃圾桶",
   "browser.context.cropSaveAs": "裁切並另存新檔…",
   "browser.context.batchExport": "批次匯出…",
-
   "filter.status.all": "全部",
   "filter.status.approved": "已通過",
   "filter.status.maybe": "待定",
@@ -90,7 +86,6 @@
   "review.tag.green": "綠色",
   "review.tag.blue": "藍色",
   "review.tag.purple": "紫色",
-
   "canvas.empty.title": "無限參考圖畫布",
   "canvas.empty.subtitle": "拖放圖片、資料夾或 ZIP/CBZ 壓縮檔至此，或從瀏覽模式傳送所選圖片。",
   "canvas.toolbar.addImages": "加入圖片",
@@ -121,7 +116,6 @@
   "canvas.menu.bringToFront": "移至最上層",
   "canvas.menu.removeFromCanvas": "從畫布移除",
   "canvas.menu.revealInFinder": "在 Finder 中顯示",
-
   "compare.mode.sideBySide": "並排比較",
   "compare.mode.splitCurtain": "拉簾比較",
   "compare.syncZoom": "同步縮放",
@@ -134,7 +128,6 @@
   "compare.filmstrip.setLeft": "設為左圖",
   "compare.filmstrip.setRight": "設為右圖",
   "compare.noSlotImage": "尚未指定圖片",
-
   "inspector.title": "檢閱器",
   "inspector.noSelection": "未選取圖片",
   "inspector.section.file": "檔案資訊",
@@ -165,7 +158,6 @@
   "inspector.edit.cropSaveAs": "裁切並另存新檔…",
   "inspector.edit.batchExport": "批次匯出…",
   "inspector.edit.revealInFinder": "在 Finder 中顯示",
-
   "crop.title": "裁切並另存新檔",
   "crop.aspect.free": "自由比例",
   "crop.aspect.square": "1:1",
@@ -188,7 +180,6 @@
   "export.start": "開始匯出",
   "export.progress": "正在匯出 %d / %d…",
   "export.done": "已成功匯出 %d 張圖片",
-
   "settings.title": "設定",
   "settings.section.language": "語言",
   "settings.language.label": "介面語言",
@@ -210,7 +201,6 @@
   "settings.gesture.twoFingerRotate": "畫布啟用雙指旋轉圖片",
   "settings.section.favorites": "常用移動資料夾",
   "settings.favorites.empty": "尚未設定常用資料夾。",
-
   "common.cancel": "取消",
   "common.done": "完成",
   "common.close": "關閉",
@@ -228,7 +218,6 @@
   "toast.archiveReadOnly": "壓縮檔內的項目為唯讀，無法移動或刪除",
   "toast.errorGeneric": "發生錯誤：%@",
   "toast.sessionRestored": "已還原上次工作階段",
-
   "shortcut.category.navigation": "導覽與模式",
   "shortcut.category.browserReview": "瀏覽與審片",
   "shortcut.category.canvas": "參考畫布",
@@ -264,7 +253,6 @@
   "shortcut.action.showHelpGuide": "開啟說明與手勢指南",
   "shortcut.action.newWindow": "新增視窗",
   "shortcut.action.checkForUpdates": "檢查更新",
-
   "settings.tab.general": "一般",
   "settings.tab.gestures": "手勢",
   "settings.tab.shortcuts": "快速鍵",
@@ -287,7 +275,6 @@
   "settings.updates.autoDownload": "發現新版本時於背景自動下載",
   "settings.updates.currentVersion": "目前版本：%@",
   "settings.updates.checkNow": "立即檢查更新…",
-
   "update.title": "關於與更新",
   "update.repoLabel": "GitHub 儲存庫",
   "update.checkNow": "檢查更新",
@@ -307,7 +294,6 @@
   "update.openGitHub": "在 GitHub 開啟發行頁面",
   "update.failed": "更新失敗：%@",
   "update.badge.new": "新版本 v%@",
-
   "help.title": "說明與軌跡板指南",
   "help.subtitle": "迅速掌握觸控式軌跡板手勢、自訂快速鍵與工作室高效流程。",
   "help.tab.trackpad": "軌跡板手勢",
@@ -333,7 +319,6 @@
   "help.workflow.compare.desc": "選取兩張圖片並按 K 進入比較模式，支援雙圖同步縮放平移或拖曳垂直拉簾逐像素檢視差異。",
   "help.workflow.archive.title": "免解壓直讀 ZIP / CBZ",
   "help.workflow.archive.desc": "直接拖放 ZIP 或 CBZ 漫畫壓縮檔，全程於記憶體即時解碼瀏覽、比較或傳送至畫布，不佔用額外磁碟空間。",
-
   "menu.file.newWindow": "新增視窗",
   "menu.help.guide": "說明與手勢指南",
   "menu.help.checkUpdates": "檢查更新…",
@@ -348,7 +333,6 @@
   "canvas.quickPeek.close": "關閉預覽",
   "canvas.removedFromCanvas": "已從畫布移除 %d 個項目",
   "canvas.toolbar.quickPeek": "快速預覽",
-
   "browser.layout.label": "版面",
   "browser.layout.justified": "等高自適應",
   "browser.layout.uniformGrid": "等寬格狀",
@@ -371,7 +355,6 @@
   "canvas.menu.clearCanvas": "清空畫布",
   "canvas.cleared": "已清空畫布中的 %d 個項目",
   "inspector.canvasSelectionHint": "在畫布中選取一張圖片即可檢視詳細資訊與色階分佈。",
-
   "settings.section.feedback": "音效與動態效果",
   "settings.feedback.soundEffects": "工作室互動音效",
   "settings.feedback.soundEffects.desc": "於審片標記、畫布操作、角度吸附與還原時播放細膩柔和的聲學回饋。",
@@ -381,7 +364,6 @@
   "settings.feedback.animations.desc": "啟用流暢轉場、縮放緩動與彈性回饋（自動遵循 macOS「減少動態效果」設定）。",
   "settings.gesture.twoFingerRotate.desc": "在畫布圖片上雙指旋轉即可流暢調整角度，並於 0° / 90° / 180° / 270° 自動磁吸對齊。",
   "canvas.snap.angle": "%d°",
-
   "settings.section.defaultViewer": "macOS 預設看圖軟體",
   "settings.defaultViewer.statusDefault": "LoopView 目前已是預設看圖軟體",
   "settings.defaultViewer.statusNotDefault": "LoopView 目前並非系統預設看圖軟體",
@@ -394,7 +376,6 @@
   "browser.loading": "正在載入資料夾…",
   "canvas.importing": "正在匯入圖片至畫布…",
   "canvas.importingCount": "正在匯入 %d 張圖片至畫布…",
-
   "shortcut.action.toggleCanvasPureFullscreen": "切換畫布純淨全螢幕",
   "canvas.toolbar.pureFullscreen": "純淨全螢幕",
   "canvas.pureFullscreen.exit": "結束純淨模式",
@@ -414,7 +395,6 @@
   "folderGuard.topLevelOnly": "僅最上層目錄（%d）",
   "folderGuard.loadCapped": "僅載入前 %d 張",
   "browser.streamingProgress": "正在載入 %d / %d 張圖片…",
-
   "settings.section.preview": "極簡燈箱預覽模式",
   "settings.preview.openInPreviewMode": "Finder 連按圖片直接進入燈箱預覽模式",
   "settings.preview.openInPreviewMode.desc": "在 Finder 連按兩下圖片時，以貼合原圖長寬比的純淨燈箱視窗瞬間開啟，無側邊欄干擾。",
@@ -434,5 +414,55 @@
   "preview.nextImage": "下一張",
   "preview.counter": "%d / %d",
   "preview.hint.escClose": "按 Esc 關閉視窗 · Tab 展開工作台",
-  "preview.hint.escBack": "按 Esc 返回瀏覽格狀 · Tab 展開工作台"
+  "preview.hint.escBack": "按 Esc 返回瀏覽格狀 · Tab 展開工作台",
+  "toolbar.retouch": "精修工作台",
+  "menu.file.retouchStudio": "精修工作台...",
+  "inspector.edit.retouchStudio": "精修調色與簽名...",
+  "browser.context.retouchStudio": "於精修工作台開啟...",
+  "export.retouch.section": "精修與簽名",
+  "export.retouch.toggle": "套用目前精修工作台方案",
+  "export.retouch.emptyHint": "目前未啟用任何調色或簽名覆蓋",
+  "retouch.title": "精修工作台",
+  "retouch.splitCompare": "捲簾對比",
+  "retouch.holdOriginal": "按住看原圖",
+  "retouch.badge.before": "原圖",
+  "retouch.badge.after": "精修後",
+  "retouch.section.presets": "預設方案",
+  "retouch.section.strength": "強度檔位",
+  "retouch.section.adjustments": "影調與清晰度",
+  "retouch.section.signature": "簽名 / 浮水印疊加",
+  "retouch.preset.original": "原始無改動",
+  "retouch.preset.illustrationPolish": "插畫精修",
+  "retouch.preset.vividPop": "鮮明通透",
+  "retouch.preset.softPastel": "柔和粉彩",
+  "retouch.preset.saveCurrent": "儲存目前為預設",
+  "retouch.preset.namePlaceholder": "輸入預設名稱...",
+  "retouch.preset.saveConfirm": "儲存",
+  "retouch.preset.delete": "刪除預設",
+  "retouch.strength.subtle": "弱",
+  "retouch.strength.standard": "標準",
+  "retouch.strength.vivid": "強",
+  "retouch.action.resetNeutral": "全部歸零",
+  "retouch.action.resetDefault": "插畫預設",
+  "retouch.action.batchExport": "批次套用並匯出...",
+  "retouch.action.saveCopy": "另存副本...",
+  "retouch.slider.brightness": "亮度",
+  "retouch.slider.contrast": "對比度",
+  "retouch.slider.highlights": "亮部",
+  "retouch.slider.shadows": "陰影",
+  "retouch.slider.whites": "白色色階",
+  "retouch.slider.blacks": "黑色色階",
+  "retouch.slider.vibrance": "自然飽和度",
+  "retouch.slider.sharpness": "清晰銳化",
+  "retouch.slider.doubleClickReset": "雙擊參數名稱可歸零",
+  "retouch.signature.enable": "啟用簽名疊加",
+  "retouch.signature.chooseFile": "選擇透明簽名 PNG...",
+  "retouch.signature.clear": "清除簽名",
+  "retouch.signature.tint.original": "原色",
+  "retouch.signature.tint.white": "純白",
+  "retouch.signature.tint.black": "純黑",
+  "retouch.signature.size": "尺寸",
+  "retouch.signature.opacity": "不透明度",
+  "retouch.signature.dragHint": "可直接於右側畫布拖曳簽名位置，拖曳右下角圓點縮放大小。",
+  "retouch.footer.nonDestructiveNote": "非破壞性編輯：一律另存新檔，絕不修改原圖。"
 }

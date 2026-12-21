@@ -39,6 +39,8 @@ public final class AppStore: ObservableObject {
     public let soundService: SoundEffectService
     public let defaultViewerService: DefaultViewerService
     public let folderScanner: FolderScannerService
+    public let retouchStore: RetouchPresetStore
+    public let retouchEngine: RetouchEngine
     public let isPrimaryWindow: Bool
 
     // MARK: - Decoupled High-Frequency Live State (Never forwarded into AppStore.objectWillChange)
@@ -155,6 +157,8 @@ public final class AppStore: ObservableObject {
             }
         }
     }
+    @Published public var retouchTargetItem: MediaItem?
+    @Published public var batchExportApplyRetouchByDefault: Bool = false
     @Published public var showBatchExportSheet: Bool = false
     @Published public var showHelpGuideSheet: Bool = false
     @Published public var showAboutUpdateSheet: Bool = false
@@ -350,6 +354,8 @@ public final class AppStore: ObservableObject {
         soundService: SoundEffectService? = nil,
         defaultViewerService: DefaultViewerService? = nil,
         folderScanner: FolderScannerService = .shared,
+        retouchStore: RetouchPresetStore? = nil,
+        retouchEngine: RetouchEngine = .shared,
         isPrimaryWindow: Bool = false
     ) {
         let resolvedL10n = l10n ?? L10n.shared
@@ -358,6 +364,7 @@ public final class AppStore: ObservableObject {
         let resolvedUpdateService = updateService ?? UpdateService.shared
         let resolvedSoundService = soundService ?? SoundEffectService.shared
         let resolvedDefaultViewerService = defaultViewerService ?? DefaultViewerService.shared
+        let resolvedRetouchStore = retouchStore ?? RetouchPresetStore.shared
 
         self.imageLoader = imageLoader
         self.archiveService = archiveService
@@ -373,6 +380,8 @@ public final class AppStore: ObservableObject {
         self.soundService = resolvedSoundService
         self.defaultViewerService = resolvedDefaultViewerService
         self.folderScanner = folderScanner
+        self.retouchStore = resolvedRetouchStore
+        self.retouchEngine = retouchEngine
         self.isPrimaryWindow = isPrimaryWindow
         self.settings = resolvedSettingsStore.settings
 
@@ -407,6 +416,16 @@ public final class AppStore: ObservableObject {
     public func openCropSheet(for item: MediaItem? = nil) {
         guard let target = item ?? inspectedMediaItem ?? activeItem else { return }
         cropTargetItem = target
+    }
+
+    public func openRetouchSheet(for item: MediaItem? = nil) {
+        guard let target = item ?? inspectedMediaItem ?? activeItem ?? filteredItems.first else { return }
+        retouchTargetItem = target
+    }
+
+    public func openBatchExportSheet(applyRetouch: Bool = false) {
+        batchExportApplyRetouchByDefault = applyRetouch
+        showBatchExportSheet = true
     }
 
     public func toggleCanvasPureFullscreen() {
@@ -2328,6 +2347,31 @@ public final class AppStore: ObservableObject {
                     flipHorizontal: flipH,
                     flipVertical: flipV,
                     normalizedCropRect: cropRect,
+                    destinationURL: targetURL
+                )
+                showToast(l10n.t("toast.savedCopy", saved.lastPathComponent))
+                if let folder = currentContainerURL,
+                   !isArchiveContainer,
+                   saved.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
+                    openFolder(folder, selectFileURL: saved)
+                }
+            } catch {
+                showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+            }
+        }
+    }
+
+    public func saveRetouchedCopy(
+        of item: MediaItem,
+        recipe: RetouchRecipe,
+        to destinationURL: URL? = nil
+    ) {
+        let targetURL = destinationURL ?? editService.suggestedEditedCopyURL(for: item, suffix: "_retouched")
+        Task {
+            do {
+                let saved = try await editService.saveRetouchedCopy(
+                    source: item.source,
+                    recipe: recipe,
                     destinationURL: targetURL
                 )
                 showToast(l10n.t("toast.savedCopy", saved.lastPathComponent))

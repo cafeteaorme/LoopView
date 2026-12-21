@@ -405,6 +405,7 @@ public struct BatchExportSheet: View {
     @State private var format: ImageExportFormat = .jpeg
     @State private var quality: Double = 0.90
     @State private var maxEdgePreset: Int = 0 // 0 = original
+    @State private var applyRetouchRecipe: Bool
     @State private var destinationURL: URL
     @State private var isExporting = false
     @State private var completedCount = 0
@@ -425,6 +426,8 @@ public struct BatchExportSheet: View {
                 ?? URL(fileURLWithPath: NSHomeDirectory())
         }
         self._destinationURL = State(initialValue: defaultDir)
+        let shouldApplyRetouch = store.batchExportApplyRetouchByDefault && !store.retouchStore.currentRecipe.isIdentity
+        self._applyRetouchRecipe = State(initialValue: shouldApplyRetouch)
     }
 
     private var selectedItemsList: [MediaItem] { store.selectedItems }
@@ -492,6 +495,19 @@ public struct BatchExportSheet: View {
                     }
                 }
 
+                Section(l10n.t("export.retouch.section")) {
+                    Toggle(isOn: $applyRetouchRecipe) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(l10n.t("export.retouch.toggle"))
+                                .font(.system(size: 12.5, weight: .medium))
+                            Text(retouchSummaryText)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(store.retouchStore.currentRecipe.isIdentity)
+                }
+
                 Section(l10n.t("export.destination")) {
                     HStack {
                         Image(systemName: "folder.fill")
@@ -552,11 +568,27 @@ public struct BatchExportSheet: View {
             .padding(.vertical, 12)
             .background(StudioTheme.panelBackground(scheme))
         }
-        .frame(width: 500, height: 470)
+        .frame(width: 520, height: 545)
         .onDisappear {
+            store.batchExportApplyRetouchByDefault = false
             exportTask?.cancel()
             exportTask = nil
         }
+    }
+
+    private var retouchSummaryText: String {
+        let recipe = store.retouchStore.currentRecipe
+        if recipe.isIdentity {
+            return l10n.t("export.retouch.emptyHint")
+        }
+        var parts: [String] = []
+        if !recipe.adjustments.isNeutral {
+            parts.append(l10n.t(recipe.strength.localizationKey))
+        }
+        if recipe.signature.hasActiveOverlay {
+            parts.append(l10n.t("retouch.section.signature"))
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func chooseDestinationFolder() {
@@ -585,7 +617,8 @@ public struct BatchExportSheet: View {
             format: format,
             quality: quality,
             maxEdgePixels: maxEdgePreset > 0 ? maxEdgePreset : nil,
-            outputDirectory: destinationURL
+            outputDirectory: destinationURL,
+            retouchRecipe: applyRetouchRecipe ? store.retouchStore.currentRecipe : nil
         )
 
         exportTask?.cancel()

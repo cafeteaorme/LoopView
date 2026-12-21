@@ -258,6 +258,10 @@ public struct InspectorPanelView: View {
                     }
                 }
 
+                quickEditRowButton(systemImage: "wand.and.stars", title: l10n.t("inspector.edit.retouchStudio")) {
+                    store.openRetouchSheet(for: item)
+                }
+
                 quickEditRowButton(systemImage: "crop", title: l10n.t("inspector.edit.cropSaveAs")) {
                     store.openCropSheet(for: item)
                 }

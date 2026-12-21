@@ -361,7 +361,15 @@ public struct PreviewModeView: View {
 
             pillDivider
 
-            // Send to Canvas, Move to Trash, Mini Filmstrip
+            // Retouch Studio, Send to Canvas, Move to Trash, Mini Filmstrip
+            StudioIconButton(
+                systemImage: "wand.and.stars",
+                label: l10n.t("toolbar.retouch"),
+                isDisabled: store.activeItem == nil
+            ) {
+                store.openRetouchSheet(for: store.activeItem)
+            }
+
             StudioIconButton(
                 systemImage: "rectangle.stack.badge.plus",
                 label: l10n.t("preview.sendToCanvas"),

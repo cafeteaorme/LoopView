@@ -4,7 +4,6 @@
   "mode.browser": "Обзор",
   "mode.canvas": "Холст",
   "mode.compare": "Сравнение",
-
   "toolbar.openFolder": "Открыть папку",
   "toolbar.openArchive": "Открыть архив",
   "toolbar.sendToCanvas": "На холст",
@@ -15,7 +14,6 @@
   "toolbar.inspector": "Инспектор",
   "toolbar.settings": "Настройки",
   "toolbar.export": "Пакетный экспорт",
-
   "menu.file": "Файл",
   "menu.file.openFolder": "Открыть папку…",
   "menu.file.openArchive": "Открыть архив (ZIP/CBZ)…",
@@ -38,7 +36,6 @@
   "menu.review.clearStatus": "Сбросить статус",
   "menu.review.rate": "Задать рейтинг",
   "menu.review.moveToTrash": "Переместить в корзину",
-
   "browser.source.title": "Источник",
   "browser.source.none": "Папка или архив не открыты",
   "browser.source.archiveBadge": "Архив (только чтение)",
@@ -66,7 +63,6 @@
   "browser.context.moveToTrash": "Переместить в корзину",
   "browser.context.cropSaveAs": "Обрезать и сохранить как…",
   "browser.context.batchExport": "Пакетный экспорт…",
-
   "filter.status.all": "Все",
   "filter.status.approved": "Одобрено",
   "filter.status.maybe": "Под вопросом",
@@ -90,7 +86,6 @@
   "review.tag.green": "Зелёный",
   "review.tag.blue": "Синий",
   "review.tag.purple": "Фиолетовый",
-
   "canvas.empty.title": "Бесконечный холст референсов",
   "canvas.empty.subtitle": "Перетащите сюда изображения, папки или архивы ZIP/CBZ либо отправьте выбранное из Обзора.",
   "canvas.toolbar.addImages": "Добавить изображения",
@@ -121,7 +116,6 @@
   "canvas.menu.bringToFront": "На передний план",
   "canvas.menu.removeFromCanvas": "Убрать с холста",
   "canvas.menu.revealInFinder": "Показать в Finder",
-
   "compare.mode.sideBySide": "Рядом",
   "compare.mode.splitCurtain": "Шторка",
   "compare.syncZoom": "Синхр. масштаб",
@@ -134,7 +128,6 @@
   "compare.filmstrip.setLeft": "Слева",
   "compare.filmstrip.setRight": "Справа",
   "compare.noSlotImage": "Изображение не выбрано",
-
   "inspector.title": "Инспектор",
   "inspector.noSelection": "Изображение не выбрано",
   "inspector.section.file": "Сведения о файле",
@@ -165,7 +158,6 @@
   "inspector.edit.cropSaveAs": "Обрезать и сохранить как…",
   "inspector.edit.batchExport": "Пакетный экспорт…",
   "inspector.edit.revealInFinder": "Показать в Finder",
-
   "crop.title": "Обрезать и сохранить как",
   "crop.aspect.free": "Свободно",
   "crop.aspect.square": "1:1",
@@ -188,7 +180,6 @@
   "export.start": "Экспортировать",
   "export.progress": "Экспорт %d из %d…",
   "export.done": "Экспортировано изображений: %d",
-
   "settings.title": "Настройки",
   "settings.section.language": "Язык",
   "settings.language.label": "Язык интерфейса",
@@ -210,7 +201,6 @@
   "settings.gesture.twoFingerRotate": "Поворот двумя пальцами на холсте",
   "settings.section.favorites": "Избранные папки для перемещения",
   "settings.favorites.empty": "Избранные папки ещё не добавлены.",
-
   "common.cancel": "Отмена",
   "common.done": "Готово",
   "common.close": "Закрыть",
@@ -228,7 +218,6 @@
   "toast.archiveReadOnly": "Файлы в архиве доступны только для чтения и не могут быть перемещены или удалены",
   "toast.errorGeneric": "Ошибка: %@",
   "toast.sessionRestored": "Предыдущая сессия восстановлена",
-
   "shortcut.category.navigation": "Навигация и режимы",
   "shortcut.category.browserReview": "Обзор и отбор",
   "shortcut.category.canvas": "Холст",
@@ -264,7 +253,6 @@
   "shortcut.action.showHelpGuide": "Открыть справку и гид по жестам",
   "shortcut.action.newWindow": "Новое окно",
   "shortcut.action.checkForUpdates": "Проверить обновления",
-
   "settings.tab.general": "Основные",
   "settings.tab.gestures": "Жесты",
   "settings.tab.shortcuts": "Клавиши",
@@ -287,7 +275,6 @@
   "settings.updates.autoDownload": "Автоматически скачивать обновления в фоне",
   "settings.updates.currentVersion": "Текущая версия: %@",
   "settings.updates.checkNow": "Проверить обновления…",
-
   "update.title": "О программе и обновления",
   "update.repoLabel": "Репозиторий GitHub",
   "update.checkNow": "Проверить обновления",
@@ -307,7 +294,6 @@
   "update.openGitHub": "Открыть релизы на GitHub",
   "update.failed": "Ошибка обновления: %@",
   "update.badge.new": "Версия v%@",
-
   "help.title": "Справка и гид по трекпаду",
   "help.subtitle": "Освойте жесты Magic Trackpad, настраиваемые клавиши и студийные приёмы работы.",
   "help.tab.trackpad": "Жесты трекпада",
@@ -333,7 +319,6 @@
   "help.workflow.compare.desc": "Выберите два изображения и нажмите K для сравнения деталей с синхронным масштабом или перетаскиваемой вертикальной шторкой.",
   "help.workflow.archive.title": "Просмотр ZIP и CBZ без распаковки",
   "help.workflow.archive.desc": "Перетащите архив ZIP или CBZ прямо в окно — листайте, сравнивайте и отправляйте страницы на Холст прямо из памяти без записи на диск.",
-
   "menu.file.newWindow": "Новое окно",
   "menu.help.guide": "Справка и гид по трекпаду",
   "menu.help.checkUpdates": "Проверить обновления…",
@@ -348,7 +333,6 @@
   "canvas.quickPeek.close": "Закрыть просмотр",
   "canvas.removedFromCanvas": "Убрано с холста: %d",
   "canvas.toolbar.quickPeek": "Быстрый просмотр",
-
   "browser.layout.label": "Сетка",
   "browser.layout.justified": "По высоте",
   "browser.layout.uniformGrid": "Ровная сетка",
@@ -371,7 +355,6 @@
   "canvas.menu.clearCanvas": "Очистить холст",
   "canvas.cleared": "Холст очищен (%d)",
   "inspector.canvasSelectionHint": "Выберите изображение на холсте, чтобы просмотреть сведения.",
-
   "settings.section.feedback": "Звук и анимация",
   "settings.feedback.soundEffects": "Студийные звуковые эффекты",
   "settings.feedback.soundEffects.desc": "Мягкий акустический отклик при оценке, действиях на холсте, привязке углов и отмене.",
@@ -381,7 +364,6 @@
   "settings.feedback.animations.desc": "Плавные переходы, сглаживание масштаба и упругий отклик (учитывает «Уменьшение движения» в macOS).",
   "settings.gesture.twoFingerRotate.desc": "Вращайте два пальца над любым изображением на холсте с мягкой магнитной привязкой к 0° / 90° / 180° / 270°.",
   "canvas.snap.angle": "%d°",
-
   "settings.section.defaultViewer": "Просмотрщик изображений macOS по умолчанию",
   "settings.defaultViewer.statusDefault": "LoopView сейчас используется по умолчанию для изображений",
   "settings.defaultViewer.statusNotDefault": "LoopView не назначен просмотрщиком по умолчанию",
@@ -394,7 +376,6 @@
   "browser.loading": "Загрузка папки…",
   "canvas.importing": "Импорт изображений на холст…",
   "canvas.importingCount": "Импорт изображений на холст: %d…",
-
   "shortcut.action.toggleCanvasPureFullscreen": "Чистый полноэкранный режим холста",
   "canvas.toolbar.pureFullscreen": "Чистый экран",
   "canvas.pureFullscreen.exit": "Выйти из чистого режима",
@@ -414,7 +395,6 @@
   "folderGuard.topLevelOnly": "Только корневую папку (%d)",
   "folderGuard.loadCapped": "Загрузить первые %d",
   "browser.streamingProgress": "Загрузка %d из %d изображений…",
-
   "settings.section.preview": "Мгновенный режим лайтбокса",
   "settings.preview.openInPreviewMode": "Открывать изображения из Finder в режиме лайтбокса",
   "settings.preview.openInPreviewMode.desc": "Двойной клик в Finder открывает чистое окно по пропорциям снимка без боковых панелей.",
@@ -434,5 +414,55 @@
   "preview.nextImage": "Следующее изображение",
   "preview.counter": "%d / %d",
   "preview.hint.escClose": "Esc — закрыть · Tab — открыть рабочее пространство",
-  "preview.hint.escBack": "Esc — вернуться к сетке · Tab — рабочее пространство"
+  "preview.hint.escBack": "Esc — вернуться к сетке · Tab — рабочее пространство",
+  "toolbar.retouch": "Студия ретуши",
+  "menu.file.retouchStudio": "Студия ретуши...",
+  "inspector.edit.retouchStudio": "Ретушь и подпись...",
+  "browser.context.retouchStudio": "Открыть в Студии ретуши...",
+  "export.retouch.section": "Ретушь и подпись",
+  "export.retouch.toggle": "Применить текущие настройки ретуши",
+  "export.retouch.emptyHint": "Нет активной цветокоррекции или подписи",
+  "retouch.title": "Студия ретуши",
+  "retouch.splitCompare": "Раздельное сравнение",
+  "retouch.holdOriginal": "Удерживать для оригинала",
+  "retouch.badge.before": "Оригинал",
+  "retouch.badge.after": "После ретуши",
+  "retouch.section.presets": "Пресеты",
+  "retouch.section.strength": "Интенсивность",
+  "retouch.section.adjustments": "Тон и чёткость",
+  "retouch.section.signature": "Наложение подписи",
+  "retouch.preset.original": "Оригинал",
+  "retouch.preset.illustrationPolish": "Финиш иллюстрации",
+  "retouch.preset.vividPop": "Яркий контраст",
+  "retouch.preset.softPastel": "Мягкая пастель",
+  "retouch.preset.saveCurrent": "Сохранить как пресет",
+  "retouch.preset.namePlaceholder": "Название пресета...",
+  "retouch.preset.saveConfirm": "Сохранить",
+  "retouch.preset.delete": "Удалить пресет",
+  "retouch.strength.subtle": "Слабо",
+  "retouch.strength.standard": "Стандарт",
+  "retouch.strength.vivid": "Сильно",
+  "retouch.action.resetNeutral": "Сбросить в 0",
+  "retouch.action.resetDefault": "Стандарт для арта",
+  "retouch.action.batchExport": "Пакетный экспорт с ретушью...",
+  "retouch.action.saveCopy": "Сохранить копию как...",
+  "retouch.slider.brightness": "Яркость",
+  "retouch.slider.contrast": "Контрастность",
+  "retouch.slider.highlights": "Света",
+  "retouch.slider.shadows": "Тени",
+  "retouch.slider.whites": "Белые",
+  "retouch.slider.blacks": "Чёрные",
+  "retouch.slider.vibrance": "Сочность",
+  "retouch.slider.sharpness": "Резкость",
+  "retouch.slider.doubleClickReset": "Двойной клик по названию сбрасывает в 0",
+  "retouch.signature.enable": "Включить подпись",
+  "retouch.signature.chooseFile": "Выбрать PNG подписи...",
+  "retouch.signature.clear": "Убрать подпись",
+  "retouch.signature.tint.original": "Оригинал",
+  "retouch.signature.tint.white": "Белый",
+  "retouch.signature.tint.black": "Чёрный",
+  "retouch.signature.size": "Размер",
+  "retouch.signature.opacity": "Непрозрачность",
+  "retouch.signature.dragHint": "Перетащите подпись на превью для позиции и потяните правый нижний маркер для размера.",
+  "retouch.footer.nonDestructiveNote": "Недеструктивное редактирование: исходные файлы не изменяются."
 }
