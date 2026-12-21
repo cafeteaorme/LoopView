@@ -219,13 +219,14 @@ public struct PreviewModeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
-            .help(l10n.t("preview.openWorkspace"))
+            .help(l10n.t("tip.preview.openWorkspace"))
 
             // Quick Tools: Info, Always on Top, Grayscale, Eyedropper, Exit
             HStack(spacing: 3) {
                 StudioIconButton(
                     systemImage: "info.circle",
                     label: l10n.t("preview.toggleInfo"),
+                    tooltip: l10n.t("tip.preview.toggleInfo"),
                     isActive: store.showPreviewInfoHUD
                 ) {
                     store.showPreviewInfoHUD.toggle()
@@ -234,6 +235,7 @@ public struct PreviewModeView: View {
                 StudioIconButton(
                     systemImage: store.settings.alwaysOnTop ? "pin.fill" : "pin",
                     label: l10n.t("toolbar.alwaysOnTop"),
+                    tooltip: l10n.t("tip.toolbar.alwaysOnTop"),
                     isActive: store.settings.alwaysOnTop
                 ) {
                     store.toggleAlwaysOnTop()
@@ -242,6 +244,7 @@ public struct PreviewModeView: View {
                 StudioIconButton(
                     systemImage: "circle.lefthalf.filled",
                     label: l10n.t("toolbar.grayscale"),
+                    tooltip: l10n.t("tip.toolbar.grayscale"),
                     isActive: store.isGrayscalePreview
                 ) {
                     store.toggleGrayscale()
@@ -250,6 +253,7 @@ public struct PreviewModeView: View {
                 StudioIconButton(
                     systemImage: "eyedropper",
                     label: l10n.t("toolbar.eyedropper"),
+                    tooltip: l10n.t("tip.toolbar.eyedropper"),
                     isActive: store.isColorPickerActive
                 ) {
                     store.toggleColorPicker()
@@ -259,7 +263,8 @@ public struct PreviewModeView: View {
 
                 StudioIconButton(
                     systemImage: "xmark",
-                    label: l10n.t("preview.exit")
+                    label: l10n.t("preview.exit"),
+                    tooltip: l10n.t("tip.preview.exit")
                 ) {
                     store.exitPreviewMode()
                 }
@@ -289,6 +294,7 @@ public struct PreviewModeView: View {
             StudioIconButton(
                 systemImage: "chevron.left",
                 label: l10n.t("preview.prevImage"),
+                tooltip: l10n.t("tip.preview.prevImage"),
                 isDisabled: !canNavigate
             ) {
                 store.selectPreviousItem()
@@ -297,6 +303,7 @@ public struct PreviewModeView: View {
             StudioIconButton(
                 systemImage: "chevron.right",
                 label: l10n.t("preview.nextImage"),
+                tooltip: l10n.t("tip.preview.nextImage"),
                 isDisabled: !canNavigate
             ) {
                 store.selectNextItem()
@@ -307,14 +314,16 @@ public struct PreviewModeView: View {
             // Fit & 100% Actual Pixels
             StudioIconButton(
                 systemImage: "arrow.down.right.and.arrow.up.left",
-                label: l10n.t("preview.zoomFit")
+                label: l10n.t("preview.zoomFit"),
+                tooltip: l10n.t("tip.preview.zoomFit")
             ) {
                 store.previewResetFitTrigger += 1
             }
 
             StudioIconButton(
                 systemImage: "1.magnifyingglass",
-                label: l10n.t("preview.zoomActual")
+                label: l10n.t("preview.zoomActual"),
+                tooltip: l10n.t("tip.preview.zoomActual")
             ) {
                 store.previewToggle100Trigger += 1
             }
@@ -322,14 +331,16 @@ public struct PreviewModeView: View {
             // Rotate CCW / CW
             StudioIconButton(
                 systemImage: "rotate.left",
-                label: l10n.t("preview.rotateLeft")
+                label: l10n.t("preview.rotateLeft"),
+                tooltip: l10n.t("tip.preview.rotateLeft")
             ) {
                 store.previewRotateCCWTrigger += 1
             }
 
             StudioIconButton(
                 systemImage: "rotate.right",
-                label: l10n.t("preview.rotateRight")
+                label: l10n.t("preview.rotateRight"),
+                tooltip: l10n.t("tip.preview.rotateRight")
             ) {
                 store.previewRotateCWTrigger += 1
             }
@@ -342,21 +353,21 @@ public struct PreviewModeView: View {
                 symbol: "checkmark.circle.fill",
                 isSelected: currentStatus == .approved,
                 tint: StudioTheme.approvedGreen,
-                label: l10n.t("review.status.approved")
+                label: l10n.t("tip.review.approve")
             )
             reviewStatusButton(
                 status: .maybe,
                 symbol: "questionmark.circle.fill",
                 isSelected: currentStatus == .maybe,
                 tint: StudioTheme.maybeAmber,
-                label: l10n.t("review.status.maybe")
+                label: l10n.t("tip.review.maybe")
             )
             reviewStatusButton(
                 status: .rejected,
                 symbol: "xmark.circle.fill",
                 isSelected: currentStatus == .rejected,
                 tint: StudioTheme.rejectedRed,
-                label: l10n.t("review.status.rejected")
+                label: l10n.t("tip.review.reject")
             )
 
             pillDivider
@@ -365,6 +376,7 @@ public struct PreviewModeView: View {
             StudioIconButton(
                 systemImage: "wand.and.stars",
                 label: l10n.t("toolbar.retouch"),
+                tooltip: l10n.t("tip.toolbar.retouch"),
                 isDisabled: store.activeItem == nil
             ) {
                 store.openRetouchSheet(for: store.activeItem)
@@ -373,6 +385,7 @@ public struct PreviewModeView: View {
             StudioIconButton(
                 systemImage: "rectangle.stack.badge.plus",
                 label: l10n.t("preview.sendToCanvas"),
+                tooltip: l10n.t("tip.preview.sendToCanvas"),
                 isDisabled: store.activeItem == nil
             ) {
                 store.sendSelectedToCanvas()
@@ -381,6 +394,7 @@ public struct PreviewModeView: View {
             StudioIconButton(
                 systemImage: "trash",
                 label: l10n.t("browser.context.moveToTrash"),
+                tooltip: l10n.t("tip.preview.moveToTrash"),
                 isDestructive: true,
                 isDisabled: store.activeItem == nil || store.isArchiveContainer
             ) {
@@ -392,6 +406,7 @@ public struct PreviewModeView: View {
             StudioIconButton(
                 systemImage: "film",
                 label: l10n.t("preview.toggleFilmstrip"),
+                tooltip: l10n.t("tip.preview.toggleFilmstrip"),
                 isActive: store.showPreviewFilmstrip,
                 isDisabled: store.filteredItems.isEmpty
             ) {

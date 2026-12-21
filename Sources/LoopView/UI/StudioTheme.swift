@@ -80,6 +80,7 @@ struct StudioPressButtonStyle: ButtonStyle {
 struct StudioIconButton: View {
     let systemImage: String
     let label: String
+    var tooltip: String? = nil
     var isActive: Bool = false
     var isDestructive: Bool = false
     var isDisabled: Bool = false
@@ -120,7 +121,7 @@ struct StudioIconButton: View {
         .buttonStyle(StudioPressButtonStyle(animationsEnabled: animationsEnabled))
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.42 : 1.0)
-        .help(label)
+        .help(tooltip ?? label)
         .onHover { hovering in
             isHovering = hovering
         }

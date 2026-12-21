@@ -72,6 +72,7 @@ public struct CompareWorkspaceView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help(l10n.t("tip.compare.\(mode.rawValue)"))
                     }
                 }
                 .padding(2)
@@ -87,6 +88,7 @@ public struct CompareWorkspaceView: View {
                 StudioIconButton(
                     systemImage: "link",
                     label: l10n.t("compare.syncZoom"),
+                    tooltip: l10n.t("tip.compare.syncZoom"),
                     isActive: store.settings.compareSyncZoom,
                     showTitle: true
                 ) {
@@ -95,14 +97,16 @@ public struct CompareWorkspaceView: View {
 
                 StudioIconButton(
                     systemImage: "arrow.left.arrow.right",
-                    label: l10n.t("compare.swap")
+                    label: l10n.t("compare.swap"),
+                    tooltip: l10n.t("tip.compare.swap")
                 ) {
                     store.swapCompareItems()
                 }
 
                 StudioIconButton(
                     systemImage: "arrow.counterclockwise",
-                    label: l10n.t("compare.resetView")
+                    label: l10n.t("compare.resetView"),
+                    tooltip: l10n.t("tip.compare.resetView")
                 ) {
                     store.compareResetViewTrigger += 1
                 }

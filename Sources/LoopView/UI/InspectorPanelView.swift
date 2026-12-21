@@ -31,6 +31,7 @@ public struct InspectorPanelView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(l10n.t("tip.inspector.close"))
             }
             .padding(.horizontal, 12)
             .frame(height: 36)
@@ -151,6 +152,7 @@ public struct InspectorPanelView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(l10n.t("tip.inspector.copyColor", value))
     }
 
     // MARK: - Review Controls
@@ -200,6 +202,7 @@ public struct InspectorPanelView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help(l10n.t("tip.inspector.starRating", star))
                     }
                 }
 
@@ -258,19 +261,35 @@ public struct InspectorPanelView: View {
                     }
                 }
 
-                quickEditRowButton(systemImage: "wand.and.stars", title: l10n.t("inspector.edit.retouchStudio")) {
+                quickEditRowButton(
+                    systemImage: "wand.and.stars",
+                    title: l10n.t("inspector.edit.retouchStudio"),
+                    tooltip: l10n.t("tip.toolbar.retouch")
+                ) {
                     store.openRetouchSheet(for: item)
                 }
 
-                quickEditRowButton(systemImage: "crop", title: l10n.t("inspector.edit.cropSaveAs")) {
+                quickEditRowButton(
+                    systemImage: "crop",
+                    title: l10n.t("inspector.edit.cropSaveAs"),
+                    tooltip: l10n.t("tip.inspector.cropSaveAs")
+                ) {
                     store.openCropSheet(for: item)
                 }
 
-                quickEditRowButton(systemImage: "square.and.arrow.up", title: l10n.t("inspector.edit.batchExport")) {
+                quickEditRowButton(
+                    systemImage: "square.and.arrow.up",
+                    title: l10n.t("inspector.edit.batchExport"),
+                    tooltip: l10n.t("tip.toolbar.export")
+                ) {
                     store.showBatchExportSheet = true
                 }
 
-                quickEditRowButton(systemImage: "arrow.up.forward.square", title: l10n.t("inspector.edit.revealInFinder")) {
+                quickEditRowButton(
+                    systemImage: "arrow.up.forward.square",
+                    title: l10n.t("inspector.edit.revealInFinder"),
+                    tooltip: l10n.t("tip.inspector.revealInFinder")
+                ) {
                     store.revealInFinder(item)
                 }
             }
@@ -297,7 +316,7 @@ public struct InspectorPanelView: View {
         .help(tooltip)
     }
 
-    private func quickEditRowButton(systemImage: String, title: String, action: @escaping () -> Void) -> some View {
+    private func quickEditRowButton(systemImage: String, title: String, tooltip: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 7) {
                 Image(systemName: systemImage)
@@ -321,6 +340,7 @@ public struct InspectorPanelView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(tooltip ?? title)
     }
 
     // MARK: - File & EXIF Details

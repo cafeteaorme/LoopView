@@ -106,6 +106,7 @@ public struct CanvasWorkspaceView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
+                        .help(l10n.t("tip.canvas.exitPureFullscreen"))
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -156,6 +157,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "plus.rectangle.on.rectangle",
                 label: l10n.t("canvas.toolbar.addImages"),
+                tooltip: l10n.t("tip.canvas.addImages"),
                 showTitle: true
             ) {
                 store.promptAddImagesToCanvas()
@@ -163,7 +165,8 @@ public struct CanvasWorkspaceView: View {
 
             StudioIconButton(
                 systemImage: "folder.badge.plus",
-                label: l10n.t("canvas.toolbar.addFolder")
+                label: l10n.t("canvas.toolbar.addFolder"),
+                tooltip: l10n.t("tip.canvas.addFolder")
             ) {
                 store.promptAddFolderToCanvas()
             }
@@ -173,6 +176,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "square.grid.3x3",
                 label: l10n.t("canvas.toolbar.arrangeGrid"),
+                tooltip: l10n.t("tip.canvas.arrangeGrid"),
                 isDisabled: store.board.items.isEmpty
             ) {
                 store.arrangeCanvasGrid()
@@ -181,6 +185,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "rectangle.grid.2x2",
                 label: l10n.t("canvas.toolbar.packOptimal"),
+                tooltip: l10n.t("tip.canvas.packOptimal"),
                 isDisabled: store.board.items.isEmpty
             ) {
                 store.packCanvasOptimal()
@@ -189,6 +194,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "arrow.up.and.down.square",
                 label: l10n.t("canvas.toolbar.normalizeHeight"),
+                tooltip: l10n.t("tip.canvas.normalizeHeight"),
                 isDisabled: store.board.items.count < 2
             ) {
                 store.normalizeSelectedCanvasItems(.height)
@@ -197,6 +203,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "arrow.left.and.right.square",
                 label: l10n.t("canvas.toolbar.normalizeWidth"),
+                tooltip: l10n.t("tip.canvas.normalizeWidth"),
                 isDisabled: store.board.items.count < 2
             ) {
                 store.normalizeSelectedCanvasItems(.width)
@@ -205,6 +212,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "aspectratio",
                 label: l10n.t("canvas.toolbar.normalizeSize"),
+                tooltip: l10n.t("tip.canvas.normalizeSize"),
                 isDisabled: store.board.items.count < 2
             ) {
                 store.normalizeSelectedCanvasItems(.area)
@@ -215,6 +223,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "eye",
                 label: l10n.t("canvas.toolbar.quickPeek"),
+                tooltip: l10n.t("tip.canvas.quickPeek"),
                 isActive: store.canvasQuickPeekItemID != nil,
                 isDisabled: store.board.items.isEmpty
             ) {
@@ -224,6 +233,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "viewfinder",
                 label: l10n.t("canvas.toolbar.fitScene"),
+                tooltip: l10n.t("tip.canvas.fitScene"),
                 isDisabled: store.board.items.isEmpty
             ) {
                 store.triggerCanvasFitScene()
@@ -232,6 +242,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "arrow.up.left.and.arrow.down.right.rectangle",
                 label: l10n.t("canvas.toolbar.pureFullscreen"),
+                tooltip: l10n.t("tip.canvas.pureFullscreen"),
                 isActive: store.isCanvasPureFullscreen
             ) {
                 store.toggleCanvasPureFullscreen()
@@ -245,6 +256,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "arrow.uturn.backward",
                 label: l10n.t("canvas.toolbar.undo"),
+                tooltip: l10n.t("tip.canvas.undo"),
                 isDisabled: !store.canUndoCanvas
             ) {
                 store.undoCanvas()
@@ -253,6 +265,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "arrow.uturn.forward",
                 label: l10n.t("canvas.toolbar.redo"),
+                tooltip: l10n.t("tip.canvas.redo"),
                 isDisabled: !store.canRedoCanvas
             ) {
                 store.redoCanvas()
@@ -262,14 +275,16 @@ public struct CanvasWorkspaceView: View {
 
             StudioIconButton(
                 systemImage: "folder",
-                label: l10n.t("canvas.toolbar.openBoard")
+                label: l10n.t("canvas.toolbar.openBoard"),
+                tooltip: l10n.t("tip.canvas.openBoard")
             ) {
                 store.promptOpenBoard()
             }
 
             StudioIconButton(
                 systemImage: "square.and.arrow.down",
-                label: l10n.t("canvas.toolbar.saveBoard")
+                label: l10n.t("canvas.toolbar.saveBoard"),
+                tooltip: l10n.t("tip.canvas.saveBoard")
             ) {
                 store.saveBoard()
             }
@@ -279,6 +294,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "minus.rectangle",
                 label: l10n.t("canvas.toolbar.removeSelected"),
+                tooltip: l10n.t("tip.canvas.removeSelected"),
                 isDestructive: true,
                 isDisabled: store.selectedCanvasItemIDs.isEmpty
             ) {
@@ -288,6 +304,7 @@ public struct CanvasWorkspaceView: View {
             StudioIconButton(
                 systemImage: "trash.slash",
                 label: l10n.t("canvas.toolbar.clearCanvas"),
+                tooltip: l10n.t("tip.canvas.clearCanvas"),
                 isDestructive: true,
                 isDisabled: store.board.items.isEmpty
             ) {
@@ -337,5 +354,6 @@ private struct CanvasZoomBadge: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(store.l10n.t("tip.canvas.resetZoom"))
     }
 }

@@ -2,6 +2,12 @@
 
 All notable changes to **LoopView** are documented in this file.
 
+## [1.8.1] - 2026-12-22
+
+### Improved
+- **Comprehensive Hover Tooltips Across Every Button (`StudioTheme`, `MainWindowView`, `RetouchStudioSheet`, `CanvasWorkspaceView`, `CompareWorkspaceView`, `PreviewModeView`, `InspectorPanelView`, `BrowserView`, `EditAndExportSheets`)**:
+  - Extended `StudioIconButton` with dedicated `tooltip` support and added **104 descriptive, shortcut-aware tooltips** (`tip.*`) across all 10 languages (total **596 keys**, 0 UI Emoji) covering the Studio toolbar, workspace mode switcher, Retouch Studio (Tone, Signature & Core ML Magic Eraser), Canvas floating toolbar, Compare mode, Instant Lightbox Preview, Inspector panel, Browser sidebar/dock, Crop, and Batch Export dialogs.
+
 ## [1.8.0] - 2026-12-22
 
 ### Added

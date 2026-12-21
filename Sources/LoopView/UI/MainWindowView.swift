@@ -154,6 +154,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: "folder.badge.plus",
                     label: l10n.t("toolbar.openFolder"),
+                    tooltip: l10n.t("tip.toolbar.openFolder"),
                     showTitle: true
                 ) {
                     store.promptOpenFolder()
@@ -162,6 +163,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: "doc.zipper",
                     label: l10n.t("toolbar.openArchive"),
+                    tooltip: l10n.t("tip.toolbar.openArchive"),
                     showTitle: true
                 ) {
                     store.promptOpenArchive()
@@ -177,6 +179,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: "rectangle.stack.badge.plus",
                     label: l10n.t("toolbar.sendToCanvas"),
+                    tooltip: l10n.t("tip.toolbar.sendToCanvas"),
                     isDisabled: store.selectedItems.isEmpty
                 ) {
                     store.sendSelectedToCanvas()
@@ -185,6 +188,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: "rectangle.split.2x1",
                     label: l10n.t("toolbar.compareSelected"),
+                    tooltip: l10n.t("tip.toolbar.compareSelected"),
                     isDisabled: store.filteredItems.count < 1
                 ) {
                     store.compareSelectedItems()
@@ -193,6 +197,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: "wand.and.stars",
                     label: l10n.t("toolbar.retouch"),
+                    tooltip: l10n.t("tip.toolbar.retouch"),
                     isDisabled: store.inspectedMediaItem == nil && store.activeItem == nil && store.filteredItems.isEmpty
                 ) {
                     store.openRetouchSheet()
@@ -201,6 +206,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: "square.and.arrow.up",
                     label: l10n.t("toolbar.export"),
+                    tooltip: l10n.t("tip.toolbar.export"),
                     isDisabled: store.filteredItems.isEmpty
                 ) {
                     store.openBatchExportSheet(applyRetouch: false)
@@ -255,6 +261,7 @@ public struct MainWindowView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(l10n.t("tip.mode.\(mode.rawValue)"))
 
                     if mode == .canvas {
                         modeButton
@@ -286,6 +293,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: store.settings.alwaysOnTop ? "pin.fill" : "pin",
                     label: l10n.t("toolbar.alwaysOnTop"),
+                    tooltip: l10n.t("tip.toolbar.alwaysOnTop"),
                     isActive: store.settings.alwaysOnTop
                 ) {
                     store.toggleAlwaysOnTop()
@@ -294,6 +302,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: "circle.lefthalf.filled",
                     label: l10n.t("toolbar.grayscale"),
+                    tooltip: l10n.t("tip.toolbar.grayscale"),
                     isActive: store.isGrayscalePreview
                 ) {
                     store.toggleGrayscale()
@@ -302,6 +311,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: "eyedropper",
                     label: l10n.t("toolbar.eyedropper"),
+                    tooltip: l10n.t("tip.toolbar.eyedropper"),
                     isActive: store.isColorPickerActive
                 ) {
                     store.toggleColorPicker()
@@ -314,6 +324,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: "sidebar.right",
                     label: l10n.t("toolbar.inspector"),
+                    tooltip: l10n.t("tip.toolbar.inspector"),
                     isActive: store.showInspector
                 ) {
                     store.showInspector.toggle()
@@ -322,6 +333,7 @@ public struct MainWindowView: View {
                 StudioIconButton(
                     systemImage: "questionmark.circle",
                     label: l10n.t("toolbar.help"),
+                    tooltip: l10n.t("tip.toolbar.help"),
                     isActive: store.showHelpGuideSheet
                 ) {
                     store.showHelpGuideSheet = true
@@ -329,7 +341,8 @@ public struct MainWindowView: View {
 
                 StudioIconButton(
                     systemImage: "gearshape",
-                    label: l10n.t("toolbar.settings")
+                    label: l10n.t("toolbar.settings"),
+                    tooltip: l10n.t("tip.toolbar.settings")
                 ) {
                     requestedSettingsTab = .general
                     store.showSettingsSheet = true

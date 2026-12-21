@@ -201,6 +201,7 @@ public struct BrowserView: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(StudioTheme.accentCyan)
+                    .help(l10n.t("tip.browser.resetFilters"))
                 }
             }
 
@@ -221,6 +222,7 @@ public struct BrowserView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .help(l10n.t("tip.browser.clearSearch"))
                 }
             }
             .padding(.horizontal, 8)
@@ -289,6 +291,7 @@ public struct BrowserView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help(l10n.t("tip.browser.minRating", star))
                     }
                     Spacer()
                 }
@@ -771,6 +774,7 @@ public struct BrowserView: View {
             StudioIconButton(
                 systemImage: "arrow.right.to.line",
                 label: l10n.t("settings.workflow.autoAdvance"),
+                tooltip: l10n.t("tip.browser.autoAdvance"),
                 isActive: store.settings.autoAdvanceOnReview
             ) {
                 store.updateSettings { $0.autoAdvanceOnReview.toggle() }
@@ -807,11 +811,13 @@ public struct BrowserView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            .help(l10n.t("tip.browser.sortOrder"))
 
             // Enter Full-Window Lightbox Preview Mode
             StudioIconButton(
                 systemImage: "viewfinder",
                 label: l10n.t("preview.enter"),
+                tooltip: l10n.t("tip.browser.enterPreview"),
                 isDisabled: store.activeItem == nil
             ) {
                 if let active = store.activeItem {
@@ -823,6 +829,7 @@ public struct BrowserView: View {
             StudioIconButton(
                 systemImage: store.isSinglePreviewExpanded ? "rectangle.split.1x2" : "arrow.up.left.and.arrow.down.right",
                 label: l10n.t("browser.preview.toggleSplit"),
+                tooltip: l10n.t("tip.browser.toggleSplit"),
                 isActive: store.isSinglePreviewExpanded
             ) {
                 withAnimation(store.animationsEnabled ? .spring(response: 0.24, dampingFraction: 0.86) : nil) {
@@ -904,6 +911,7 @@ public struct BrowserView: View {
             StudioIconButton(
                 systemImage: "rectangle.stack.badge.plus",
                 label: l10n.t("toolbar.sendToCanvas"),
+                tooltip: l10n.t("tip.toolbar.sendToCanvas"),
                 showTitle: true
             ) {
                 store.addMediaItemsToCanvas(
@@ -916,7 +924,8 @@ public struct BrowserView: View {
 
             StudioIconButton(
                 systemImage: "rectangle.split.2x1",
-                label: l10n.t("toolbar.compareSelected")
+                label: l10n.t("toolbar.compareSelected"),
+                tooltip: l10n.t("tip.toolbar.compareSelected")
             ) {
                 store.compareSelectedItems()
             }
@@ -925,21 +934,24 @@ public struct BrowserView: View {
 
             StudioIconButton(
                 systemImage: "checkmark.circle.fill",
-                label: l10n.t("review.status.approved")
+                label: l10n.t("review.status.approved"),
+                tooltip: l10n.t("tip.review.approve")
             ) {
                 store.setReviewStatus(.approved)
             }
 
             StudioIconButton(
                 systemImage: "questionmark.circle.fill",
-                label: l10n.t("review.status.maybe")
+                label: l10n.t("review.status.maybe"),
+                tooltip: l10n.t("tip.review.maybe")
             ) {
                 store.setReviewStatus(.maybe)
             }
 
             StudioIconButton(
                 systemImage: "xmark.circle.fill",
-                label: l10n.t("review.status.rejected")
+                label: l10n.t("review.status.rejected"),
+                tooltip: l10n.t("tip.review.reject")
             ) {
                 store.setReviewStatus(.rejected)
             }
@@ -949,6 +961,7 @@ public struct BrowserView: View {
             StudioIconButton(
                 systemImage: "trash",
                 label: l10n.t("browser.context.moveToTrash"),
+                tooltip: l10n.t("tip.preview.moveToTrash"),
                 isDestructive: true,
                 isDisabled: store.isArchiveContainer
             ) {
@@ -957,7 +970,8 @@ public struct BrowserView: View {
 
             StudioIconButton(
                 systemImage: "xmark",
-                label: l10n.t("browser.selection.clear")
+                label: l10n.t("browser.selection.clear"),
+                tooltip: l10n.t("tip.browser.clearSelection")
             ) {
                 store.clearSelection()
             }
@@ -1195,6 +1209,7 @@ private struct CanvasDropDockView: View {
                         )
                     }
                     .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
+                    .help(l10n.t("tip.browser.dockAddSelected"))
                 }
 
                 if !store.board.items.isEmpty {
@@ -1208,6 +1223,7 @@ private struct CanvasDropDockView: View {
                             .frame(height: 23)
                     }
                     .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
+                    .help(l10n.t("tip.canvas.clearCanvas"))
                 }
 
                 Button {
@@ -1237,6 +1253,7 @@ private struct CanvasDropDockView: View {
                     )
                 }
                 .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
+                .help(l10n.t("tip.browser.dockOpenCanvas"))
             }
             .padding(.horizontal, 12)
             .frame(height: 38)

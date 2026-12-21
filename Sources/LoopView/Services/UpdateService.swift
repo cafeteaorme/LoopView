@@ -191,7 +191,7 @@ public final class UpdateService: ObservableObject {
                   !infoVersion.isEmpty {
             self.currentVersion = infoVersion
         } else {
-            self.currentVersion = "1.8.0"
+            self.currentVersion = "1.8.1"
         }
     }
 

@@ -164,6 +164,7 @@ public struct RetouchStudioSheet: View {
                 .buttonStyle(.plain)
                 .disabled(!canNavigatePrev || isInpainting)
                 .opacity((canNavigatePrev && !isInpainting) ? 1 : 0.35)
+                .help(l10n.t("tip.retouch.prevImage"))
 
                 Text(currentItem.name)
                     .font(.system(size: 12, weight: .medium))
@@ -182,6 +183,7 @@ public struct RetouchStudioSheet: View {
                 .buttonStyle(.plain)
                 .disabled(!canNavigateNext || isInpainting)
                 .opacity((canNavigateNext && !isInpainting) ? 1 : 0.35)
+                .help(l10n.t("tip.retouch.nextImage"))
             }
 
             Spacer(minLength: 8)
@@ -258,6 +260,7 @@ public struct RetouchStudioSheet: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(l10n.t("tip.retouch.splitCompare"))
             }
 
             // Hold-to-view-original button
@@ -275,6 +278,7 @@ public struct RetouchStudioSheet: View {
                         .strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1)
                 )
                 .contentShape(Rectangle())
+                .help(l10n.t("tip.retouch.holdOriginal"))
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { _ in
@@ -315,6 +319,7 @@ public struct RetouchStudioSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(l10n.t("tip.retouch.mode.\(mode.rawValue)"))
     }
 
     // MARK: - Left Controls Sidebar
@@ -368,6 +373,7 @@ public struct RetouchStudioSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(l10n.t("tip.retouch.eraser.downloadModel"))
 
                     Button {
                         promptImportModelPackage()
@@ -385,6 +391,7 @@ public struct RetouchStudioSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(l10n.t("tip.retouch.eraser.importModel"))
 
                 case .downloading(let progress, let fileName):
                     VStack(alignment: .leading, spacing: 6) {
@@ -440,6 +447,7 @@ public struct RetouchStudioSheet: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help(l10n.t("tip.retouch.eraser.importModel"))
 
                         Button {
                             eraserModelManager.deleteInstalledModel()
@@ -497,6 +505,7 @@ public struct RetouchStudioSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(l10n.t("tip.retouch.eraser.toolPaint"))
 
                     Button {
                         isBrushRemoveMode = true
@@ -517,6 +526,7 @@ public struct RetouchStudioSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(l10n.t("tip.retouch.eraser.toolUnpaint"))
                 }
 
                 // Brush size slider
@@ -553,6 +563,7 @@ public struct RetouchStudioSheet: View {
                     .buttonStyle(.plain)
                     .disabled(eraserStrokes.isEmpty || isInpainting)
                     .opacity((eraserStrokes.isEmpty || isInpainting) ? 0.4 : 1)
+                    .help(l10n.t("tip.retouch.eraser.undoStroke"))
 
                     Button {
                         redoBrushStroke()
@@ -572,6 +583,7 @@ public struct RetouchStudioSheet: View {
                     .buttonStyle(.plain)
                     .disabled(eraserRedoStack.isEmpty || isInpainting)
                     .opacity((eraserRedoStack.isEmpty || isInpainting) ? 0.4 : 1)
+                    .help(l10n.t("tip.retouch.eraser.redoStroke"))
 
                     Button {
                         eraserStrokes.removeAll()
@@ -588,6 +600,7 @@ public struct RetouchStudioSheet: View {
                     .buttonStyle(.plain)
                     .disabled(eraserStrokes.isEmpty || isInpainting)
                     .opacity((eraserStrokes.isEmpty || isInpainting) ? 0.4 : 1)
+                    .help(l10n.t("tip.retouch.eraser.clearMask"))
                 }
 
                 // Primary Erase Selection CTA
@@ -622,6 +635,7 @@ public struct RetouchStudioSheet: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canErase)
+                .help(l10n.t("tip.retouch.eraser.runErase"))
 
                 if let err = eraserErrorMessage {
                     Text(err)
@@ -660,6 +674,7 @@ public struct RetouchStudioSheet: View {
                     .buttonStyle(.plain)
                     .disabled(erasedFullResUndoStack.isEmpty || isInpainting)
                     .opacity((erasedFullResUndoStack.isEmpty || isInpainting) ? 0.4 : 1)
+                    .help(l10n.t("tip.retouch.eraser.undoErase"))
 
                     Button {
                         restoreOriginalImage()
@@ -675,6 +690,7 @@ public struct RetouchStudioSheet: View {
                     .buttonStyle(.plain)
                     .disabled(!hasAppliedEraser || isInpainting)
                     .opacity((!hasAppliedEraser || isInpainting) ? 0.4 : 1)
+                    .help(l10n.t("tip.retouch.eraser.restoreOriginal"))
                 }
 
                 if hasAppliedEraser {
@@ -696,6 +712,7 @@ public struct RetouchStudioSheet: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isSaving || isInpainting)
+                    .help(l10n.t("tip.retouch.eraser.saveErasedOnly"))
                 }
             }
         }
@@ -731,6 +748,7 @@ public struct RetouchStudioSheet: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help(l10n.t("tip.retouch.applyPreset", title))
                     }
                 }
 
@@ -830,6 +848,7 @@ public struct RetouchStudioSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(l10n.t("tip.retouch.savePreset"))
                 }
             }
         }
@@ -856,6 +875,7 @@ public struct RetouchStudioSheet: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help(l10n.t("tip.retouch.strength.\(s.rawValue)"))
                     }
                 }
 
@@ -872,6 +892,7 @@ public struct RetouchStudioSheet: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(l10n.t("tip.retouch.resetNeutral"))
 
                     Button {
                         retouchStore.resetToIllustrationDefault()
@@ -885,6 +906,7 @@ public struct RetouchStudioSheet: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(l10n.t("tip.retouch.resetDefault"))
                 }
             }
         }
@@ -1000,6 +1022,7 @@ public struct RetouchStudioSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(l10n.t("tip.retouch.signature.chooseFile"))
 
                     if retouchStore.currentRecipe.signature.imagePath != nil {
                         Button {
@@ -1059,6 +1082,7 @@ public struct RetouchStudioSheet: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .help(l10n.t("tip.retouch.signature.tint.\(mode.rawValue)"))
                         }
                     }
 
@@ -1349,6 +1373,7 @@ public struct RetouchStudioSheet: View {
                 dismiss()
             }
             .keyboardShortcut(.cancelAction)
+            .help(l10n.t("tip.retouch.done"))
 
             Button {
                 dismiss()
@@ -1364,6 +1389,7 @@ public struct RetouchStudioSheet: View {
             }
             .buttonStyle(.bordered)
             .disabled(store.filteredItems.isEmpty || isInpainting)
+            .help(l10n.t("tip.retouch.batchExport"))
 
             Button {
                 promptSaveSingleRetouched()
@@ -1376,6 +1402,7 @@ public struct RetouchStudioSheet: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(workingPreviewCG == nil || isSaving || isInpainting)
+            .help(l10n.t("tip.retouch.saveCopy"))
         }
         .padding(.horizontal, 16)
         .frame(height: 50)
