@@ -687,3 +687,9 @@ All 10 JSON files under `Sources/LoopView/Resources/Locales/` (`zh-Hans.json`, `
 - Extended `BatchExportOptions` with optional `retouchRecipe: RetouchRecipe? = nil`; added `ImageEditService.saveRetouchedCopy(...)` and `AppStore.openRetouchSheet(for:)`, `AppStore.openBatchExportSheet(applyRetouch:)`, `AppStore.saveRetouchedCopy(of:recipe:to:)`
 - UI (`RetouchStudioSheet.swift`): 8-slider panel, built-in/custom presets, strength switcher, interactive Before/After split curtain, draggable/resizable signature overlay, single save & batch export handoff
 - Keys: `toolbar.retouch`, `menu.file.retouchStudio`, `inspector.edit.retouchStudio`, `browser.context.retouchStudio`, `export.retouch.*` (3), `retouch.*` (43)
+
+### v1.8.0 Native Core ML Magic Eraser (26 keys)
+- Models (`RetouchModels.swift`): `EraserStroke` (normalized `[0...1]` strokes + `brushWidthRatio` + `isRemoveMask`)
+- Services (`MagicEraserEngine.swift`): `MagicEraserError`, `MagicEraserModelStatus`, `MagicEraserCatalog` (Apache-2.0 `LaMa.mlpackage` with dual HF / HF-Mirror URLs & SHA-256), `MagicEraserEngine` (mask rasterization, context-padded crop-and-stitch, feathered alpha-safe Core ML inpainting), `MagicEraserModelManager` (on-demand download, SHA-256 verification, compile cache, custom `.mlpackage`/`.mlmodelc` import)
+- UI (`RetouchStudioSheet.swift`): `Tone & Signature` / `Magic Eraser` tool switcher, `MagicEraserBrushOverlay` (AppKit left-drag paint, right-drag unpaint, live cursor ring), model manager card, stroke & erase history stacks, `Save Erased Copy Only...`
+- Keys: `retouch.mode.*` (2), `retouch.eraser.*` (24)

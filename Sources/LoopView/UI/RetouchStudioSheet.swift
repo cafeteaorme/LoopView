@@ -2,21 +2,44 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Native Metal-accelerated Illustration Retouch Studio sheet:
-/// 8 hue-preserving tone/clarity sliders, Subtle/Standard/Vivid strength presets,
-/// user preset library, interactive Before/After split curtain, draggable & resizable
-/// transparent PNG signature overlay, single-image Save As, and one-click Batch Export handoff.
+// MARK: - Retouch Studio Tool Mode
+
+private enum RetouchStudioToolMode: String, CaseIterable, Identifiable {
+    case tone
+    case eraser
+
+    var id: String { rawValue }
+}
+
+// MARK: - Retouch Studio Sheet (Metal Tone + Signature + Core ML Magic Eraser)
+
+/// Native Apple Silicon Illustration Retouch Studio sheet:
+/// 1. Metal-accelerated 8-slider hue-preserving tone & clarity engine + presets + interactive Before/After curtain
+/// 2. Draggable & resizable transparent PNG signature overlay
+/// 3. Native Core ML LaMa Magic Eraser (left-drag paint mask, right-drag unpaint mask, crop-and-stitch full-res inpaint)
 public struct RetouchStudioSheet: View {
     @ObservedObject public var store: AppStore
     @ObservedObject private var retouchStore: RetouchPresetStore
+    @ObservedObject private var eraserModelManager: MagicEraserModelManager
     @ObservedObject private var l10n: L10n
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
 
+    @State private var toolMode: RetouchStudioToolMode = .tone
     @State private var currentItem: MediaItem
-    @State private var originalCG: CGImage?
-    @State private var originalNS: NSImage?
-    @State private var processedNS: NSImage?
+
+    // Image state: untouched original vs working (after any Magic Eraser passes) vs tone-adjusted preview
+    @State private var baseOriginalPreviewCG: CGImage?
+    @State private var baseOriginalPreviewNS: NSImage?
+    @State private var workingPreviewCG: CGImage?
+    @State private var workingPreviewNS: NSImage?
+    @State private var processedPreviewNS: NSImage?
+
+    // Full-resolution working image & undo history stack for lossless Magic Eraser edits
+    @State private var workingFullResCG: CGImage?
+    @State private var erasedFullResUndoStack: [CGImage] = []
+    @State private var hasAppliedEraser: Bool = false
+
     @State private var signatureCG: CGImage?
     @State private var signaturePreviewNS: NSImage?
     @State private var isLoadingImage = true
@@ -29,23 +52,29 @@ public struct RetouchStudioSheet: View {
     @State private var isHoldingOriginal: Bool = false
     @State private var lastRenderDurationMs: Double = 0
 
-    // Inline save-preset popover state (zero system alerts)
+    // Magic Eraser brush & inference state
+    @State private var eraserStrokes: [EraserStroke] = []
+    @State private var eraserRedoStack: [EraserStroke] = []
+    @State private var brushSizePx: Double = 36
+    @State private var isBrushRemoveMode: Bool = false
+    @State private var isInpainting: Bool = false
+    @State private var lastInpaintDurationMs: Double = 0
+    @State private var eraserErrorMessage: String?
+
+    // Inline save-preset state (zero system alerts)
     @State private var isAddingPreset: Bool = false
     @State private var newPresetName: String = ""
 
-    // Signature interactive drag/resize state
+    // Signature drag/resize state
     @State private var sigDragStartNorm: CGPoint?
     @State private var sigResizeStartPercent: Double?
 
     public init(store: AppStore, item: MediaItem) {
         self.store = store
         self._retouchStore = ObservedObject(wrappedValue: store.retouchStore)
+        self._eraserModelManager = ObservedObject(wrappedValue: store.magicEraserModelManager)
         self._l10n = ObservedObject(wrappedValue: store.l10n)
         self._currentItem = State(initialValue: item)
-    }
-
-    private var recipe: RetouchRecipe {
-        retouchStore.currentRecipe
     }
 
     private var currentItemIndex: Int? {
@@ -69,7 +98,7 @@ public struct RetouchStudioSheet: View {
 
             HStack(spacing: 0) {
                 leftControlsSidebar
-                    .frame(width: 318)
+                    .frame(width: 322)
                     .background(StudioTheme.panelBackground(scheme))
 
                 Divider().overlay(StudioTheme.subtleBorder(scheme))
@@ -81,13 +110,14 @@ public struct RetouchStudioSheet: View {
             Divider().overlay(StudioTheme.subtleBorder(scheme))
             footerBar
         }
-        .frame(minWidth: 980, idealWidth: 1160, minHeight: 640, idealHeight: 740)
+        .frame(minWidth: 1020, idealWidth: 1200, minHeight: 660, idealHeight: 760)
         .background(StudioTheme.windowBackground(scheme))
         .task(id: currentItem.id) {
             await loadPreviewSource(for: currentItem)
         }
         .onAppear {
             refreshSignatureAsset()
+            eraserModelManager.refreshStatus()
         }
         .onChange(of: retouchStore.currentRecipe.adjustments) { _, _ in
             scheduleRender()
@@ -132,14 +162,14 @@ public struct RetouchStudioSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(!canNavigatePrev)
-                .opacity(canNavigatePrev ? 1 : 0.35)
+                .disabled(!canNavigatePrev || isInpainting)
+                .opacity((canNavigatePrev && !isInpainting) ? 1 : 0.35)
 
                 Text(currentItem.name)
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .frame(maxWidth: 260, alignment: .leading)
+                    .frame(maxWidth: 210, alignment: .leading)
 
                 Button {
                     navigateItem(delta: 1)
@@ -150,22 +180,51 @@ public struct RetouchStudioSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(!canNavigateNext)
-                .opacity(canNavigateNext ? 1 : 0.35)
+                .disabled(!canNavigateNext || isInpainting)
+                .opacity((canNavigateNext && !isInpainting) ? 1 : 0.35)
             }
 
-            Spacer()
+            Spacer(minLength: 8)
 
-            // Engine badge (Metal GPU vs CPU + live ms)
+            // Center Mode Switcher: Tone & Signature <-> Magic Eraser
+            HStack(spacing: 2) {
+                modeTabButton(
+                    mode: .tone,
+                    symbol: "slider.horizontal.3",
+                    title: l10n.t("retouch.mode.tone")
+                )
+                modeTabButton(
+                    mode: .eraser,
+                    symbol: "eraser.line.dashed",
+                    title: l10n.t("retouch.mode.eraser")
+                )
+            }
+            .padding(3)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(StudioTheme.cardBackground(scheme)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1))
+
+            Spacer(minLength: 8)
+
+            // Engine telemetry pill
             HStack(spacing: 5) {
-                Image(systemName: store.retouchEngine.isMetalAvailable ? "cpu" : "gauge.medium")
+                Image(systemName: toolMode == .eraser ? "sparkles" : (store.retouchEngine.isMetalAvailable ? "cpu" : "gauge.medium"))
                     .font(.system(size: 10.5, weight: .semibold))
-                Text(store.retouchEngine.isMetalAvailable ? "Metal GPU" : "CPU")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                if lastRenderDurationMs > 0 {
-                    Text(String(format: "%.1f ms", lastRenderDurationMs))
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                if toolMode == .eraser {
+                    Text("Core ML")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    if lastInpaintDurationMs > 0 {
+                        Text(String(format: "%.0f ms", lastInpaintDurationMs))
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(store.retouchEngine.isMetalAvailable ? "Metal GPU" : "CPU")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    if lastRenderDurationMs > 0 {
+                        Text(String(format: "%.1f ms", lastRenderDurationMs))
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .foregroundStyle(StudioTheme.accentCyan)
@@ -174,30 +233,32 @@ public struct RetouchStudioSheet: View {
             .background(Capsule(style: .continuous).fill(StudioTheme.accentCyan.opacity(0.12)))
             .overlay(Capsule(style: .continuous).strokeBorder(StudioTheme.accentCyan.opacity(0.32), lineWidth: 1))
 
-            // Split curtain toggle
-            Button {
-                showSplitCurtain.toggle()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "slider.horizontal.below.rectangle")
-                        .font(.system(size: 11.5, weight: .medium))
-                    Text(l10n.t("retouch.splitCompare"))
-                        .font(.system(size: 11.5, weight: .medium))
+            // Split curtain toggle (active in Tone mode)
+            if toolMode == .tone {
+                Button {
+                    showSplitCurtain.toggle()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "slider.horizontal.below.rectangle")
+                            .font(.system(size: 11.5, weight: .medium))
+                        Text(l10n.t("retouch.splitCompare"))
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundStyle(showSplitCurtain ? StudioTheme.accentCyan : .secondary)
+                    .padding(.horizontal, 9)
+                    .frame(height: 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(showSplitCurtain ? StudioTheme.accentCyan.opacity(0.16) : StudioTheme.cardBackground(scheme))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(showSplitCurtain ? StudioTheme.accentCyan.opacity(0.45) : StudioTheme.subtleBorder(scheme), lineWidth: 1)
+                    )
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(showSplitCurtain ? StudioTheme.accentCyan : .secondary)
-                .padding(.horizontal, 9)
-                .frame(height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(showSplitCurtain ? StudioTheme.accentCyan.opacity(0.16) : StudioTheme.cardBackground(scheme))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(showSplitCurtain ? StudioTheme.accentCyan.opacity(0.45) : StudioTheme.subtleBorder(scheme), lineWidth: 1)
-                )
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
             // Hold-to-view-original button
             Text(l10n.t("retouch.holdOriginal"))
@@ -225,8 +286,35 @@ public struct RetouchStudioSheet: View {
                 )
         }
         .padding(.horizontal, 16)
-        .frame(height: 46)
+        .frame(height: 48)
         .background(StudioTheme.panelBackground(scheme))
+    }
+
+    private func modeTabButton(mode: RetouchStudioToolMode, symbol: String, title: String) -> some View {
+        let selected = toolMode == mode
+        return Button {
+            toolMode = mode
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+            }
+            .foregroundStyle(selected ? .white : .secondary)
+            .padding(.horizontal, 11)
+            .frame(height: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(
+                        selected
+                        ? AnyShapeStyle(LinearGradient(colors: [StudioTheme.accentCyan.opacity(0.92), StudioTheme.accentViolet.opacity(0.92)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        : AnyShapeStyle(Color.clear)
+                    )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Left Controls Sidebar
@@ -234,19 +322,390 @@ public struct RetouchStudioSheet: View {
     private var leftControlsSidebar: some View {
         ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 12) {
-                presetsCard
-                strengthCard
-                slidersCard
-                signatureCard
+                if toolMode == .tone {
+                    presetsCard
+                    strengthCard
+                    slidersCard
+                    signatureCard
+                } else {
+                    magicEraserModelCard
+                    magicEraserBrushCard
+                    magicEraserHistoryCard
+                }
             }
             .padding(12)
         }
     }
 
+    // MARK: - Magic Eraser Sidebar Cards
+
+    private var magicEraserModelCard: some View {
+        controlCard(title: l10n.t("retouch.eraser.modelSection")) {
+            VStack(alignment: .leading, spacing: 8) {
+                switch eraserModelManager.status {
+                case .notInstalled:
+                    Text(l10n.t("retouch.eraser.modelDesc"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button {
+                        eraserModelManager.downloadDefaultModel()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 12.5))
+                            Text(l10n.t("retouch.eraser.downloadModel"))
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(LinearGradient(colors: [StudioTheme.accentCyan, StudioTheme.accentViolet], startPoint: .leading, endPoint: .trailing))
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        promptImportModelPackage()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "folder.badge.plus")
+                                .font(.system(size: 11))
+                            Text(l10n.t("retouch.eraser.importModel"))
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 25)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(StudioTheme.elevatedSurface(scheme)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                case .downloading(let progress, let fileName):
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(l10n.t("retouch.eraser.downloading", Int((progress * 100).rounded())))
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Spacer()
+                            Text(fileName)
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                        ProgressView(value: progress, total: 1.0)
+                        Button(l10n.t("common.cancel")) {
+                            eraserModelManager.cancelDownload()
+                        }
+                        .controlSize(.small)
+                    }
+
+                case .compiling:
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(l10n.t("retouch.eraser.compiling"))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+
+                case .ready(let modelName, let inputSize):
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(StudioTheme.approvedGreen)
+                            .font(.system(size: 13))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(modelName)
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(l10n.t("retouch.eraser.modelReadyMeta", inputSize, inputSize))
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+
+                    HStack(spacing: 6) {
+                        Button {
+                            promptImportModelPackage()
+                        } label: {
+                            Text(l10n.t("retouch.eraser.replaceModel"))
+                                .font(.system(size: 11, weight: .medium))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 24)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(StudioTheme.elevatedSurface(scheme)))
+                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            eraserModelManager.deleteInstalledModel()
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 11))
+                                .foregroundStyle(StudioTheme.rejectedRed)
+                                .frame(width: 28, height: 24)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(StudioTheme.elevatedSurface(scheme)))
+                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(l10n.t("retouch.eraser.removeModel"))
+                    }
+
+                case .failed(let errText):
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(errText)
+                            .font(.system(size: 11))
+                            .foregroundStyle(StudioTheme.rejectedRed)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(l10n.t("retouch.eraser.retryDownload")) {
+                            eraserModelManager.downloadDefaultModel()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
+            }
+        }
+    }
+
+    private var magicEraserBrushCard: some View {
+        controlCard(title: l10n.t("retouch.eraser.brushSection")) {
+            VStack(alignment: .leading, spacing: 10) {
+                // Paint green mask vs Unpaint mask
+                HStack(spacing: 4) {
+                    Button {
+                        isBrushRemoveMode = false
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "paintbrush.pointed.fill")
+                                .font(.system(size: 11))
+                            Text(l10n.t("retouch.eraser.toolPaint"))
+                                .font(.system(size: 11.5, weight: !isBrushRemoveMode ? .semibold : .medium))
+                        }
+                        .foregroundStyle(!isBrushRemoveMode ? .white : .secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 27)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(!isBrushRemoveMode ? StudioTheme.approvedGreen.opacity(0.85) : StudioTheme.elevatedSurface(scheme))
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        isBrushRemoveMode = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "eraser.fill")
+                                .font(.system(size: 11))
+                            Text(l10n.t("retouch.eraser.toolUnpaint"))
+                                .font(.system(size: 11.5, weight: isBrushRemoveMode ? .semibold : .medium))
+                        }
+                        .foregroundStyle(isBrushRemoveMode ? .white : .secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 27)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isBrushRemoveMode ? StudioTheme.accentCyan.opacity(0.85) : StudioTheme.elevatedSurface(scheme))
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Brush size slider
+                VStack(spacing: 2) {
+                    HStack {
+                        Text(l10n.t("retouch.eraser.brushSize"))
+                            .font(.system(size: 11.5, weight: .medium))
+                        Spacer()
+                        Text("\(Int(brushSizePx.rounded())) px")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(StudioTheme.accentCyan)
+                    }
+                    Slider(value: $brushSizePx, in: 8...140, step: 2)
+                        .controlSize(.small)
+                }
+
+                // Stroke Undo / Redo / Clear
+                HStack(spacing: 5) {
+                    Button {
+                        undoBrushStroke()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.system(size: 10.5))
+                            Text(l10n.t("canvas.toolbar.undo"))
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 25)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(StudioTheme.elevatedSurface(scheme)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(eraserStrokes.isEmpty || isInpainting)
+                    .opacity((eraserStrokes.isEmpty || isInpainting) ? 0.4 : 1)
+
+                    Button {
+                        redoBrushStroke()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.uturn.forward")
+                                .font(.system(size: 10.5))
+                            Text(l10n.t("canvas.toolbar.redo"))
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 25)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(StudioTheme.elevatedSurface(scheme)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(eraserRedoStack.isEmpty || isInpainting)
+                    .opacity((eraserRedoStack.isEmpty || isInpainting) ? 0.4 : 1)
+
+                    Button {
+                        eraserStrokes.removeAll()
+                        eraserRedoStack.removeAll()
+                    } label: {
+                        Text(l10n.t("retouch.eraser.clearMask"))
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 8)
+                            .frame(height: 25)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(StudioTheme.elevatedSurface(scheme)))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(eraserStrokes.isEmpty || isInpainting)
+                    .opacity((eraserStrokes.isEmpty || isInpainting) ? 0.4 : 1)
+                }
+
+                // Primary Erase Selection CTA
+                let canErase = eraserModelManager.status.isReady && !eraserStrokes.isEmpty && !isInpainting && workingPreviewCG != nil
+                Button {
+                    runMagicEraserInpaint()
+                } label: {
+                    HStack(spacing: 6) {
+                        if isInpainting {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        Text(isInpainting ? l10n.t("retouch.eraser.running") : l10n.t("retouch.eraser.runErase"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 34)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(
+                                canErase
+                                ? AnyShapeStyle(LinearGradient(colors: [StudioTheme.approvedGreen, StudioTheme.accentCyan], startPoint: .leading, endPoint: .trailing))
+                                : AnyShapeStyle(Color.secondary.opacity(0.28))
+                            )
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canErase)
+
+                if let err = eraserErrorMessage {
+                    Text(err)
+                        .font(.system(size: 11))
+                        .foregroundStyle(StudioTheme.rejectedRed)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Text(l10n.t("retouch.eraser.paintHint"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var magicEraserHistoryCard: some View {
+        controlCard(title: l10n.t("retouch.eraser.historySection")) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Button {
+                        undoLastEraseResult()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.uturn.backward.circle")
+                                .font(.system(size: 11.5))
+                            Text(l10n.t("retouch.eraser.undoErase"))
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 27)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(StudioTheme.elevatedSurface(scheme)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(erasedFullResUndoStack.isEmpty || isInpainting)
+                    .opacity((erasedFullResUndoStack.isEmpty || isInpainting) ? 0.4 : 1)
+
+                    Button {
+                        restoreOriginalImage()
+                    } label: {
+                        Text(l10n.t("retouch.eraser.restoreOriginal"))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 27)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(StudioTheme.elevatedSurface(scheme)))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(StudioTheme.subtleBorder(scheme), lineWidth: 1))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!hasAppliedEraser || isInpainting)
+                    .opacity((!hasAppliedEraser || isInpainting) ? 0.4 : 1)
+                }
+
+                if hasAppliedEraser {
+                    Button {
+                        promptSaveErasedOnly()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "photo.badge.checkmark")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(StudioTheme.accentCyan)
+                            Text(l10n.t("retouch.eraser.saveErasedOnly"))
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 27)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(StudioTheme.accentCyan.opacity(0.12)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(StudioTheme.accentCyan.opacity(0.35), lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSaving || isInpainting)
+                }
+            }
+        }
+    }
+
+    // MARK: - Tone & Signature Sidebar Cards
+
     private var presetsCard: some View {
         controlCard(title: l10n.t("retouch.section.presets")) {
             VStack(alignment: .leading, spacing: 8) {
-                // Built-in presets 2x2 grid
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                     ForEach(retouchStore.builtInPresets) { preset in
                         let isMatched = retouchStore.currentRecipe.adjustments == preset.recipe.adjustments
@@ -275,7 +734,6 @@ public struct RetouchStudioSheet: View {
                     }
                 }
 
-                // User custom presets
                 if !retouchStore.userPresets.isEmpty {
                     Divider().opacity(0.4)
                     VStack(spacing: 4) {
@@ -320,7 +778,6 @@ public struct RetouchStudioSheet: View {
                     }
                 }
 
-                // Inline save preset input
                 if isAddingPreset {
                     HStack(spacing: 6) {
                         TextField(l10n.t("retouch.preset.namePlaceholder"), text: $newPresetName)
@@ -584,7 +1041,6 @@ public struct RetouchStudioSheet: View {
                 }
 
                 if retouchStore.currentRecipe.signature.isEnabled {
-                    // Tint mode selector
                     HStack(spacing: 4) {
                         ForEach(SignatureTintMode.allCases) { mode in
                             let selected = retouchStore.currentRecipe.signature.tintMode == mode
@@ -606,7 +1062,6 @@ public struct RetouchStudioSheet: View {
                         }
                     }
 
-                    // Size slider
                     VStack(spacing: 2) {
                         HStack {
                             Text(l10n.t("retouch.signature.size"))
@@ -621,7 +1076,6 @@ public struct RetouchStudioSheet: View {
                             .controlSize(.small)
                     }
 
-                    // Opacity slider
                     VStack(spacing: 2) {
                         HStack {
                             Text(l10n.t("retouch.signature.opacity"))
@@ -645,18 +1099,18 @@ public struct RetouchStudioSheet: View {
         }
     }
 
-    // MARK: - Right Interactive Split-Curtain & Signature Stage
+    // MARK: - Right Interactive Stage
 
     private var rightInteractiveStage: some View {
         GeometryReader { geo in
             ZStack {
                 Color.black.opacity(scheme == .dark ? 0.88 : 0.84)
 
-                if isLoadingImage || originalNS == nil {
+                if isLoadingImage || baseOriginalPreviewNS == nil {
                     ProgressView()
                         .controlSize(.regular)
-                } else if let orig = originalNS {
-                    let afterImg = processedNS ?? orig
+                } else if let orig = baseOriginalPreviewNS, let workingNS = workingPreviewNS {
+                    let afterImg = (toolMode == .eraser ? workingNS : (processedPreviewNS ?? workingNS))
                     let imageFrame = fittedImageRect(
                         imageSize: orig.size,
                         containerSize: CGSize(width: max(geo.size.width - 36, 1), height: max(geo.size.height - 36, 1)),
@@ -664,92 +1118,128 @@ public struct RetouchStudioSheet: View {
                     )
 
                     ZStack(alignment: .topLeading) {
-                        // Layer 1: After (Retouched) image
+                        // Base display layer
                         Image(nsImage: isHoldingOriginal ? orig : afterImg)
                             .resizable()
                             .interpolation(.high)
                             .frame(width: imageFrame.width, height: imageFrame.height)
                             .position(x: imageFrame.midX, y: imageFrame.midY)
 
-                        // Layer 2: Interactive Draggable & Resizable Signature Overlay (on After side)
-                        if !isHoldingOriginal,
-                           retouchStore.currentRecipe.signature.isEnabled,
-                           let sigPreview = signaturePreviewNS,
-                           let sigCG = signatureCG {
-                            signatureInteractiveOverlay(
-                                sigPreview: sigPreview,
-                                sigPixelSize: CGSize(width: sigCG.width, height: sigCG.height),
-                                imageFrame: imageFrame
-                            )
-                        }
-
-                        // Layer 3: Before (Original) masked left of curtain
-                        if showSplitCurtain && !isHoldingOriginal {
-                            let splitX = imageFrame.minX + imageFrame.width * curtainFraction
-
-                            Image(nsImage: orig)
-                                .resizable()
-                                .interpolation(.high)
-                                .frame(width: imageFrame.width, height: imageFrame.height)
-                                .position(x: imageFrame.midX, y: imageFrame.midY)
-                                .mask(
-                                    HStack(spacing: 0) {
-                                        Rectangle()
-                                            .frame(width: max(splitX, 0))
-                                        Spacer(minLength: 0)
-                                    }
+                        if toolMode == .tone {
+                            // Draggable Signature Overlay
+                            if !isHoldingOriginal,
+                               retouchStore.currentRecipe.signature.isEnabled,
+                               let sigPreview = signaturePreviewNS,
+                               let sigCG = signatureCG {
+                                signatureInteractiveOverlay(
+                                    sigPreview: sigPreview,
+                                    sigPixelSize: CGSize(width: sigCG.width, height: sigCG.height),
+                                    imageFrame: imageFrame
                                 )
-                                .allowsHitTesting(false)
-
-                            // Curtain vertical line + draggable handle
-                            ZStack {
-                                Rectangle()
-                                    .fill(StudioTheme.accentCyan)
-                                    .frame(width: 2, height: imageFrame.height)
-                                    .shadow(color: .black.opacity(0.65), radius: 3)
-
-                                Circle()
-                                    .fill(Color.black.opacity(0.75))
-                                    .frame(width: 30, height: 30)
-                                    .overlay(
-                                        Circle()
-                                            .strokeBorder(StudioTheme.accentCyan, lineWidth: 2)
-                                    )
-                                    .overlay(
-                                        Image(systemName: "arrow.left.and.right")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(.white)
-                                    )
-                                    .shadow(color: .black.opacity(0.5), radius: 4)
                             }
-                            .frame(width: 36, height: imageFrame.height)
-                            .contentShape(Rectangle())
-                            .position(x: splitX, y: imageFrame.midY)
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { value in
-                                        let rel = (value.location.x - imageFrame.minX) / max(imageFrame.width, 1)
-                                        curtainFraction = min(max(rel, 0.02), 0.98)
-                                    }
+
+                            // Split Curtain Before/After Comparison
+                            if showSplitCurtain && !isHoldingOriginal {
+                                let splitX = imageFrame.minX + imageFrame.width * curtainFraction
+
+                                Image(nsImage: orig)
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .frame(width: imageFrame.width, height: imageFrame.height)
+                                    .position(x: imageFrame.midX, y: imageFrame.midY)
+                                    .mask(
+                                        HStack(spacing: 0) {
+                                            Rectangle()
+                                                .frame(width: max(splitX, 0))
+                                            Spacer(minLength: 0)
+                                        }
+                                    )
+                                    .allowsHitTesting(false)
+
+                                ZStack {
+                                    Rectangle()
+                                        .fill(StudioTheme.accentCyan)
+                                        .frame(width: 2, height: imageFrame.height)
+                                        .shadow(color: .black.opacity(0.65), radius: 3)
+
+                                    Circle()
+                                        .fill(Color.black.opacity(0.75))
+                                        .frame(width: 30, height: 30)
+                                        .overlay(
+                                            Circle()
+                                                .strokeBorder(StudioTheme.accentCyan, lineWidth: 2)
+                                        )
+                                        .overlay(
+                                            Image(systemName: "arrow.left.and.right")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundStyle(.white)
+                                        )
+                                        .shadow(color: .black.opacity(0.5), radius: 4)
+                                }
+                                .frame(width: 36, height: imageFrame.height)
+                                .contentShape(Rectangle())
+                                .position(x: splitX, y: imageFrame.midY)
+                                .gesture(
+                                    DragGesture(minimumDistance: 0)
+                                        .onChanged { value in
+                                            let rel = (value.location.x - imageFrame.minX) / max(imageFrame.width, 1)
+                                            curtainFraction = min(max(rel, 0.02), 0.98)
+                                        }
+                                )
+                            }
+                        } else if !isHoldingOriginal {
+                            // Native AppKit Magic Eraser Brush Overlay (left-drag paint, right-drag unpaint, live cursor ring)
+                            MagicEraserBrushOverlay(
+                                strokes: $eraserStrokes,
+                                brushDiameterPoints: CGFloat(brushSizePx),
+                                isRemoveMode: isBrushRemoveMode,
+                                isDisabled: isInpainting,
+                                onStrokeCommitted: {
+                                    eraserRedoStack.removeAll()
+                                    eraserErrorMessage = nil
+                                }
                             )
+                            .frame(width: imageFrame.width, height: imageFrame.height)
+                            .position(x: imageFrame.midX, y: imageFrame.midY)
                         }
                     }
 
-                    // Before / After floating pills
+                    // Top floating stage status badges
                     VStack {
                         HStack {
-                            if showSplitCurtain || isHoldingOriginal {
+                            if toolMode == .tone && (showSplitCurtain || isHoldingOriginal) {
                                 stagePill(text: l10n.t("retouch.badge.before"), accent: false)
+                            } else if toolMode == .eraser && isHoldingOriginal {
+                                stagePill(text: l10n.t("retouch.badge.before"), accent: false)
+                            } else if toolMode == .eraser {
+                                stagePill(text: l10n.t("retouch.mode.eraser"), accent: true)
                             }
                             Spacer()
-                            if !isHoldingOriginal {
+                            if toolMode == .tone && !isHoldingOriginal {
                                 stagePill(text: l10n.t("retouch.badge.after"), accent: true)
+                            } else if toolMode == .eraser && hasAppliedEraser && !isHoldingOriginal {
+                                stagePill(text: l10n.t("retouch.eraser.editedBadge"), accent: false)
                             }
                         }
                         .padding(14)
                         Spacer()
                     }
                     .allowsHitTesting(false)
+
+                    // Busy overlay during Core ML inference
+                    if isInpainting {
+                        VStack(spacing: 10) {
+                            ProgressView()
+                                .controlSize(.large)
+                            Text(l10n.t("retouch.eraser.running"))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 16)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.75)))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(StudioTheme.accentCyan.opacity(0.45), lineWidth: 1))
+                    }
                 }
             }
         }
@@ -785,7 +1275,6 @@ public struct RetouchStudioSheet: View {
         )
 
         return ZStack(alignment: .topLeading) {
-            // Draggable signature image + dashed focus frame
             Image(nsImage: sigPreview)
                 .resizable()
                 .interpolation(.high)
@@ -819,7 +1308,6 @@ public struct RetouchStudioSheet: View {
                         }
                 )
 
-            // Bottom-right resize handle
             Circle()
                 .fill(Color.white)
                 .frame(width: 13, height: 13)
@@ -875,7 +1363,7 @@ public struct RetouchStudioSheet: View {
                 }
             }
             .buttonStyle(.bordered)
-            .disabled(store.filteredItems.isEmpty)
+            .disabled(store.filteredItems.isEmpty || isInpainting)
 
             Button {
                 promptSaveSingleRetouched()
@@ -887,14 +1375,126 @@ public struct RetouchStudioSheet: View {
                 }
             }
             .buttonStyle(.borderedProminent)
-            .disabled(originalCG == nil || isSaving)
+            .disabled(workingPreviewCG == nil || isSaving || isInpainting)
         }
         .padding(.horizontal, 16)
         .frame(height: 50)
         .background(StudioTheme.panelBackground(scheme))
     }
 
-    // MARK: - Helpers & Actions
+    // MARK: - Magic Eraser Execution & History
+
+    private func undoBrushStroke() {
+        guard let popped = eraserStrokes.popLast() else { return }
+        eraserRedoStack.append(popped)
+    }
+
+    private func redoBrushStroke() {
+        guard let popped = eraserRedoStack.popLast() else { return }
+        eraserStrokes.append(popped)
+    }
+
+    private func runMagicEraserInpaint() {
+        guard let compiledURL = eraserModelManager.activeCompiledModelURL else {
+            eraserErrorMessage = MagicEraserError.modelNotInstalled.localizedDescription
+            return
+        }
+        guard !eraserStrokes.isEmpty else { return }
+
+        isInpainting = true
+        eraserErrorMessage = nil
+        let strokesSnapshot = eraserStrokes
+        let itemSource = currentItem.source
+        let existingFullRes = workingFullResCG
+        let engine = store.magicEraserEngine
+        let loader = store.imageLoader
+        let editService = store.editService
+
+        Task {
+            do {
+                let sourceFullRes: CGImage
+                if let cached = existingFullRes {
+                    sourceFullRes = cached
+                } else if let loaded = await loader.loadCGImage(for: itemSource, maxPixelSize: nil) {
+                    sourceFullRes = loaded
+                } else {
+                    throw ImageEditError.failedToLoadSource(itemSource)
+                }
+
+                let (erasedFull, durationMs, previewCG): (CGImage, Double, CGImage) = try await Task.detached(priority: .userInitiated) {
+                    let imgSize = CGSize(width: sourceFullRes.width, height: sourceFullRes.height)
+                    guard let maskCG = engine.renderMask(strokes: strokesSnapshot, imageSize: imgSize) else {
+                        throw MagicEraserError.emptyMask
+                    }
+                    let result = try engine.inpaint(image: sourceFullRes, mask: maskCG, compiledModelURL: compiledURL)
+                    let preview = editService.resizeIfNeeded(image: result.image, maxEdgePixels: 1600)
+                    return (result.image, result.durationMs, preview)
+                }.value
+
+                guard !Task.isCancelled else { return }
+                // Push previous state onto undo stack (capped at 6 full-res frames for memory safety)
+                erasedFullResUndoStack.append(sourceFullRes)
+                if erasedFullResUndoStack.count > 6 {
+                    erasedFullResUndoStack.removeFirst()
+                }
+                workingFullResCG = erasedFull
+                workingPreviewCG = previewCG
+                workingPreviewNS = NSImage(cgImage: previewCG, size: CGSize(width: previewCG.width, height: previewCG.height))
+                hasAppliedEraser = true
+                lastInpaintDurationMs = durationMs
+                eraserStrokes.removeAll()
+                eraserRedoStack.removeAll()
+                isInpainting = false
+                scheduleRender(immediate: true)
+            } catch {
+                guard !Task.isCancelled else { return }
+                isInpainting = false
+                eraserErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func undoLastEraseResult() {
+        guard let previousFull = erasedFullResUndoStack.popLast() else { return }
+        workingFullResCG = previousFull
+        let preview = store.editService.resizeIfNeeded(image: previousFull, maxEdgePixels: 1600)
+        workingPreviewCG = preview
+        workingPreviewNS = NSImage(cgImage: preview, size: CGSize(width: preview.width, height: preview.height))
+        hasAppliedEraser = !erasedFullResUndoStack.isEmpty
+        eraserStrokes.removeAll()
+        eraserRedoStack.removeAll()
+        scheduleRender(immediate: true)
+    }
+
+    private func restoreOriginalImage() {
+        erasedFullResUndoStack.removeAll()
+        workingFullResCG = nil
+        workingPreviewCG = baseOriginalPreviewCG
+        workingPreviewNS = baseOriginalPreviewNS
+        hasAppliedEraser = false
+        eraserStrokes.removeAll()
+        eraserRedoStack.removeAll()
+        scheduleRender(immediate: true)
+    }
+
+    private func promptImportModelPackage() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = false
+        panel.prompt = l10n.t("retouch.eraser.importModel")
+        if panel.runModal() == .OK, let url = panel.url {
+            let ext = url.pathExtension.lowercased()
+            if ext == "mlpackage" || ext == "mlmodelc" {
+                eraserModelManager.importModelPackage(from: url)
+            } else {
+                eraserErrorMessage = l10n.t("retouch.eraser.invalidModelFile")
+            }
+        }
+    }
+
+    // MARK: - Helpers & Save Actions
 
     private func controlCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -994,14 +1594,25 @@ public struct RetouchStudioSheet: View {
 
     private func loadPreviewSource(for item: MediaItem) async {
         isLoadingImage = true
+        workingFullResCG = nil
+        erasedFullResUndoStack.removeAll()
+        hasAppliedEraser = false
+        eraserStrokes.removeAll()
+        eraserRedoStack.removeAll()
+        eraserErrorMessage = nil
+
         let cg = await store.imageLoader.loadCGImage(for: item.source, maxPixelSize: 1600)
         guard !Task.isCancelled else { return }
-        self.originalCG = cg
+        self.baseOriginalPreviewCG = cg
+        self.workingPreviewCG = cg
         if let cg {
-            self.originalNS = NSImage(cgImage: cg, size: CGSize(width: cg.width, height: cg.height))
+            let ns = NSImage(cgImage: cg, size: CGSize(width: cg.width, height: cg.height))
+            self.baseOriginalPreviewNS = ns
+            self.workingPreviewNS = ns
         } else {
-            self.originalNS = nil
-            self.processedNS = nil
+            self.baseOriginalPreviewNS = nil
+            self.workingPreviewNS = nil
+            self.processedPreviewNS = nil
         }
         isLoadingImage = false
         scheduleRender(immediate: true)
@@ -1009,12 +1620,12 @@ public struct RetouchStudioSheet: View {
 
     private func scheduleRender(immediate: Bool = false) {
         renderTask?.cancel()
-        guard let sourceCG = originalCG else { return }
+        guard let sourceCG = workingPreviewCG else { return }
         let effective = retouchStore.currentRecipe.effectiveAdjustments
         let engine = store.retouchEngine
 
         if effective.isNeutral {
-            processedNS = originalNS
+            processedPreviewNS = workingPreviewNS
             lastRenderDurationMs = 0
             return
         }
@@ -1034,7 +1645,7 @@ public struct RetouchStudioSheet: View {
             }.value
 
             guard !Task.isCancelled else { return }
-            self.processedNS = result.0
+            self.processedPreviewNS = result.0
             self.lastRenderDurationMs = result.1
         }
     }
@@ -1049,7 +1660,27 @@ public struct RetouchStudioSheet: View {
 
         if panel.runModal() == .OK, let destURL = panel.url {
             isSaving = true
-            store.saveRetouchedCopy(of: currentItem, recipe: retouchStore.currentRecipe, to: destURL)
+            if let erasedFull = workingFullResCG, hasAppliedEraser {
+                store.saveRetouchedCGImage(erasedFull, sourceItem: currentItem, recipe: retouchStore.currentRecipe, to: destURL)
+            } else {
+                store.saveRetouchedCopy(of: currentItem, recipe: retouchStore.currentRecipe, to: destURL)
+            }
+            isSaving = false
+        }
+    }
+
+    private func promptSaveErasedOnly() {
+        guard let erasedFull = workingFullResCG else { return }
+        let suggested = store.editService.suggestedEditedCopyURL(for: currentItem, suffix: "_erased")
+        let panel = NSSavePanel()
+        panel.directoryURL = suggested.deletingLastPathComponent()
+        panel.nameFieldStringValue = suggested.lastPathComponent
+        panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff]
+        panel.prompt = l10n.t("retouch.eraser.saveErasedOnly")
+
+        if panel.runModal() == .OK, let destURL = panel.url {
+            isSaving = true
+            store.saveRetouchedCGImage(erasedFull, sourceItem: currentItem, recipe: nil, to: destURL)
             isSaving = false
         }
     }
@@ -1064,5 +1695,210 @@ public struct RetouchStudioSheet: View {
         let x = originOffset.x + (containerSize.width - w) * 0.5
         let y = originOffset.y + (containerSize.height - h) * 0.5
         return CGRect(x: x, y: y, width: w, height: h)
+    }
+}
+
+// MARK: - Native AppKit Magic Eraser Brush Overlay (Left-Drag Paint / Right-Drag Unpaint / Live Cursor Ring)
+
+private struct MagicEraserBrushOverlay: NSViewRepresentable {
+    @Binding var strokes: [EraserStroke]
+    var brushDiameterPoints: CGFloat
+    var isRemoveMode: Bool
+    var isDisabled: Bool
+    var onStrokeCommitted: () -> Void
+
+    func makeNSView(context: Context) -> MagicEraserCanvasNSView {
+        let view = MagicEraserCanvasNSView()
+        view.onCommitStroke = { stroke in
+            DispatchQueue.main.async {
+                self.strokes.append(stroke)
+                self.onStrokeCommitted()
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: MagicEraserCanvasNSView, context: Context) {
+        nsView.strokes = strokes
+        nsView.brushDiameterPoints = brushDiameterPoints
+        nsView.isRemoveMode = isRemoveMode
+        nsView.isDisabled = isDisabled
+        nsView.needsDisplay = true
+    }
+}
+
+private final class MagicEraserCanvasNSView: NSView {
+    var strokes: [EraserStroke] = []
+    var brushDiameterPoints: CGFloat = 36
+    var isRemoveMode: Bool = false
+    var isDisabled: Bool = false
+    var onCommitStroke: ((EraserStroke) -> Void)?
+
+    private var activeStroke: EraserStroke?
+    private var hoverPoint: CGPoint?
+    private var trackingAreaRef: NSTrackingArea?
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hoverPoint = convert(event.locationInWindow, from: nil)
+        needsDisplay = true
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        hoverPoint = convert(event.locationInWindow, from: nil)
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hoverPoint = nil
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        beginStroke(with: event, forceRemove: isRemoveMode)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        continueStroke(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        finishStroke()
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        // Right-click drag always erases green painted mask strokes (zero mode-switch friction)
+        beginStroke(with: event, forceRemove: true)
+    }
+
+    override func rightMouseDragged(with event: NSEvent) {
+        continueStroke(with: event)
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        finishStroke()
+    }
+
+    private func beginStroke(with event: NSEvent, forceRemove: Bool) {
+        guard !isDisabled, bounds.width > 1, bounds.height > 1 else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        hoverPoint = pt
+        let norm = normalizedPoint(from: pt)
+        let ratio = brushDiameterPoints / max(bounds.width, 1)
+        activeStroke = EraserStroke(points: [norm], brushWidthRatio: ratio, isRemoveMask: forceRemove)
+        needsDisplay = true
+    }
+
+    private func continueStroke(with event: NSEvent) {
+        guard !isDisabled, activeStroke != nil, bounds.width > 1, bounds.height > 1 else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        hoverPoint = pt
+        let norm = normalizedPoint(from: pt)
+        if let last = activeStroke?.points.last {
+            let dx = (norm.x - last.x) * bounds.width
+            let dy = (norm.y - last.y) * bounds.height
+            if hypot(dx, dy) >= 1.5 {
+                activeStroke?.points.append(norm)
+            }
+        } else {
+            activeStroke?.points.append(norm)
+        }
+        needsDisplay = true
+    }
+
+    private func finishStroke() {
+        guard let stroke = activeStroke else { return }
+        activeStroke = nil
+        if !stroke.points.isEmpty {
+            strokes.append(stroke)
+            onCommitStroke?(stroke)
+        }
+        needsDisplay = true
+    }
+
+    private func normalizedPoint(from pt: CGPoint) -> CGPoint {
+        CGPoint(
+            x: min(max(pt.x / max(bounds.width, 1), 0), 1),
+            y: min(max(pt.y / max(bounds.height, 1), 0), 1)
+        )
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let ctx = NSGraphicsContext.current?.cgContext, bounds.width > 1, bounds.height > 1 else { return }
+
+        // Render uniform semi-transparent green mask layer using transparency group so overlapping strokes stay evenly translucent
+        let allStrokes = activeStroke.map { strokes + [$0] } ?? strokes
+        if !allStrokes.isEmpty {
+            ctx.saveGState()
+            ctx.setAlpha(0.52)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+
+            for stroke in allStrokes where !stroke.points.isEmpty {
+                let lw = max(stroke.brushWidthRatio * bounds.width, 2.0)
+                ctx.setLineWidth(lw)
+                if stroke.isRemoveMask {
+                    ctx.setBlendMode(.clear)
+                    ctx.setStrokeColor(NSColor.clear.cgColor)
+                    ctx.setFillColor(NSColor.clear.cgColor)
+                } else {
+                    ctx.setBlendMode(.normal)
+                    let green = NSColor(calibratedRed: 0.14, green: 0.88, blue: 0.54, alpha: 1.0).cgColor
+                    ctx.setStrokeColor(green)
+                    ctx.setFillColor(green)
+                }
+
+                if stroke.points.count == 1 {
+                    let p = CGPoint(x: stroke.points[0].x * bounds.width, y: stroke.points[0].y * bounds.height)
+                    ctx.fillEllipse(in: CGRect(x: p.x - lw * 0.5, y: p.y - lw * 0.5, width: lw, height: lw))
+                } else {
+                    ctx.beginPath()
+                    let first = stroke.points[0]
+                    ctx.move(to: CGPoint(x: first.x * bounds.width, y: first.y * bounds.height))
+                    for pt in stroke.points.dropFirst() {
+                        ctx.addLine(to: CGPoint(x: pt.x * bounds.width, y: pt.y * bounds.height))
+                    }
+                    ctx.strokePath()
+                }
+            }
+            ctx.endTransparencyLayer()
+            ctx.restoreGState()
+        }
+
+        // Crisp live brush cursor ring
+        if let hover = hoverPoint, !isDisabled {
+            let r = max(brushDiameterPoints * 0.5, 3)
+            let rect = CGRect(x: hover.x - r, y: hover.y - r, width: r * 2, height: r * 2)
+            ctx.saveGState()
+            ctx.setLineWidth(2.2)
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.65).cgColor)
+            ctx.strokeEllipse(in: rect)
+            ctx.setLineWidth(1.2)
+            let ringColor = isRemoveMode
+                ? NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: 0.95)
+                : NSColor(calibratedRed: 0.20, green: 0.92, blue: 0.58, alpha: 0.95)
+            ctx.setStrokeColor(ringColor.cgColor)
+            ctx.strokeEllipse(in: rect)
+            ctx.restoreGState()
+        }
     }
 }

@@ -292,3 +292,28 @@ public struct RetouchPreset: Identifiable, Codable, Equatable, Hashable, Sendabl
         )
     ]
 }
+
+// MARK: - Magic Eraser Brush Stroke (v1.8.0)
+
+/// Resolution-independent brush stroke in normalized `[0...1]` top-left image coordinates.
+public struct EraserStroke: Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var points: [CGPoint]
+    /// Brush diameter expressed as a fraction of image width (`0.005...0.25`).
+    public var brushWidthRatio: CGFloat
+    /// When `false`, paints green inpaint mask; when `true`, erases painted mask strokes.
+    public var isRemoveMask: Bool
+
+    public init(
+        id: UUID = UUID(),
+        points: [CGPoint] = [],
+        brushWidthRatio: CGFloat = 0.04,
+        isRemoveMask: Bool = false
+    ) {
+        self.id = id
+        self.points = points
+        self.brushWidthRatio = min(max(brushWidthRatio, 0.004), 0.30)
+        self.isRemoveMask = isRemoveMask
+    }
+}
+

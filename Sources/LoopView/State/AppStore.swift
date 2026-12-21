@@ -41,6 +41,8 @@ public final class AppStore: ObservableObject {
     public let folderScanner: FolderScannerService
     public let retouchStore: RetouchPresetStore
     public let retouchEngine: RetouchEngine
+    public let magicEraserEngine: MagicEraserEngine
+    public let magicEraserModelManager: MagicEraserModelManager
     public let isPrimaryWindow: Bool
 
     // MARK: - Decoupled High-Frequency Live State (Never forwarded into AppStore.objectWillChange)
@@ -356,6 +358,8 @@ public final class AppStore: ObservableObject {
         folderScanner: FolderScannerService = .shared,
         retouchStore: RetouchPresetStore? = nil,
         retouchEngine: RetouchEngine = .shared,
+        magicEraserEngine: MagicEraserEngine = .shared,
+        magicEraserModelManager: MagicEraserModelManager? = nil,
         isPrimaryWindow: Bool = false
     ) {
         let resolvedL10n = l10n ?? L10n.shared
@@ -365,6 +369,7 @@ public final class AppStore: ObservableObject {
         let resolvedSoundService = soundService ?? SoundEffectService.shared
         let resolvedDefaultViewerService = defaultViewerService ?? DefaultViewerService.shared
         let resolvedRetouchStore = retouchStore ?? RetouchPresetStore.shared
+        let resolvedEraserModelManager = magicEraserModelManager ?? MagicEraserModelManager.shared
 
         self.imageLoader = imageLoader
         self.archiveService = archiveService
@@ -382,6 +387,8 @@ public final class AppStore: ObservableObject {
         self.folderScanner = folderScanner
         self.retouchStore = resolvedRetouchStore
         self.retouchEngine = retouchEngine
+        self.magicEraserEngine = magicEraserEngine
+        self.magicEraserModelManager = resolvedEraserModelManager
         self.isPrimaryWindow = isPrimaryWindow
         self.settings = resolvedSettingsStore.settings
 
@@ -2354,6 +2361,35 @@ public final class AppStore: ObservableObject {
                    !isArchiveContainer,
                    saved.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
                     openFolder(folder, selectFileURL: saved)
+                }
+            } catch {
+                showToast(l10n.t("toast.errorGeneric", error.localizedDescription))
+            }
+        }
+    }
+
+    public func saveRetouchedCGImage(
+        _ cgImage: CGImage,
+        sourceItem: MediaItem,
+        recipe: RetouchRecipe? = nil,
+        to destinationURL: URL? = nil
+    ) {
+        let targetURL = destinationURL ?? editService.suggestedEditedCopyURL(for: sourceItem, suffix: "_retouched")
+        let finalImage: CGImage
+        if let recipe, !recipe.isIdentity {
+            finalImage = retouchEngine.apply(recipe: recipe, to: cgImage)
+        } else {
+            finalImage = cgImage
+        }
+        let format = ImageEditService.inferFormat(from: targetURL)
+        Task {
+            do {
+                try editService.saveImage(finalImage, to: targetURL, format: format, quality: 0.94)
+                showToast(l10n.t("toast.savedCopy", targetURL.lastPathComponent))
+                if let folder = currentContainerURL,
+                   !isArchiveContainer,
+                   targetURL.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL {
+                    openFolder(folder, selectFileURL: targetURL)
                 }
             } catch {
                 showToast(l10n.t("toast.errorGeneric", error.localizedDescription))

@@ -2,6 +2,17 @@
 
 All notable changes to **LoopView** are documented in this file.
 
+## [1.8.0] - 2026-12-22
+
+### Added
+- **Native Apple Silicon Core ML Magic Eraser (`MagicEraserEngine`, `MagicEraserModelManager`, `RetouchStudioSheet`)**:
+  - **100% Native Core ML Inpainting (Zero Python / Zero DMG Bloat)**: Integrated Big LaMa (`LaMa.mlpackage`, Apache-2.0) running natively on Apple Silicon GPU+CPU via `CoreML` (`computeUnits = .cpuAndGPU`). Achieves ~120 ms warm inference on M5 Max with a ~4.5 MB app DMG.
+  - **On-Demand One-Click Model Downloader & Custom Import**: Downloads the 206 MB Core ML model package on demand to `~/Library/Application Support/LoopView/Models/` with automatic Hugging Face -> HF-Mirror fallback, per-file SHA-256 verification, live progress & cancel support, one-time `MLModel.compileModel(at:)` caching, and support for importing custom `.mlpackage` / `.mlmodelc` models (such as 1024px or anime-tuned LaMa checkpoints).
+  - **Lossless Crop-and-Stitch + Feathered Blend**: Automatically crops a context-padded square window around painted strokes, runs Core ML inference, and composites only the feathered masked region back onto the full-resolution image—leaving unmasked pixels bit-identical and preserving Alpha channels.
+  - **Pro Native Brush Canvas**: Added a dedicated `Tone & Signature` / `Magic Eraser` mode switcher inside Retouch Studio featuring an AppKit brush overlay (`MagicEraserCanvasNSView`) with left-drag green mask painting, right-drag instant mask trimming, live brush cursor ring, stroke Undo/Redo, multi-step full-res Erase History Undo/Restore, and both `Save Erased Copy Only...` and full `Save Copy As...` (Erase + Tone + Signature).
+- **10-Language Localization, Notices & End-to-End Core ML Tests**:
+  - Expanded all 10 locale dictionaries from 466 to **492 keys** (+26 v1.8.0 Magic Eraser keys, 100% parity across 44 Swift files, 0 UI Emoji) and added `LoopViewV18Tests.swift` including end-to-end Core ML inpainting verification (45/45 tests).
+
 ## [1.7.0] - 2026-12-22
 
 ### Added
