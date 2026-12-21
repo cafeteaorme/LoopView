@@ -1,11 +1,12 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Studio 200ms Non-Activating NSPanel Tooltip Manager
+// MARK: - Studio 200ms Pure-AppKit Non-Activating NSPanel Tooltip Manager
 
 /// Global macOS floating tooltip engine with exact 200ms hover delay,
-/// automatic screen-edge clamping, shortcut keycap pill parsing, and instant dismiss on click/exit.
-/// Never steals window focus and is never clipped by ScrollViews, Toolbars, or small windows.
+/// synchronous pixel-accurate AppKit measurement (zero NSHostingView frame-fighting),
+/// live visibleRect anchoring at presentation time, superview/CALayer visibility guards
+/// (zero ghost tooltips from opacity-0 workspaces), shortcut keycap pills, and instant dismiss.
 @MainActor
 public final class StudioTooltipManager {
     public static let shared = StudioTooltipManager()
@@ -13,37 +14,56 @@ public final class StudioTooltipManager {
     public nonisolated static let defaultDelaySeconds: TimeInterval = 0.20
 
     private var panel: NSPanel?
-    private var hostingView: NSHostingView<StudioTooltipBubbleView>?
+    private var bubbleView: StudioTooltipBubbleNSView?
     private var showWorkItem: DispatchWorkItem?
     private var activeOwnerID: UUID?
-    private var globalMonitors: [Any] = []
+    private weak var activeAnchorView: TooltipTrackingNSView?
+    private var localMonitors: [Any] = []
+    private var observers: [NSObjectProtocol] = []
 
     private init() {
         installDismissMonitors()
     }
 
-    /// Schedules showing a tooltip anchored to `anchorScreenRect` after `delay` (default 200ms).
-    public func scheduleShow(
+    /// Schedules showing a tooltip anchored to `anchorView` after `delay` (default 200ms).
+    /// Re-queries `anchorView`'s live screen rect when the timer fires so tooltips never misalign.
+    fileprivate func scheduleShow(
         ownerID: UUID,
         text: String,
-        anchorScreenRect: CGRect,
+        anchorView: TooltipTrackingNSView,
         delay: TimeInterval = StudioTooltipManager.defaultDelaySeconds
     ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard !trimmed.isEmpty, anchorView.isEffectivelyVisibleInWindow() else {
             hide(ownerID: ownerID)
             return
         }
 
         showWorkItem?.cancel()
         activeOwnerID = ownerID
+        activeAnchorView = anchorView
 
-        // If a tooltip is already visible for another button, switch smoothly with a brief 60ms handoff
+        // If a tooltip is already visible for another control, hand off smoothly after 60ms
         let effectiveDelay = (panel?.isVisible == true) ? min(delay, 0.06) : delay
 
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.activeOwnerID == ownerID else { return }
-            self.present(text: trimmed, anchorScreenRect: anchorScreenRect)
+        let work = DispatchWorkItem { [weak self, weak anchorView] in
+            guard let self,
+                  self.activeOwnerID == ownerID,
+                  let anchorView,
+                  anchorView.isEffectivelyVisibleInWindow(),
+                  let screenRect = anchorView.currentAnchorScreenRect() else {
+                self?.hide(ownerID: ownerID)
+                return
+            }
+
+            // Verify pointer is still over this control (guards stale mouseEntered during fast sweeps/scrolls)
+            let mouse = NSEvent.mouseLocation
+            guard screenRect.insetBy(dx: -8, dy: -8).contains(mouse) else {
+                self.hide(ownerID: ownerID)
+                return
+            }
+
+            self.present(text: trimmed, anchorScreenRect: screenRect, sourceWindow: anchorView.window)
         }
         showWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + effectiveDelay, execute: work)
@@ -56,55 +76,61 @@ public final class StudioTooltipManager {
         showWorkItem?.cancel()
         showWorkItem = nil
         activeOwnerID = nil
+        activeAnchorView = nil
         panel?.orderOut(nil)
     }
 
-    // MARK: - Presentation & Edge Clamping
+    // MARK: - Pure Frame Math (Unit-Testable)
 
-    private func present(text: String, anchorScreenRect: CGRect) {
-        let parsed = Self.parseTooltipText(text)
-        let appearance = resolvedAppearance()
-        let bubble = StudioTooltipBubbleView(
-            bodyText: parsed.body,
-            shortcutBadge: parsed.shortcut
-        )
+    /// Computes exact screen-clamped panel frame centered horizontally beneath `anchorScreenRect`,
+    /// flipping cleanly above when near the bottom edge of `screenVisibleFrame`.
+    public nonisolated static func computePanelFrame(
+        tipSize: CGSize,
+        anchorScreenRect: CGRect,
+        screenVisibleFrame: CGRect,
+        gap: CGFloat = 7,
+        margin: CGFloat = 10
+    ) -> CGRect {
+        let w = ceil(tipSize.width)
+        let h = ceil(tipSize.height)
 
-        let p = ensurePanel()
-        p.appearance = appearance
-
-        if let hv = hostingView {
-            hv.rootView = bubble
-        } else {
-            let hv = NSHostingView(rootView: bubble)
-            p.contentView = hv
-            hostingView = hv
+        var originY = anchorScreenRect.minY - h - gap
+        if originY < screenVisibleFrame.minY + margin {
+            originY = anchorScreenRect.maxY + gap
         }
+        originY = min(max(originY, screenVisibleFrame.minY + margin), screenVisibleFrame.maxY - h - margin)
 
-        hostingView?.layoutSubtreeIfNeeded()
-        let fitting = hostingView?.fittingSize ?? CGSize(width: 220, height: 32)
-        let tipSize = CGSize(
-            width: min(max(ceil(fitting.width), 48), 340),
-            height: max(ceil(fitting.height), 26)
-        )
+        var originX = anchorScreenRect.midX - w * 0.5
+        originX = min(max(originX, screenVisibleFrame.minX + margin), screenVisibleFrame.maxX - w - margin)
+
+        return CGRect(x: originX.rounded(), y: originY.rounded(), width: w, height: h)
+    }
+
+    // MARK: - Presentation
+
+    private func present(text: String, anchorScreenRect: CGRect, sourceWindow: NSWindow?) {
+        let parsed = Self.parseTooltipText(text)
+        let isDark = resolveIsDark(for: sourceWindow)
+        let p = ensurePanel()
+        let content = ensureBubbleView(in: p)
+
+        let tipSize = content.configure(bodyText: parsed.body, shortcutBadge: parsed.shortcut, isDark: isDark)
 
         let screenFrame = Self.screenContaining(point: CGPoint(x: anchorScreenRect.midX, y: anchorScreenRect.midY))?.visibleFrame
+            ?? sourceWindow?.screen?.visibleFrame
             ?? NSScreen.main?.visibleFrame
             ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
 
-        let gap: CGFloat = 7
-        let margin: CGFloat = 10
+        let frame = Self.computePanelFrame(
+            tipSize: tipSize,
+            anchorScreenRect: anchorScreenRect,
+            screenVisibleFrame: screenFrame
+        )
 
-        // Prefer directly below the anchor control; flip above if near bottom edge of screen
-        var originY = anchorScreenRect.minY - tipSize.height - gap
-        if originY < screenFrame.minY + margin {
-            originY = anchorScreenRect.maxY + gap
-        }
-        originY = min(max(originY, screenFrame.minY + margin), screenFrame.maxY - tipSize.height - margin)
-
-        var originX = anchorScreenRect.midX - tipSize.width * 0.5
-        originX = min(max(originX, screenFrame.minX + margin), screenFrame.maxX - tipSize.width - margin)
-
-        p.setFrame(CGRect(origin: CGPoint(x: originX.rounded(), y: originY.rounded()), size: tipSize), display: true)
+        content.frame = CGRect(origin: .zero, size: frame.size)
+        p.setFrame(frame, display: true)
+        p.invalidateShadow()
+        content.needsDisplay = true
         p.orderFrontRegardless()
     }
 
@@ -113,7 +139,7 @@ public final class StudioTooltipManager {
             return existing
         }
         let p = NSPanel(
-            contentRect: CGRect(x: 0, y: 0, width: 200, height: 32),
+            contentRect: CGRect(x: 0, y: 0, width: 120, height: 28),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true
@@ -125,16 +151,29 @@ public final class StudioTooltipManager {
         p.hasShadow = true
         p.ignoresMouseEvents = true
         p.hidesOnDeactivate = true
+        p.animationBehavior = .none
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel = p
         return p
     }
 
-    private func resolvedAppearance() -> NSAppearance? {
+    private func ensureBubbleView(in panel: NSPanel) -> StudioTooltipBubbleNSView {
+        if let existing = bubbleView {
+            return existing
+        }
+        let view = StudioTooltipBubbleNSView(frame: CGRect(x: 0, y: 0, width: 120, height: 28))
+        panel.contentView = view
+        bubbleView = view
+        return view
+    }
+
+    private func resolveIsDark(for window: NSWindow?) -> Bool {
         switch SettingsStore.shared.settings.appearance {
-        case .dark: return NSAppearance(named: .darkAqua)
-        case .light: return NSAppearance(named: .aqua)
-        case .system: return NSApp.effectiveAppearance
+        case .dark: return true
+        case .light: return false
+        case .system:
+            let app = window?.effectiveAppearance ?? NSApp.effectiveAppearance
+            return app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         }
     }
 
@@ -148,16 +187,25 @@ public final class StudioTooltipManager {
             self?.hide()
             return event
         }) {
-            globalMonitors.append(monitor)
+            localMonitors.append(monitor)
         }
-        NotificationCenter.default.addObserver(
-            forName: NSApplication.didResignActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.hide()
-            }
+
+        let nc = NotificationCenter.default
+        let dismissNames: [Notification.Name] = [
+            NSApplication.didResignActiveNotification,
+            NSWindow.didMoveNotification,
+            NSWindow.didResizeNotification,
+            NSWindow.willCloseNotification,
+            NSWindow.didResignKeyNotification
+        ]
+        for name in dismissNames {
+            observers.append(
+                nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.hide()
+                    }
+                }
+            )
         }
     }
 
@@ -178,7 +226,6 @@ public final class StudioTooltipManager {
             let prefix = String(trimmed[..<openIdx]).trimmingCharacters(in: .whitespaces)
             guard !prefix.isEmpty, !inside.isEmpty, inside.count <= 22 else { continue }
 
-            // Check if parenthesized suffix looks like a keyboard shortcut
             let lower = inside.lowercased()
             let shortcutSignals = [
                 "⌘", "⇧", "⌥", "⌃", "⌫", "←", "→", "↑", "↓",
@@ -201,65 +248,162 @@ public final class StudioTooltipManager {
     }
 }
 
-// MARK: - Bubble SwiftUI View
+// MARK: - Pure AppKit Synchronously-Measured Tooltip Bubble View (Zero NSHostingView Offset)
 
-private struct StudioTooltipBubbleView: View {
-    let bodyText: String
-    let shortcutBadge: String?
-    @Environment(\.colorScheme) private var scheme
+@MainActor
+private final class StudioTooltipBubbleNSView: NSView {
+    private var bodyAttributed: NSAttributedString = NSAttributedString()
+    private var badgeAttributed: NSAttributedString?
+    private var bodyDrawSize: CGSize = .zero
+    private var badgeDrawSize: CGSize = .zero
+    private var isDark: Bool = true
 
-    var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(bodyText)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(scheme == .dark ? Color.white.opacity(0.94) : Color.primary)
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.leading)
+    private let padH: CGFloat = 10
+    private let padV: CGFloat = 6
+    private let gapBetweenBodyAndBadge: CGFloat = 8
+    private let badgePadH: CGFloat = 6
+    private let badgePadV: CGFloat = 2
+    private let maxTotalWidth: CGFloat = 336
 
-            if let badge = shortcutBadge, !badge.isEmpty {
-                Text(badge)
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(StudioTheme.accentCyan)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                            .fill(StudioTheme.accentCyan.opacity(scheme == .dark ? 0.18 : 0.13))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                            .strokeBorder(StudioTheme.accentCyan.opacity(0.45), lineWidth: 0.75)
-                    )
-                    .fixedSize()
-            }
+    override var isFlipped: Bool { true }
+
+    @discardableResult
+    func configure(bodyText: String, shortcutBadge: String?, isDark: Bool) -> CGSize {
+        self.isDark = isDark
+
+        let bodyFont = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        let bodyColor = isDark
+            ? NSColor(calibratedWhite: 0.96, alpha: 0.96)
+            : NSColor(calibratedWhite: 0.10, alpha: 0.95)
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byWordWrapping
+        para.alignment = .left
+        para.lineSpacing = 1.5
+
+        let bodyAttrs: [NSAttributedString.Key: Any] = [
+            .font: bodyFont,
+            .foregroundColor: bodyColor,
+            .paragraphStyle: para
+        ]
+        bodyAttributed = NSAttributedString(string: bodyText, attributes: bodyAttrs)
+
+        var badgePillWidth: CGFloat = 0
+        var badgePillHeight: CGFloat = 0
+        if let badge = shortcutBadge, !badge.isEmpty {
+            let badgeFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
+            let badgeColor = isDark
+                ? NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0)
+                : NSColor(calibratedRed: 0.04, green: 0.48, blue: 0.74, alpha: 1.0)
+            let attr = NSAttributedString(string: badge, attributes: [
+                .font: badgeFont,
+                .foregroundColor: badgeColor
+            ])
+            badgeAttributed = attr
+            let raw = attr.boundingRect(
+                with: CGSize(width: 140, height: 30),
+                options: [.usesLineFragmentOrigin, .usesFontLeading]
+            )
+            badgeDrawSize = CGSize(width: ceil(raw.width), height: ceil(raw.height))
+            badgePillWidth = badgeDrawSize.width + badgePadH * 2
+            badgePillHeight = badgeDrawSize.height + badgePadV * 2
+        } else {
+            badgeAttributed = nil
+            badgeDrawSize = .zero
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .frame(maxWidth: 332, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(scheme == .dark ? Color(red: 0.13, green: 0.14, blue: 0.17).opacity(0.97) : Color(nsColor: .windowBackgroundColor).opacity(0.98))
+
+        let reservedForBadge = badgePillWidth > 0 ? (gapBetweenBodyAndBadge + badgePillWidth) : 0
+        let maxBodyW = max(maxTotalWidth - padH * 2 - reservedForBadge, 80)
+        let rawBody = bodyAttributed.boundingRect(
+            with: CGSize(width: maxBodyW, height: 180),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(StudioTheme.strongBorder(scheme), lineWidth: 1)
-        )
-        .fixedSize(horizontal: false, vertical: true)
+        bodyDrawSize = CGSize(width: ceil(rawBody.width), height: ceil(rawBody.height))
+
+        let totalW = min(max(padH * 2 + bodyDrawSize.width + reservedForBadge, 44), maxTotalWidth)
+        let contentH = max(bodyDrawSize.height, badgePillHeight)
+        let totalH = max(padV * 2 + contentH, 26)
+        return CGSize(width: ceil(totalW), height: ceil(totalH))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clear(bounds)
+
+        let cardRect = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let path = NSBezierPath(roundedRect: cardRect, xRadius: 8, yRadius: 8)
+
+        let bgColor = isDark
+            ? NSColor(calibratedRed: 0.125, green: 0.135, blue: 0.165, alpha: 0.97)
+            : NSColor(calibratedWhite: 0.985, alpha: 0.98)
+        bgColor.setFill()
+        path.fill()
+
+        let borderColor = isDark
+            ? NSColor.white.withAlphaComponent(0.18)
+            : NSColor.black.withAlphaComponent(0.16)
+        borderColor.setStroke()
+        path.lineWidth = 1.0
+        path.stroke()
+
+        // Draw body text vertically centered
+        let bodyY = ((bounds.height - bodyDrawSize.height) * 0.5).rounded()
+        let bodyRect = CGRect(x: padH, y: bodyY, width: bodyDrawSize.width, height: bodyDrawSize.height)
+        bodyAttributed.draw(with: bodyRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
+
+        // Draw optional shortcut keycap pill
+        if let badgeAttr = badgeAttributed {
+            let pillW = badgeDrawSize.width + badgePadH * 2
+            let pillH = badgeDrawSize.height + badgePadV * 2
+            let pillX = bounds.width - padH - pillW
+            let pillY = ((bounds.height - pillH) * 0.5).rounded()
+            let pillRect = CGRect(x: pillX, y: pillY, width: pillW, height: pillH)
+            let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: 4.5, yRadius: 4.5)
+
+            let cyan = NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0)
+            cyan.withAlphaComponent(isDark ? 0.18 : 0.13).setFill()
+            pillPath.fill()
+            cyan.withAlphaComponent(0.45).setStroke()
+            pillPath.lineWidth = 0.75
+            pillPath.stroke()
+
+            let textRect = CGRect(
+                x: pillRect.minX + badgePadH,
+                y: pillRect.minY + badgePadV,
+                width: badgeDrawSize.width,
+                height: badgeDrawSize.height
+            )
+            badgeAttr.draw(with: textRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
+        }
     }
 }
 
-// MARK: - Invisible AppKit Anchor Probe for Exact Screen Rect + Zero-Flicker Hover
+// MARK: - Environment Visibility Gate (Prevents Ghost Tooltips from Opacity-0 Workspaces)
+
+private struct StudioTooltipsEnabledKey: EnvironmentKey {
+    static let defaultValue: Bool = true
+}
+
+public extension EnvironmentValues {
+    var studioTooltipsEnabled: Bool {
+        get { self[StudioTooltipsEnabledKey.self] }
+        set { self[StudioTooltipsEnabledKey.self] = newValue }
+    }
+}
+
+// MARK: - Invisible AppKit Anchor Probe for Live Screen Rect + Visibility-Safe Hover
 
 private struct TooltipAnchorView: NSViewRepresentable {
     let ownerID: UUID
     let text: String
     let delay: TimeInterval
+    let isEnabled: Bool
 
     func makeNSView(context: Context) -> TooltipTrackingNSView {
         let view = TooltipTrackingNSView()
         view.ownerID = ownerID
         view.tooltipText = text
         view.delay = delay
+        view.isTooltipEnabled = isEnabled
         return view
     }
 
@@ -267,6 +411,13 @@ private struct TooltipAnchorView: NSViewRepresentable {
         nsView.ownerID = ownerID
         nsView.tooltipText = text
         nsView.delay = delay
+        if nsView.isTooltipEnabled && !isEnabled {
+            let id = ownerID
+            Task { @MainActor in
+                StudioTooltipManager.shared.hide(ownerID: id)
+            }
+        }
+        nsView.isTooltipEnabled = isEnabled
     }
 }
 
@@ -274,10 +425,11 @@ private final class TooltipTrackingNSView: NSView {
     var ownerID: UUID = UUID()
     var tooltipText: String = ""
     var delay: TimeInterval = StudioTooltipManager.defaultDelaySeconds
+    var isTooltipEnabled: Bool = true
     private var trackingAreaRef: NSTrackingArea?
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        // Completely transparent to clicks and drags so underlying buttons keep 100% full hit area
+        // Completely click-through so underlying controls retain 100% hit area
         nil
     }
 
@@ -296,30 +448,81 @@ private final class TooltipTrackingNSView: NSView {
         trackingAreaRef = area
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        guard let win = window, !tooltipText.isEmpty else { return }
-        let rectInWin = convert(bounds, to: nil)
+    /// Walks Environment gate, NSView superview chain, AND CALayer superlayer chain to reject hidden workspaces.
+    func isEffectivelyVisibleInWindow() -> Bool {
+        guard isTooltipEnabled else { return false }
+        guard let win = window, win.isVisible, win.isKeyWindow else { return false }
+        guard !isHiddenOrHasHiddenAncestor else { return false }
+
+        let vis = visibleRect
+        guard vis.width > 1, vis.height > 1 else { return false }
+
+        var firstLayer: CALayer? = self.layer
+        var curView: NSView? = self
+        while let v = curView {
+            if v.isHidden || v.alphaValue < 0.05 {
+                return false
+            }
+            if let l = v.layer {
+                if l.isHidden || l.opacity < 0.05 {
+                    return false
+                }
+                if firstLayer == nil {
+                    firstLayer = l
+                }
+            }
+            curView = v.superview
+        }
+
+        var curLayer: CALayer? = firstLayer
+        while let l = curLayer {
+            if l.isHidden || l.opacity < 0.05 {
+                return false
+            }
+            curLayer = l.superlayer
+        }
+
+        return true
+    }
+
+    func currentAnchorScreenRect() -> CGRect? {
+        guard let win = window else { return nil }
+        let vis = visibleRect
+        guard vis.width > 1, vis.height > 1 else { return nil }
+        let rectInWin = convert(vis, to: nil)
         let screenRect = win.convertToScreen(rectInWin)
-        Task { @MainActor [ownerID, tooltipText, delay] in
+        guard screenRect.width > 1, screenRect.height > 1 else { return nil }
+        return screenRect
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard !tooltipText.isEmpty, isEffectivelyVisibleInWindow() else { return }
+        let id = ownerID
+        let text = tooltipText
+        let d = delay
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             StudioTooltipManager.shared.scheduleShow(
-                ownerID: ownerID,
-                text: tooltipText,
-                anchorScreenRect: screenRect,
-                delay: delay
+                ownerID: id,
+                text: text,
+                anchorView: self,
+                delay: d
             )
         }
     }
 
     override func mouseExited(with event: NSEvent) {
-        Task { @MainActor [ownerID] in
-            StudioTooltipManager.shared.hide(ownerID: ownerID)
+        let id = ownerID
+        Task { @MainActor in
+            StudioTooltipManager.shared.hide(ownerID: id)
         }
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
-            Task { @MainActor [ownerID] in
-                StudioTooltipManager.shared.hide(ownerID: ownerID)
+            let id = ownerID
+            Task { @MainActor in
+                StudioTooltipManager.shared.hide(ownerID: id)
             }
         }
         super.viewWillMove(toWindow: newWindow)
@@ -338,14 +541,20 @@ private final class TooltipTrackingNSView: NSView {
 private struct StudioTooltipModifier: ViewModifier {
     let text: String
     let delay: TimeInterval
+    @Environment(\.studioTooltipsEnabled) private var tooltipsEnabled
     @State private var ownerID = UUID()
 
     func body(content: Content) -> some View {
         content
             .background(
-                TooltipAnchorView(ownerID: ownerID, text: text, delay: delay)
+                TooltipAnchorView(ownerID: ownerID, text: text, delay: delay, isEnabled: tooltipsEnabled)
                     .allowsHitTesting(false)
             )
+            .onChange(of: tooltipsEnabled) { _, enabled in
+                if !enabled {
+                    StudioTooltipManager.shared.hide(ownerID: ownerID)
+                }
+            }
             .onDisappear {
                 StudioTooltipManager.shared.hide(ownerID: ownerID)
             }

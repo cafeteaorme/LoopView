@@ -237,6 +237,7 @@ public struct SettingsView: View {
                         ),
                         in: 0.0...1.0
                     )
+                    .focusable(false)
                     Text("\(Int((store.settings.soundEffectsVolume * 100).rounded()))%")
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(.secondary)

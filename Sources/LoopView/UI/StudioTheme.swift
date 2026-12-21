@@ -119,6 +119,7 @@ struct StudioIconButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(StudioPressButtonStyle(animationsEnabled: animationsEnabled))
+        .focusable(false)
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.42 : 1.0)
         .studioTooltip(tooltip ?? label)

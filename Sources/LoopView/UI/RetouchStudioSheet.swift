@@ -2,6 +2,32 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+public extension Notification.Name {
+    static let loopViewRetouchSpacePanChanged = Notification.Name("com.ayanamid.loopview.retouchSpacePanChanged")
+}
+
+// MARK: - Zero-Beep Native Resizable Window Subclass
+
+/// Suppresses macOS `NSBeep()` when unhandled keys reach the Retouch window responder chain
+/// (e.g., right after clicking sidebar buttons or dragging adjustment sliders).
+private final class RetouchStudioWindow: NSWindow {
+    override func noResponder(for eventSelector: Selector) {
+        if eventSelector == #selector(NSResponder.keyDown(with:))
+            || eventSelector == #selector(NSResponder.keyUp(with:)) {
+            return
+        }
+        super.noResponder(for: eventSelector)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if mods.intersection([.command, .control]).isEmpty {
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
 // MARK: - Independent Resizable macOS Window Controller for Retouch Studio
 
 @MainActor
@@ -52,7 +78,7 @@ public final class RetouchStudioWindowController: NSObject, NSWindowDelegate {
         }
 
         let hosting = NSHostingController(rootView: rootView)
-        let win = NSWindow(contentViewController: hosting)
+        let win = RetouchStudioWindow(contentViewController: hosting)
         win.title = "\(store.l10n.t("retouch.title")) — \(item.name)"
         win.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         win.minSize = NSSize(width: 900, height: 580)
@@ -147,7 +173,8 @@ public struct RetouchStudioSheet: View {
     @State private var isLoadingImage = true
     @State private var isSaving = false
     @State private var renderTask: Task<Void, Never>?
-    @State private var keyMonitor: Any?
+    @State private var keyDownMonitor: Any?
+    @State private var keyUpMonitor: Any?
 
     // Interactive zoomable stage state
     @State private var curtainFraction: CGFloat = 0.5
@@ -252,11 +279,11 @@ public struct RetouchStudioSheet: View {
         }
     }
 
-    // MARK: - Window-Scoped Keyboard Shortcuts (Zero-Beep)
+    // MARK: - Window-Scoped Keyboard Shortcuts (Zero-Beep, Works Even After Clicking Buttons/Sliders)
 
     private func installWindowKeyMonitor() {
-        guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        guard keyDownMonitor == nil else { return }
+        keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // Only handle keys when the Retouch Studio window is key
             guard let keyWin = NSApp.keyWindow,
                   keyWin.frameAutosaveName == "LoopViewRetouchStudioWindow" else {
@@ -269,9 +296,23 @@ public struct RetouchStudioSheet: View {
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             let ch = event.charactersIgnoringModifiers?.lowercased() ?? ""
 
+            // Spacebar hold: pan viewport smoothly even right after touching a button or slider!
+            if event.keyCode == 49 && mods.isEmpty {
+                NotificationCenter.default.post(name: .loopViewRetouchSpacePanChanged, object: true)
+                return nil
+            }
             // Esc closes studio
             if event.keyCode == 53 && mods.isEmpty {
                 closeStudio()
+                return nil
+            }
+            // Left / Right arrows navigate images silently
+            if mods.isEmpty && event.keyCode == 123 {
+                navigateItem(delta: -1)
+                return nil
+            }
+            if mods.isEmpty && event.keyCode == 124 {
+                navigateItem(delta: 1)
                 return nil
             }
             // Cmd+0: Fit to Window
@@ -293,41 +334,68 @@ public struct RetouchStudioSheet: View {
                 zoomStepTrigger = (zoomStepTrigger.id + 1, 0.8)
                 return nil
             }
-            // In Eraser mode: Cmd+Z undo stroke, Cmd+Shift+Z redo stroke, [ / ] brush size
-            if toolMode == .eraser {
-                if mods == .command && ch == "z" {
+            // Cmd+Z / Cmd+Shift+Z: always intercept in Retouch window so disabled main-window menu items NEVER NSBeep!
+            if mods == .command && ch == "z" {
+                if toolMode == .eraser {
                     if !eraserStrokes.isEmpty {
                         undoBrushStroke()
                     } else if !erasedFullResUndoStack.isEmpty {
                         undoLastEraseResult()
                     }
-                    return nil
                 }
-                if mods == [.command, .shift] && ch == "z" {
+                return nil
+            }
+            if mods == [.command, .shift] && ch == "z" {
+                if toolMode == .eraser {
                     if !eraserRedoStack.isEmpty {
                         redoBrushStroke()
                     } else if !erasedFullResRedoStack.isEmpty {
                         redoLastEraseResult()
                     }
-                    return nil
                 }
-                if mods.isEmpty && ch == "[" {
+                return nil
+            }
+            // [ / ]: brush size in Eraser mode (swallowed silently in Tone mode too)
+            if mods.isEmpty && ch == "[" {
+                if toolMode == .eraser {
                     brushSizePx = max(8, brushSizePx - 6)
-                    return nil
                 }
-                if mods.isEmpty && ch == "]" {
+                return nil
+            }
+            if mods.isEmpty && ch == "]" {
+                if toolMode == .eraser {
                     brushSizePx = min(140, brushSizePx + 6)
-                    return nil
                 }
+                return nil
+            }
+            // Zero-Beep Iron Rule: consume all remaining bare (non-Cmd/non-Ctrl) keys so focused Sliders/Buttons NEVER beep!
+            if mods.intersection([.command, .control]).isEmpty {
+                return nil
+            }
+            return event
+        }
+
+        keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { event in
+            guard let keyWin = NSApp.keyWindow,
+                  keyWin.frameAutosaveName == "LoopViewRetouchStudioWindow" else {
+                return event
+            }
+            if event.keyCode == 49 {
+                NotificationCenter.default.post(name: .loopViewRetouchSpacePanChanged, object: false)
+                return nil
             }
             return event
         }
     }
 
     private func removeWindowKeyMonitor() {
-        if let monitor = keyMonitor {
+        if let monitor = keyDownMonitor {
             NSEvent.removeMonitor(monitor)
-            keyMonitor = nil
+            keyDownMonitor = nil
+        }
+        if let monitor = keyUpMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyUpMonitor = nil
         }
     }
 
@@ -732,6 +800,7 @@ public struct RetouchStudioSheet: View {
                     }
                     Slider(value: $brushSizePx, in: 8...140, step: 2)
                         .controlSize(.small)
+                        .focusable(false)
                 }
 
                 HStack(spacing: 5) {
@@ -1158,6 +1227,7 @@ public struct RetouchStudioSheet: View {
             }
             Slider(value: value, in: range, step: 1)
                 .controlSize(.small)
+                .focusable(false)
         }
     }
 
@@ -1262,6 +1332,7 @@ public struct RetouchStudioSheet: View {
                         }
                         Slider(value: $retouchStore.currentRecipe.signature.sizePercent, in: 5...60, step: 1)
                             .controlSize(.small)
+                            .focusable(false)
                     }
 
                     VStack(spacing: 2) {
@@ -1276,6 +1347,7 @@ public struct RetouchStudioSheet: View {
                         }
                         Slider(value: $retouchStore.currentRecipe.signature.opacity, in: 0.1...1.0, step: 0.02)
                             .controlSize(.small)
+                            .focusable(false)
                     }
 
                     Text(l10n.t("retouch.signature.dragHint"))
@@ -1297,6 +1369,7 @@ public struct RetouchStudioSheet: View {
                     .controlSize(.regular)
             } else {
                 RetouchStageViewRepresentable(
+                    itemID: currentItem.id,
                     beforeImage: baseOriginalPreviewCG,
                     afterImage: (toolMode == .eraser ? workingPreviewCG : (processedPreviewCG ?? workingPreviewCG)),
                     isEraserMode: toolMode == .eraser,

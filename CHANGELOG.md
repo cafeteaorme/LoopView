@@ -2,6 +2,14 @@
 
 All notable changes to **LoopView** are documented in this file.
 
+## [1.9.1] - 2026-12-22
+
+### Fixed
+- **Zero-Offset Pure-AppKit 200ms Tooltips (`StudioTooltip`, `MainWindowView`)**: Replaced `NSHostingView` inside the floating `NSPanel` with a synchronously-measured pure AppKit `StudioTooltipBubbleNSView` (+ `invalidateShadow()`), eliminating SwiftUI `NSHostingView` frame-fighting and stale `fittingSize` offsets; added live `visibleRect` + pointer containment checks at presentation time, `NSView`/`CALayer` visibility walks, `@Environment(\.studioTooltipsEnabled)` gating on hidden workspaces, and instant dismiss on window move/resize/close.
+- **Zero macOS System Beeps (`NSBeep`) Across Buttons, Sliders, Retouch Window & Sheets (`MainWindowView`, `RetouchStudioSheet`, `RetouchStageNSView`, `BrowserView`, `SettingsView`, `EditAndExportSheets`, `StudioTheme`, `ShortcutRecorderView`)**: Eliminated responder-chain `NSBeep()` after interacting with SwiftUI buttons/sliders via a 4-layer defense: `.focusable(false)` on sliders & icon buttons, `RetouchStudioWindow` `noResponder(for:)` override, window-scoped `.keyDown`/`.keyUp` monitors (handling Space-pan, `←`/`→`, `[`/`]`, `⌘Z`/`⌘⇧Z`, `⌘⌫`, `⌘A` and swallowing unhandled bare keys across MainWindow, Retouch Studio, and child sheets without blocking `KeyCaptureNSView`).
+- **Precision Zoom-Independent Eraser Brush (`RetouchStageNSView`)**: Brush diameter now stays constant on screen (`brushSizePoints`) when zooming in 200%–800% so painted strokes become proportionally finer on image pixels (`brushSizePoints / drawnImageWidth`), with 2048px sharp live mask overlay and automatic zoom/pan reset on same-resolution image navigation (`itemID`).
+- **Rock-Solid Masonry & Zero-Glitch Preview Return (`MainWindowView`, `BrowserView`, `BrowserGridViews`)**: Lifted `PreviewModeView` into an outer `ZStack` above the Studio Workspace so double-click enter/return no longer removes the toolbar/284pt Inspector or resizes `BrowserGridContainerView`; replaced Masonry's desyncing sibling `LazyVStack` columns with deterministic `VStack` columns (≤400 items) and exact `NSClipView`-culled `ZStack` (>400 items) with `.transaction { $0.animation = nil }`.
+
 ## [1.9.0] - 2026-12-22
 
 ### Added & Improved

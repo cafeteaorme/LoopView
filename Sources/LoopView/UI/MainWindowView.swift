@@ -28,44 +28,55 @@ public struct MainWindowView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            if !store.isPreviewMode && !isPureCanvasFullscreenActive {
-                topStudioToolbar
-                Divider().overlay(StudioTheme.subtleBorder(scheme))
-            }
+        ZStack(alignment: .top) {
+            // Layer 1: Full Studio Workspace (Toolbar + Stage + Inspector)
+            // Kept at its exact layout dimensions while Preview Mode overlays it so
+            // entering/exiting Preview Mode NEVER resizes BrowserGrid or breaks Masonry columns!
+            VStack(spacing: 0) {
+                if !isPureCanvasFullscreenActive {
+                    topStudioToolbar
+                    Divider().overlay(StudioTheme.subtleBorder(scheme))
+                }
 
-            HStack(spacing: 0) {
-                ZStack(alignment: .top) {
-                    // Persistent sleep-aware workspaces: hidden AppKit views are set `isHidden = true` & timers paused
+                HStack(spacing: 0) {
                     persistentWorkspaceStage
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    if store.isPreviewMode {
-                        PreviewModeView(store: store)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .zIndex(10)
-                            .transition(store.animationsEnabled ? .opacity : .identity)
+                    if store.showInspector && !isPureCanvasFullscreenActive {
+                        Divider().overlay(StudioTheme.subtleBorder(scheme))
+                        InspectorPanelView(store: store)
+                            .frame(width: 284)
+                            .transition(store.animationsEnabled ? .move(edge: .trailing).combined(with: .opacity) : .identity)
                     }
-
-                    // Decoupled high-frequency HUD/Toast overlay (never rebuilds MainWindowView on toast/import changes!)
-                    StudioHUDToastOverlay(
-                        hudState: store.hudState,
-                        store: store,
-                        topPadding: store.isPreviewMode ? 66 : (isPureCanvasFullscreenActive ? 54 : (store.workspaceMode == .canvas ? 14 : 52))
-                    )
-                    .zIndex(50)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                if store.showInspector && !store.isPreviewMode && !isPureCanvasFullscreenActive {
-                    Divider().overlay(StudioTheme.subtleBorder(scheme))
-                    InspectorPanelView(store: store)
-                        .frame(width: 284)
-                        .transition(store.animationsEnabled ? .move(edge: .trailing).combined(with: .opacity) : .identity)
-                }
+                .animation(store.animationsEnabled ? .spring(response: 0.26, dampingFraction: 0.86) : nil, value: store.showInspector)
             }
-            .animation(store.animationsEnabled ? .spring(response: 0.26, dampingFraction: 0.86) : nil, value: store.showInspector)
-            .animation(store.animationsEnabled ? .easeOut(duration: 0.16) : nil, value: store.isPreviewMode)
+            .opacity(store.isPreviewMode ? 0 : 1)
+            .allowsHitTesting(!store.isPreviewMode)
+            .environment(\.studioTooltipsEnabled, !store.isPreviewMode)
+
+            // Layer 2: Edge-to-Edge Instant Lightbox Preview Mode
+            if store.isPreviewMode {
+                PreviewModeView(store: store)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .zIndex(10)
+                    .transition(store.animationsEnabled ? .opacity : .identity)
+            }
+
+            // Layer 3: Decoupled high-frequency HUD/Toast overlay (never rebuilds MainWindowView on toast/import changes!)
+            StudioHUDToastOverlay(
+                hudState: store.hudState,
+                store: store,
+                topPadding: store.isPreviewMode ? 66 : (isPureCanvasFullscreenActive ? 54 : (store.workspaceMode == .canvas ? 14 : 52))
+            )
+            .zIndex(50)
+        }
+        .animation(store.animationsEnabled ? .easeOut(duration: 0.14) : nil, value: store.isPreviewMode)
+        .onChange(of: store.isPreviewMode) { _, _ in
+            StudioTooltipManager.shared.hide()
+        }
+        .onChange(of: store.workspaceMode) { _, _ in
+            StudioTooltipManager.shared.hide()
         }
         .background(StudioTheme.windowBackground(scheme))
         .background(
@@ -127,11 +138,13 @@ public struct MainWindowView: View {
             BrowserView(store: store, isActive: studioVisible && store.workspaceMode == .browser)
                 .opacity((studioVisible && store.workspaceMode == .browser) ? 1 : 0)
                 .allowsHitTesting(studioVisible && store.workspaceMode == .browser)
+                .environment(\.studioTooltipsEnabled, studioVisible && store.workspaceMode == .browser)
                 .zIndex((studioVisible && store.workspaceMode == .browser) ? 2 : 0)
 
             CanvasWorkspaceView(store: store, isActive: studioVisible && store.workspaceMode == .canvas)
                 .opacity((studioVisible && store.workspaceMode == .canvas) ? 1 : 0)
                 .allowsHitTesting(studioVisible && store.workspaceMode == .canvas)
+                .environment(\.studioTooltipsEnabled, studioVisible && store.workspaceMode == .canvas)
                 .zIndex((studioVisible && store.workspaceMode == .canvas) ? 2 : 0)
 
             if studioVisible && store.workspaceMode == .compare {
@@ -437,6 +450,23 @@ public struct MainWindowView: View {
 
     private func handleKeyEvent(_ event: NSEvent, store: AppStore) -> NSEvent? {
         if let myWindow = hostingWindow {
+            // Also guard child sheet windows (Settings/Crop/BatchExport/Help/About) against unhandled bare-key NSBeep
+            // when not editing a TextField and not actively recording a keyboard shortcut.
+            if event.window?.sheetParent === myWindow {
+                if KeyCaptureNSView.isCapturing { return event }
+                let sheetResponder = event.window?.firstResponder
+                if let tv = sheetResponder as? NSTextView, tv.isEditable {
+                    return event
+                }
+                let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                // Allow Esc (53), Return (36), Enter (76), Tab (48) to drive sheet dialogs normally;
+                // swallow other unhandled bare keys so dragging a Slider / clicking a Button never NSBeeps!
+                if mods.intersection([.command, .control]).isEmpty,
+                   event.keyCode != 53, event.keyCode != 36, event.keyCode != 76, event.keyCode != 48 {
+                    return nil
+                }
+                return event
+            }
             guard event.window === myWindow else { return event }
         } else if let keyWin = NSApp.keyWindow, event.window !== keyWin {
             return event
@@ -482,15 +512,38 @@ public struct MainWindowView: View {
             return nil
         }
 
-        // CRITICAL Canvas safety: Cmd+Delete in Canvas removes selected canvas items ONLY
-        if store.workspaceMode == .canvas && mods == .command && (event.keyCode == 51 || event.keyCode == 117) {
-            if !store.selectedCanvasItemIDs.isEmpty {
-                store.removeSelectedCanvasItems()
+        // CRITICAL Canvas safety: Cmd+Delete in Canvas removes selected canvas items ONLY;
+        // in Browser/Compare, intercept silently even when empty/archive so disabled menu item NEVER NSBeeps!
+        if mods == .command && (event.keyCode == 51 || event.keyCode == 117) {
+            if store.workspaceMode == .canvas {
+                if !store.selectedCanvasItemIDs.isEmpty {
+                    store.removeSelectedCanvasItems()
+                }
+            } else if store.workspaceMode == .browser {
+                if !store.selectedItems.isEmpty && !store.isArchiveContainer {
+                    store.recycleSelectedToTrash()
+                }
             }
             return nil
         }
 
-        // Cmd+A: Select All in Browser or Canvas mode
+        // Cmd+Z / Cmd+Shift+Z: handle cleanly without letting disabled menu items trigger NSBeep!
+        if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "z" {
+            if store.workspaceMode == .canvas {
+                store.undoCanvas()
+            } else {
+                store.undoLastFileOperation()
+            }
+            return nil
+        }
+        if mods == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "z" {
+            if store.workspaceMode == .canvas && store.canRedoCanvas {
+                store.redoCanvas()
+            }
+            return nil
+        }
+
+        // Cmd+A: Select All in Browser or Canvas mode (silent no-op in Compare -> zero NSBeep)
         if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "a" {
             if store.workspaceMode == .browser && !store.filteredItems.isEmpty {
                 store.selectAllFiltered()
@@ -550,6 +603,13 @@ public struct MainWindowView: View {
         if store.workspaceMode == .compare && mods.isEmpty,
            event.charactersIgnoringModifiers?.lowercased() == "f" {
             store.compareResetViewTrigger += 1
+            return nil
+        }
+
+        // Zero-Beep Iron Rule: after clicking any Button or dragging any Slider, firstResponder may be
+        // an NSSlider/NSButton/NSHostingView instead of our AppKit canvas views. Swallow unhandled bare
+        // (non-Cmd/non-Ctrl) keys here so AppKit's responder chain NEVER triggers macOS NSBeep!
+        if mods.intersection([.command, .control]).isEmpty {
             return nil
         }
 

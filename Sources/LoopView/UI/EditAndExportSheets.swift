@@ -481,6 +481,7 @@ public struct BatchExportSheet: View {
                         HStack {
                             Text(l10n.t("export.quality"))
                             Slider(value: $quality, in: 0.3...1.0, step: 0.05)
+                                .focusable(false)
                             Text("\(Int((quality * 100).rounded()))%")
                                 .font(.system(size: 12, design: .monospaced))
                                 .frame(width: 40, alignment: .trailing)

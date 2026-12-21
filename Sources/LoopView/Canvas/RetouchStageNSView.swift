@@ -9,6 +9,7 @@ import SwiftUI
 /// Before/After split curtain at any zoom level, draggable/resizable PNG signature overlay,
 /// and zero-flicker offscreen-rasterized Magic Eraser green mask painting (left-drag paint, right-drag unpaint).
 public struct RetouchStageViewRepresentable: NSViewRepresentable {
+    public var itemID: String
     public var beforeImage: CGImage?
     public var afterImage: CGImage?
     public var isEraserMode: Bool
@@ -28,7 +29,7 @@ public struct RetouchStageViewRepresentable: NSViewRepresentable {
 
     // Magic Eraser brush state
     @Binding public var eraserStrokes: [EraserStroke]
-    /// Brush diameter in screen points at 100% Fit scale; scales cleanly with image zoom.
+    /// Brush diameter in constant screen points (does NOT grow when zooming in, enabling fine detail retouching).
     public var brushSizePoints: CGFloat
     public var isBrushRemoveMode: Bool
     public var onStrokeCommitted: () -> Void
@@ -51,6 +52,7 @@ public struct RetouchStageViewRepresentable: NSViewRepresentable {
     }
 
     private func sync(_ view: RetouchStageNSView, context: Context) {
+        view.currentItemID = itemID
         view.beforeImage = beforeImage
         view.afterImage = afterImage
         view.isEraserMode = isEraserMode
@@ -138,6 +140,19 @@ public struct RetouchStageViewRepresentable: NSViewRepresentable {
 public final class RetouchStageNSView: NSView {
     weak var coordinator: RetouchStageViewRepresentable.Coordinator?
 
+    var currentItemID: String = "" {
+        didSet {
+            if !oldValue.isEmpty && oldValue != currentItemID {
+                zoomMultiplier = 1.0
+                pan = .zero
+                activeDragKind = .none
+                isSpaceBarHeld = false
+                reportZoom()
+                needsDisplay = true
+            }
+        }
+    }
+
     var beforeImage: CGImage? {
         didSet {
             if oldValue !== beforeImage {
@@ -197,6 +212,7 @@ public final class RetouchStageNSView: NSView {
     private var isSpaceBarHeld: Bool = false
     private var hoverPoint: CGPoint?
     private var trackingAreaRef: NSTrackingArea?
+    private var windowObservers: [NSObjectProtocol] = []
 
     public override var isFlipped: Bool { true }
     public override var acceptsFirstResponder: Bool { true }
@@ -206,12 +222,53 @@ public final class RetouchStageNSView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.masksToBounds = true
+        installStageNotifications()
     }
 
     public required init?(coder: NSCoder) {
         super.init(coder: coder)
         wantsLayer = true
         layer?.masksToBounds = true
+        installStageNotifications()
+    }
+
+    deinit {
+        for obs in windowObservers {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
+
+    private func installStageNotifications() {
+        let nc = NotificationCenter.default
+        windowObservers.append(
+            nc.addObserver(forName: .loopViewRetouchSpacePanChanged, object: nil, queue: .main) { [weak self] note in
+                let held = (note.object as? Bool) ?? false
+                Task { @MainActor [weak self] in
+                    self?.setSpaceBarHeld(held)
+                }
+            }
+        )
+        windowObservers.append(
+            nc.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] note in
+                Task { @MainActor [weak self] in
+                    guard let self, (note.object as? NSWindow) === self.window else { return }
+                    self.setSpaceBarHeld(false)
+                }
+            }
+        )
+    }
+
+    public func setSpaceBarHeld(_ held: Bool) {
+        guard isSpaceBarHeld != held else { return }
+        isSpaceBarHeld = held
+        if held {
+            NSCursor.openHand.set()
+        } else if case .panViewport = activeDragKind {
+            // Keep closedHand until drag releases
+        } else {
+            NSCursor.arrow.set()
+        }
+        needsDisplay = true
     }
 
     public override func updateTrackingAreas() {
@@ -278,20 +335,21 @@ public final class RetouchStageNSView: NSView {
         }
     }
 
-    /// Brush diameter in current view points (scales cleanly with zoomMultiplier so zooming in allows fine hair/line painting).
+    /// Pure testable math: brush keeps a constant screen diameter (`brushSizePoints`),
+    /// so zooming into the image makes the brush proportionally FINER on image pixels for precision retouching.
+    public nonisolated static func computeBrushWidthRatio(brushSizePoints: CGFloat, drawnImageWidth: CGFloat) -> CGFloat {
+        guard drawnImageWidth > 1 else { return 0.03 }
+        return min(max(brushSizePoints / drawnImageWidth, 0.0005), 0.45)
+    }
+
+    /// Brush diameter in current view points: stays CONSTANT at `brushSizePoints` on screen regardless of zoom!
     private func effectiveBrushViewDiameter() -> CGFloat {
-        let imgRect = imageDrawRect()
-        guard imgRect.width > 1 else { return brushSizePoints }
-        // Reference brush width ratio at Fit scale (1.0) so brush corresponds to consistent real image pixels
-        let fitW = imgRect.width / max(zoomMultiplier, 0.01)
-        let ratio = min(max(brushSizePoints / max(fitW, 1), 0.004), 0.30)
-        return max(ratio * imgRect.width, 4.0)
+        max(brushSizePoints, 4.0)
     }
 
     private func brushWidthRatioForImage() -> CGFloat {
         let imgRect = imageDrawRect()
-        let fitW = max(imgRect.width / max(zoomMultiplier, 0.01), 1)
-        return min(max(brushSizePoints / fitW, 0.004), 0.30)
+        return Self.computeBrushWidthRatio(brushSizePoints: brushSizePoints, drawnImageWidth: imgRect.width)
     }
 
     // MARK: - Zoom Controls
@@ -341,13 +399,16 @@ public final class RetouchStageNSView: NSView {
         coordinator?.reportZoomPercent(max(Int((actualScale * 100).rounded()), 1))
     }
 
-    // MARK: - Keyboard Spacebar Pan Support
+    // MARK: - Keyboard Spacebar Pan Support (Zero System Beeps)
 
     public override func keyDown(with event: NSEvent) {
-        if event.keyCode == 49 {
-            isSpaceBarHeld = true
-            NSCursor.openHand.set()
-            needsDisplay = true
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.keyCode == 49 && mods.intersection([.command, .control, .option]).isEmpty {
+            setSpaceBarHeld(true)
+            return
+        }
+        // Never fall through unhandled bare keys into super.keyDown (prevents macOS NSBeep!)
+        if mods.intersection([.command, .control]).isEmpty {
             return
         }
         super.keyDown(with: event)
@@ -355,9 +416,11 @@ public final class RetouchStageNSView: NSView {
 
     public override func keyUp(with event: NSEvent) {
         if event.keyCode == 49 {
-            isSpaceBarHeld = false
-            NSCursor.arrow.set()
-            needsDisplay = true
+            setSpaceBarHeld(false)
+            return
+        }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if mods.intersection([.command, .control]).isEmpty {
             return
         }
         super.keyUp(with: event)
@@ -638,10 +701,10 @@ public final class RetouchStageNSView: NSView {
             cachedMaskOverlay = nil
             return
         }
-        // Cap overlay bitmap at 1024px long edge so live brush strokes stay 120fps even on 8K illustrations
+        // Cap overlay bitmap at 2048px long edge so fine zoomed-in hairline strokes remain razor-sharp
         let iw = CGFloat(img.width)
         let ih = CGFloat(img.height)
-        let maxEdge: CGFloat = 1024
+        let maxEdge: CGFloat = 2048
         let scale = min(1.0, maxEdge / max(iw, ih, 1))
         let w = max(Int((iw * scale).rounded()), 1)
         let h = max(Int((ih * scale).rounded()), 1)

@@ -196,6 +196,8 @@ struct ShortcutKeyCaptureRepresentable: NSViewRepresentable {
 }
 
 final class KeyCaptureNSView: NSView {
+    @MainActor static var isCapturing: Bool = false
+
     var onCapture: ((KeyCombo) -> Void)?
     var onCancel: (() -> Void)?
     private var monitor: Any?
@@ -213,6 +215,7 @@ final class KeyCaptureNSView: NSView {
 
     func beginCaptureIfNeeded() {
         guard monitor == nil else { return }
+        Self.isCapturing = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             // Escape cancels recording without changing the binding
@@ -235,9 +238,15 @@ final class KeyCaptureNSView: NSView {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
         }
+        Self.isCapturing = false
     }
 
     deinit {
-        stopCapture()
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        Task { @MainActor in
+            KeyCaptureNSView.isCapturing = false
+        }
     }
 }

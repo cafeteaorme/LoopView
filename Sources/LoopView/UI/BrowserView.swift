@@ -643,7 +643,11 @@ public struct BrowserView: View {
                                     splitDragHandle(availableHeight: availableHeight)
                                         .frame(width: geo.size.width, height: dividerHeight)
 
-                                    BrowserGridContainerView(store: store, targetThumbnailSize: localThumbnailSize)
+                                    BrowserGridContainerView(
+                                        store: store,
+                                        targetThumbnailSize: localThumbnailSize,
+                                        isActive: isActive
+                                    )
                                         .frame(width: geo.size.width, height: bottomHeight)
                                         .clipped()
                                 }
@@ -764,6 +768,7 @@ public struct BrowserView: View {
                         }
                     )
                     .frame(width: 70)
+                    .focusable(false)
                     Image(systemName: "photo.fill")
                         .font(.system(size: 12))
                         .foregroundStyle(.tertiary)

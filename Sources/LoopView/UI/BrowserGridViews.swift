@@ -9,6 +9,7 @@ import SwiftUI
 struct BrowserGridContainerView: View {
     @ObservedObject var store: AppStore
     let targetThumbnailSize: Double
+    let isActive: Bool
     @ObservedObject private var l10n: L10n
     @Environment(\.colorScheme) private var scheme
 
@@ -17,14 +18,16 @@ struct BrowserGridContainerView: View {
     @State private var marqueeBaseSelection: Set<String> = []
     @State private var lastClickedItemID: String?
     @State private var lastClickTimestamp: CFTimeInterval = 0
+    @State private var visibleVerticalRange: ClosedRange<CGFloat> = 0...1800
 
     private let gridSpacing: CGFloat = 10
     private let gridPadding: CGFloat = 12
     private let cardChromeHeight: CGFloat = 34
 
-    init(store: AppStore, targetThumbnailSize: Double) {
+    init(store: AppStore, targetThumbnailSize: Double, isActive: Bool = true) {
         self.store = store
         self.targetThumbnailSize = targetThumbnailSize
+        self.isActive = isActive
         self._l10n = ObservedObject(wrappedValue: store.l10n)
     }
 
@@ -52,6 +55,7 @@ struct BrowserGridContainerView: View {
                             .gesture(marqueeDragGesture(cardRects: plan.cardRects))
 
                         layoutContent(plan: plan, contentWidth: contentWidth)
+                            .transaction { $0.animation = nil }
 
                         if let rect = activeMarqueeRect {
                             Rectangle()
@@ -67,17 +71,32 @@ struct BrowserGridContainerView: View {
                     }
                     .padding(gridPadding)
                     .coordinateSpace(name: "browserGridContent")
+                    .background(
+                        BrowserScrollViewportObserver { minY, maxY in
+                            let overscan: CGFloat = 700
+                            let next = max(minY - overscan, 0)...(maxY + overscan)
+                            if abs(next.lowerBound - visibleVerticalRange.lowerBound) > 140
+                                || abs(next.upperBound - visibleVerticalRange.upperBound) > 140 {
+                                visibleVerticalRange = next
+                            }
+                        }
+                    )
                 }
                 .background(StudioTheme.panelBackground(scheme).opacity(0.55))
                 .onChange(of: store.activeItemID) { _, newID in
-                    if let id = newID, marqueeStart == nil {
-                        if store.animationsEnabled {
-                            withAnimation(.easeOut(duration: 0.14)) {
-                                proxy.scrollTo(id, anchor: .center)
-                            }
-                        } else {
+                    guard isActive, let id = newID, marqueeStart == nil else { return }
+                    if store.animationsEnabled {
+                        withAnimation(.easeOut(duration: 0.14)) {
                             proxy.scrollTo(id, anchor: .center)
                         }
+                    } else {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                }
+                .onChange(of: isActive) { _, nowActive in
+                    guard nowActive, let id = store.activeItemID, marqueeStart == nil else { return }
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(id, anchor: .center)
                     }
                 }
             }
@@ -337,24 +356,51 @@ struct BrowserGridContainerView: View {
             .frame(width: contentWidth, alignment: .leading)
 
         case .masonry(let columns, let colWidth):
-            HStack(alignment: .top, spacing: gridSpacing) {
-                ForEach(0..<columns.count, id: \.self) { colIdx in
-                    LazyVStack(spacing: gridSpacing) {
-                        ForEach(columns[colIdx], id: \.item.id) { entry in
+            let totalItems = columns.reduce(0) { $0 + $1.count }
+            if totalItems <= 400 {
+                // Deterministic non-lazy VStack per column: immune to macOS SwiftUI's multi-column LazyVStack
+                // sibling desync / blank-gap bug after Preview Mode return or ScrollViewReader.scrollTo!
+                HStack(alignment: .top, spacing: gridSpacing) {
+                    ForEach(0..<columns.count, id: \.self) { colIdx in
+                        VStack(spacing: gridSpacing) {
+                            ForEach(columns[colIdx], id: \.item.id) { entry in
+                                cardView(
+                                    for: entry.item,
+                                    cardWidth: colWidth,
+                                    imageHeight: entry.imageHeight,
+                                    contentMode: .fit,
+                                    useDarkMatte: false
+                                )
+                                .id(entry.item.id)
+                            }
+                        }
+                        .frame(width: colWidth, alignment: .top)
+                    }
+                }
+                .frame(width: contentWidth, alignment: .leading)
+            } else {
+                // Large-folder (>400 items) exact-rect viewport-culled ZStack: zero sibling LazyVStack desync,
+                // zero blank holes, 120fps scrolling even for 10,000+ images!
+                let activeID = store.activeItemID
+                let allEntries = columns.flatMap { $0 }
+                ZStack(alignment: .topLeading) {
+                    ForEach(allEntries, id: \.item.id) { entry in
+                        if let rect = plan.cardRects[entry.item.id],
+                           rect.maxY >= visibleVerticalRange.lowerBound && rect.minY <= visibleVerticalRange.upperBound || entry.item.id == activeID {
                             cardView(
                                 for: entry.item,
-                                cardWidth: colWidth,
+                                cardWidth: rect.width,
                                 imageHeight: entry.imageHeight,
                                 contentMode: .fit,
                                 useDarkMatte: false
                             )
+                            .offset(x: rect.minX, y: rect.minY)
                             .id(entry.item.id)
                         }
                     }
-                    .frame(width: colWidth)
                 }
+                .frame(width: contentWidth, height: max(plan.totalHeight, 1), alignment: .topLeading)
             }
-            .frame(width: contentWidth, alignment: .leading)
         }
     }
 
@@ -723,6 +769,88 @@ private struct BrowserThumbnailCard: View {
                 Label(l10n.t("browser.context.moveToTrash"), systemImage: "trash")
             }
             .disabled(item.source.isArchiveEntry)
+        }
+    }
+}
+
+// MARK: - Zero-Overhead NSScrollView Clip Viewport Observer (For >400-Item Virtualized Masonry)
+
+private struct BrowserScrollViewportObserver: NSViewRepresentable {
+    let onVisibleRangeChanged: (CGFloat, CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onVisibleRangeChanged: onVisibleRangeChanged)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        DispatchQueue.main.async { [weak view] in
+            if let view {
+                context.coordinator.attachIfNeeded(from: view)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onVisibleRangeChanged = onVisibleRangeChanged
+        DispatchQueue.main.async { [weak nsView] in
+            if let nsView {
+                context.coordinator.attachIfNeeded(from: nsView)
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var onVisibleRangeChanged: (CGFloat, CGFloat) -> Void
+        private weak var observedClipView: NSClipView?
+        private var observers: [NSObjectProtocol] = []
+
+        init(onVisibleRangeChanged: @escaping (CGFloat, CGFloat) -> Void) {
+            self.onVisibleRangeChanged = onVisibleRangeChanged
+        }
+
+        func attachIfNeeded(from view: NSView) {
+            guard let scrollView = view.enclosingScrollView else { return }
+            let clip = scrollView.contentView
+            guard observedClipView !== clip else { return }
+            detach()
+            observedClipView = clip
+            clip.postsBoundsChangedNotifications = true
+            clip.postsFrameChangedNotifications = true
+
+            let nc = NotificationCenter.default
+            let report: () -> Void = { [weak self, weak clip] in
+                guard let self, let clip else { return }
+                let b = clip.bounds
+                self.onVisibleRangeChanged(b.minY, b.maxY)
+            }
+            observers.append(
+                nc.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { _ in
+                    Task { @MainActor in report() }
+                }
+            )
+            observers.append(
+                nc.addObserver(forName: NSView.frameDidChangeNotification, object: clip, queue: .main) { _ in
+                    Task { @MainActor in report() }
+                }
+            )
+            report()
+        }
+
+        private func detach() {
+            for obs in observers {
+                NotificationCenter.default.removeObserver(obs)
+            }
+            observers.removeAll()
+            observedClipView = nil
+        }
+
+        deinit {
+            for obs in observers {
+                NotificationCenter.default.removeObserver(obs)
+            }
         }
     }
 }

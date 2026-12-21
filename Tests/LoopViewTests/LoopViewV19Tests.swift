@@ -115,4 +115,45 @@ final class LoopViewV19Tests: XCTestCase {
         XCTAssertEqual(outBytes[mirroredBottom + 1], 175)
         XCTAssertEqual(outBytes[mirroredBottom + 2], 135)
     }
+
+    // MARK: - 4. Pure-AppKit Tooltip Frame Anchoring & Edge Clamping (v1.9.1)
+
+    func testStudioTooltipPanelFrameExactAnchoringAndClamping() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let tipSize = CGSize(width: 180, height: 28)
+
+        // Centered cleanly directly below a mid-screen button
+        let midAnchor = CGRect(x: 700, y: 500, width: 32, height: 28)
+        let below = StudioTooltipManager.computePanelFrame(tipSize: tipSize, anchorScreenRect: midAnchor, screenVisibleFrame: screen)
+        XCTAssertEqual(below.midX, midAnchor.midX, accuracy: 1.0)
+        XCTAssertEqual(below.maxY, midAnchor.minY - 7, accuracy: 1.0)
+        XCTAssertEqual(below.size, tipSize)
+
+        // Near bottom edge -> flips cleanly ABOVE the anchor button
+        let bottomAnchor = CGRect(x: 700, y: 12, width: 32, height: 28)
+        let above = StudioTooltipManager.computePanelFrame(tipSize: tipSize, anchorScreenRect: bottomAnchor, screenVisibleFrame: screen)
+        XCTAssertEqual(above.minY, bottomAnchor.maxY + 7, accuracy: 1.0)
+
+        // Near right edge -> stays clamped inside screen visibleFrame with margin
+        let rightAnchor = CGRect(x: 1400, y: 500, width: 28, height: 28)
+        let clamped = StudioTooltipManager.computePanelFrame(tipSize: tipSize, anchorScreenRect: rightAnchor, screenVisibleFrame: screen)
+        XCTAssertLessThanOrEqual(clamped.maxX, screen.maxX - 10)
+        XCTAssertGreaterThanOrEqual(clamped.minX, screen.minX + 10)
+    }
+
+    // MARK: - 5. Constant Screen-Size Eraser Brush Gets Proportionally Finer When Zoomed In (v1.9.1)
+
+    func testRetouchEraserBrushDoesNotGrowWithImageZoom() {
+        let brushPt: CGFloat = 36
+        let ratioAt1x = RetouchStageNSView.computeBrushWidthRatio(brushSizePoints: brushPt, drawnImageWidth: 800)
+        let ratioAt4x = RetouchStageNSView.computeBrushWidthRatio(brushSizePoints: brushPt, drawnImageWidth: 3200)
+        let ratioAt8x = RetouchStageNSView.computeBrushWidthRatio(brushSizePoints: brushPt, drawnImageWidth: 6400)
+
+        // Zooming in 4x must make the brush stroke 4x FINER on the image (NOT 4x bigger!)
+        XCTAssertEqual(ratioAt1x, 36.0 / 800.0, accuracy: 0.0001)
+        XCTAssertEqual(ratioAt4x, ratioAt1x / 4.0, accuracy: 0.0001)
+        XCTAssertEqual(ratioAt8x, ratioAt1x / 8.0, accuracy: 0.0001)
+        XCTAssertLessThan(ratioAt4x, ratioAt1x)
+        XCTAssertLessThan(ratioAt8x, ratioAt4x)
+    }
 }
