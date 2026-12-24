@@ -35,6 +35,11 @@ public final class LiveHUDState: ObservableObject {
     @Published public var compareZoomPercent: Int = 100
     @Published public var previewZoomPercent: Int = 100
     @Published public var previewReviewFlash: PreviewReviewFlash?
+    // Animated GIF/APNG/WebP playback HUD state (v2.0.0)
+    @Published public var animationFrameIndex: Int = 0
+    @Published public var animationFrameCount: Int = 0
+    @Published public var animationIsPlaying: Bool = true
+    @Published public var animationSpeed: Double = 1.0
     @Published public var isCanvasImporting: Bool = false
     @Published public var loadingMessage: String?
     @Published public var toastMessage: String?

@@ -2,6 +2,19 @@
 
 All notable changes to **LoopView** are documented in this file.
 
+## [2.0.0] - 2026-12-25
+
+### Added
+- **Apple Photos-Grade 120Hz Spring & Rubber-Band Physics (`AppleSpringViewportPhysics`, `SingleImageNSView`, `CompareViewportNSView`, `RetouchStageNSView`)**: Unified analytical 2nd-order damped spring physics (velocity-preserving mid-flight retargeting), elastic rubber-band pinch below 1.0x / above max zoom with spring snapback, rubber-band edge pan + post-drag inertial momentum glide, and smooth cursor-anchored spring zoom for `Cmd+`/`Cmd-`/wheel/Space across Browser preview, Quick Preview, Compare, and Retouch Studio.
+- **Full Apple-Grade Preview Right-Click Context Menu (`SingleImageNSView`, `BrowserGridViews`, `AppStore`, `ImageEditService`)**: Native `NSMenu` with SF Symbols in both split preview and Quick Preview — Copy submenu (Image / File / Path / Vision Subject Cutout PNG / Vision OCR Text), Quick Convert & Privacy (one-click PNG/JPEG/HEIC/TIFF sibling copy with auto-dedupe, Convert & Save As..., Strip EXIF/GPS Metadata Copy, Export Subject PNG, Export Animation Frame), native macOS Share / AirDrop (`NSSharingServicePicker`), dynamic Open With installed apps menu, Mirror Flip H/V (`H`/`V`), Precision Loupe (`Z`), Slideshow (`S`), Rename (`F2`), Set as Desktop Wallpaper, Reveal in Finder, and Move to Trash.
+- **Native Apple Neural Engine Vision AI (`VisionStudioService`)**: Zero-download `VNGenerateForegroundInstanceMaskRequest` transparent subject cutout (copy to clipboard or export `_subject.png`) and multi-language `.accurate` `VNRecognizeTextRequest` OCR text extraction (zh-Hans/zh-Hant/en/ja/ko).
+- **Native Animated Image Playback Engine (`AnimatedImagePlayer`, `PreviewAnimationControlBar`)**: Full multi-frame GIF / APNG / animated WebP playback with exact per-frame durations, 0% CPU sleep when hidden, Play/Pause (`Space`), frame stepper, scrubber slider, `0.5x/1x/2x` speed selector, and one-click Export Current Frame PNG.
+- **Immersive Slideshow Mode, Mirror Flip, Precision Glass Loupe & Safe Inline Rename (`PreviewModeView`, `EditAndExportSheets`)**: Auto-advancing slideshow (`2s/3s/5s/8s`, shuffle, auto-pause on arrow keys / Esc), non-destructive H/V mirror flip, 2.0x–6.0x circular glass loupe magnifier (scroll adjusts loupe zoom), and Finder-grade `RenameItemSheet` preserving extensions and migrating review metadata.
+- **10-Language Localization**: Expanded all 10 locales to **651 keys** (+47 v2.0.0 keys, 100% parity, 0 UI Emoji).
+
+### Fixed
+- **Zero Compiler Warnings**: Resolved all 3 Swift 6 concurrency migration warnings in `MagicEraserEngine.swift` for a 100% warning-free build.
+
 ## [1.9.3] - 2026-12-22
 
 ### Fixed

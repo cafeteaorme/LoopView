@@ -58,6 +58,28 @@ public struct PreviewModeView: View {
             .allowsHitTesting(false)
             .zIndex(25)
 
+            // Vision AI Processing Indicator (Subject Cutout / OCR)
+            if store.isVisionProcessing {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(l10n.t("vision.processing"))
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(StudioTheme.panelBackground(scheme).opacity(0.92))
+                        .shadow(color: Color.black.opacity(0.38), radius: 12, x: 0, y: 5)
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(StudioTheme.accentCyan.opacity(0.45), lineWidth: 1)
+                )
+                .zIndex(28)
+            }
+
             // Top-Right Floating Glass EXIF & Histogram Info Card (never shifts centered image!)
             if store.showPreviewInfoHUD {
                 VStack {
@@ -99,6 +121,21 @@ public struct PreviewModeView: View {
 
                 if shouldShowHUD {
                     VStack(spacing: 8) {
+                        // Animated GIF/APNG/WebP playback controls (only visible on multi-frame animated images)
+                        PreviewAnimationControlBar(store: store, hudState: store.hudState, l10n: l10n)
+                            .onHover { hovering in
+                                updateHUDHover(hovering)
+                            }
+
+                        // Active Slideshow Floating Control Bar
+                        if store.isSlideshowRunning {
+                            slideshowControlPill
+                                .onHover { hovering in
+                                    updateHUDHover(hovering)
+                                }
+                                .transition(store.animationsEnabled ? .move(edge: .bottom).combined(with: .opacity) : .identity)
+                        }
+
                         if store.showPreviewFilmstrip && !store.filteredItems.isEmpty {
                             bottomMiniFilmstrip
                                 .padding(.horizontal, 18)
@@ -328,7 +365,7 @@ public struct PreviewModeView: View {
                 store.previewToggle100Trigger += 1
             }
 
-            // Rotate CCW / CW
+            // Rotate CCW / CW + Mirror Flip H + Loupe Magnifier + Slideshow
             StudioIconButton(
                 systemImage: "rotate.left",
                 label: l10n.t("preview.rotateLeft"),
@@ -343,6 +380,34 @@ public struct PreviewModeView: View {
                 tooltip: l10n.t("tip.preview.rotateRight")
             ) {
                 store.previewRotateCWTrigger += 1
+            }
+
+            StudioIconButton(
+                systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right",
+                label: l10n.t("preview.flipHorizontal"),
+                tooltip: l10n.t("tip.preview.flipHorizontal"),
+                isActive: store.previewFlipHorizontal
+            ) {
+                store.togglePreviewFlipHorizontal()
+            }
+
+            StudioIconButton(
+                systemImage: "magnifyingglass.circle",
+                label: l10n.t("preview.loupe"),
+                tooltip: l10n.t("tip.preview.loupe"),
+                isActive: store.previewLoupeActive
+            ) {
+                store.togglePreviewLoupe()
+            }
+
+            StudioIconButton(
+                systemImage: store.isSlideshowRunning ? "stop.circle.fill" : "play.rectangle",
+                label: store.isSlideshowRunning ? l10n.t("slideshow.stop") : l10n.t("slideshow.start"),
+                tooltip: l10n.t("tip.preview.slideshow"),
+                isActive: store.isSlideshowRunning,
+                isDisabled: store.filteredItems.count < 2
+            ) {
+                store.toggleSlideshow()
             }
 
             pillDivider
@@ -453,6 +518,70 @@ public struct PreviewModeView: View {
         .buttonStyle(StudioPressButtonStyle(animationsEnabled: store.animationsEnabled))
         .disabled(store.activeItem == nil)
         .studioTooltip(label)
+    }
+
+    private var slideshowControlPill: some View {
+        let intervals: [Double] = [2.0, 3.0, 5.0, 8.0]
+        return HStack(spacing: 6) {
+            Image(systemName: "play.circle.fill")
+                .font(.system(size: 12.5))
+                .foregroundStyle(StudioTheme.accentCyan)
+
+            Text(l10n.t("slideshow.playing"))
+                .font(.system(size: 11.5, weight: .semibold))
+
+            pillDivider
+
+            ForEach(intervals, id: \.self) { sec in
+                let selected = abs(store.slideshowIntervalSeconds - sec) < 0.1
+                Button {
+                    store.setSlideshowInterval(sec)
+                } label: {
+                    Text("\(Int(sec))s")
+                        .font(.system(size: 11, weight: selected ? .bold : .medium, design: .monospaced))
+                        .foregroundStyle(selected ? .white : .secondary)
+                        .padding(.horizontal, 7)
+                        .frame(height: 22)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(selected ? StudioTheme.accentCyan.opacity(0.85) : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+            }
+
+            pillDivider
+
+            StudioIconButton(
+                systemImage: "shuffle",
+                label: l10n.t("slideshow.shuffle"),
+                tooltip: l10n.t("tip.slideshow.shuffle"),
+                isActive: store.slideshowShuffle
+            ) {
+                store.toggleSlideshowShuffle()
+            }
+
+            StudioIconButton(
+                systemImage: "xmark",
+                label: l10n.t("slideshow.stop"),
+                tooltip: l10n.t("slideshow.stop")
+            ) {
+                store.stopSlideshow()
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(
+            Capsule(style: .continuous)
+                .fill(StudioTheme.panelBackground(scheme).opacity(0.92))
+                .shadow(color: Color.black.opacity(0.38), radius: 12, x: 0, y: 5)
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(StudioTheme.accentCyan.opacity(0.45), lineWidth: 1)
+        )
     }
 
     private var pillDivider: some View {
@@ -802,5 +931,110 @@ private extension Color {
         let g = Double((intVal >> 8) & 0xFF) / 255.0
         let b = Double(intVal & 0xFF) / 255.0
         self.init(red: r, green: g, blue: b)
+    }
+}
+
+// MARK: - Decoupled Animated Image Playback Pill (GIF / APNG / Animated WebP)
+
+struct PreviewAnimationControlBar: View {
+    @ObservedObject var store: AppStore
+    @ObservedObject var hudState: LiveHUDState
+    @ObservedObject var l10n: L10n
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if hudState.animationFrameCount > 1 {
+            let maxIdx = max(hudState.animationFrameCount - 1, 1)
+            let speeds: [Double] = [0.5, 1.0, 2.0]
+
+            HStack(spacing: 6) {
+                StudioIconButton(
+                    systemImage: hudState.animationIsPlaying ? "pause.fill" : "play.fill",
+                    label: l10n.t("animation.playPause"),
+                    tooltip: l10n.t("animation.playPause")
+                ) {
+                    store.animationTogglePlayTrigger += 1
+                }
+
+                StudioIconButton(
+                    systemImage: "backward.frame.fill",
+                    label: l10n.t("animation.prevFrame"),
+                    tooltip: l10n.t("animation.prevFrame")
+                ) {
+                    store.animationStepTrigger = (store.animationStepTrigger.id + 1, -1)
+                }
+
+                Slider(
+                    value: Binding(
+                        get: { Double(min(max(hudState.animationFrameIndex, 0), maxIdx)) },
+                        set: { val in
+                            store.animationSeekTrigger = (store.animationSeekTrigger.id + 1, Int(val.rounded()))
+                        }
+                    ),
+                    in: 0...Double(maxIdx),
+                    step: 1
+                )
+                .controlSize(.small)
+                .frame(width: 120)
+                .focusable(false)
+
+                StudioIconButton(
+                    systemImage: "forward.frame.fill",
+                    label: l10n.t("animation.nextFrame"),
+                    tooltip: l10n.t("animation.nextFrame")
+                ) {
+                    store.animationStepTrigger = (store.animationStepTrigger.id + 1, 1)
+                }
+
+                Text("\(hudState.animationFrameIndex + 1)/\(hudState.animationFrameCount)")
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44)
+
+                Divider().frame(height: 14).opacity(0.35)
+
+                HStack(spacing: 2) {
+                    ForEach(speeds, id: \.self) { spd in
+                        let selected = abs(store.animationSpeedMultiplier - spd) < 0.05
+                        Button {
+                            store.animationSpeedMultiplier = spd
+                        } label: {
+                            Text(spd == 1.0 ? "1x" : (spd == 0.5 ? "0.5x" : "2x"))
+                                .font(.system(size: 10, weight: selected ? .bold : .medium, design: .monospaced))
+                                .foregroundStyle(selected ? .white : .secondary)
+                                .padding(.horizontal, 5)
+                                .frame(height: 20)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(selected ? StudioTheme.accentCyan.opacity(0.85) : Color.clear)
+                                )
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .focusable(false)
+                    }
+                }
+                .studioTooltip(l10n.t("animation.speed"))
+
+                StudioIconButton(
+                    systemImage: "camera.aperture",
+                    label: l10n.t("animation.exportFrame"),
+                    tooltip: l10n.t("animation.exportFrame")
+                ) {
+                    store.animationExportFrameTrigger += 1
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(StudioTheme.panelBackground(scheme).opacity(0.92))
+                    .shadow(color: Color.black.opacity(0.40), radius: 12, x: 0, y: 5)
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(StudioTheme.strongBorder(scheme), lineWidth: 1)
+            )
+        }
     }
 }

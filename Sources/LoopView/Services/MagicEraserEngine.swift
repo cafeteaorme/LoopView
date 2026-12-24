@@ -909,25 +909,23 @@ public final class MagicEraserModelManager: ObservableObject {
             }
             let compiled = defaultCompiledURL
             let engineRef = self.engine
-            Task.detached(priority: .utility) { [weak self] in
+            Task { [weak self] in
                 do {
-                    let info = try engineRef.inspectAndLoadModel(at: compiled)
-                    await MainActor.run {
-                        guard let self, !self.status.isBusy else { return }
-                        self.activeCompiledModelURL = compiled
-                        self.status = .ready(modelName: MagicEraserCatalog.defaultModelDisplayName, inputSize: info.inputSize)
-                    }
+                    let info = try await Task.detached(priority: .utility) {
+                        try engineRef.inspectAndLoadModel(at: compiled)
+                    }.value
+                    guard let self, !self.status.isBusy else { return }
+                    self.activeCompiledModelURL = compiled
+                    self.status = .ready(modelName: MagicEraserCatalog.defaultModelDisplayName, inputSize: info.inputSize)
                 } catch {
                     // Corrupted compiled bundle -> recompile cleanly from .mlpackage if available
-                    await MainActor.run {
-                        guard let self else { return }
-                        try? FileManager.default.removeItem(at: compiled)
-                        self.activeCompiledModelURL = nil
-                        if FileManager.default.fileExists(atPath: self.defaultPackageURL.path) {
-                            self.compileExistingPackage(at: self.defaultPackageURL, displayName: MagicEraserCatalog.defaultModelDisplayName)
-                        } else {
-                            self.status = .failed(error.localizedDescription)
-                        }
+                    guard let self else { return }
+                    try? FileManager.default.removeItem(at: compiled)
+                    self.activeCompiledModelURL = nil
+                    if FileManager.default.fileExists(atPath: self.defaultPackageURL.path) {
+                        self.compileExistingPackage(at: self.defaultPackageURL, displayName: MagicEraserCatalog.defaultModelDisplayName)
+                    } else {
+                        self.status = .failed(error.localizedDescription)
                     }
                 }
             }
@@ -1010,11 +1008,10 @@ public final class MagicEraserModelManager: ObservableObject {
                         try Task.checkCancellation()
                         guard let remoteURL = URL(string: "\(baseURL)/\(spec.relativePath)") else { continue }
                         do {
-                            let managerRef = self
-                            let delegate = ModelFileDownloadDelegate(destinationURL: fileDest) { written in
+                            let delegate = ModelFileDownloadDelegate(destinationURL: fileDest) { [weak self] written in
                                 let frac = min(max(Double(baseOffset + written) / max(totalBytes, 1.0), 0.0), 0.99)
-                                Task { @MainActor [weak managerRef] in
-                                    managerRef?.status = .downloading(progress: frac, fileName: shortName)
+                                Task { @MainActor [weak self] in
+                                    self?.status = .downloading(progress: frac, fileName: shortName)
                                 }
                             }
                             _ = try await delegate.download(from: remoteURL)

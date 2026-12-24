@@ -885,15 +885,33 @@ public struct BrowserView: View {
     }
 
     private var previewStage: some View {
-        ZStack {
+        ZStack(alignment: .bottom) {
             StudioTheme.windowBackground(scheme)
             if let item = store.activeItem {
                 SingleImageViewRepresentable(store: store, item: item, isActive: isActive)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                PreviewAnimationControlBar(store: store, hudState: store.hudState, l10n: l10n)
+                    .padding(.bottom, 10)
             } else {
                 Text(l10n.t("browser.preview.selectHint"))
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            if store.isVisionProcessing {
+                HStack(spacing: 7) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(l10n.t("vision.processing"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule(style: .continuous).fill(StudioTheme.panelBackground(scheme).opacity(0.92)))
+                .overlay(Capsule(style: .continuous).strokeBorder(StudioTheme.accentCyan.opacity(0.45), lineWidth: 1))
+                .padding(.bottom, 14)
             }
         }
     }

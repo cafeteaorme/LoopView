@@ -22,13 +22,25 @@ public final class CompareViewportNSView: NSView {
     }
 
     private struct DualCameraAnimation {
-        let startLeft: PaneCamera
-        let targetLeft: PaneCamera
-        let startRight: PaneCamera
-        let targetRight: PaneCamera
-        let startTime: CFTimeInterval
-        let duration: CFTimeInterval
+        var leftLogZoom: AppleSpring1D
+        var leftPanX: AppleSpring1D
+        var leftPanY: AppleSpring1D
+        var rightLogZoom: AppleSpring1D
+        var rightPanX: AppleSpring1D
+        var rightPanY: AppleSpring1D
+        var lastTimestamp: CFTimeInterval
         let deferStoreSync: Bool
+
+        var targetLeft: PaneCamera {
+            PaneCamera(zoomMultiplier: exp(leftLogZoom.target), pan: CGPoint(x: leftPanX.target, y: leftPanY.target))
+        }
+        var targetRight: PaneCamera {
+            PaneCamera(zoomMultiplier: exp(rightLogZoom.target), pan: CGPoint(x: rightPanX.target, y: rightPanY.target))
+        }
+        var isSettled: Bool {
+            leftLogZoom.isSettled && leftPanX.isSettled && leftPanY.isSettled
+                && rightLogZoom.isSettled && rightPanX.isSettled && rightPanY.isSettled
+        }
     }
 
     // MARK: - State
@@ -54,6 +66,9 @@ public final class CompareViewportNSView: NSView {
 
     private var leftCamera = PaneCamera()
     private var rightCamera = PaneCamera()
+    private var rawPinchZoomLeft: CGFloat = 1.0
+    private var rawPinchZoomRight: CGFloat = 1.0
+    private var isPinchingCompare: Bool = false
     private var curtainFraction: CGFloat = 0.5
     private var lastResetTrigger: Int = 0
     private var isSyncingCurtainToStore: Bool = false
@@ -523,6 +538,8 @@ public final class CompareViewportNSView: NSView {
         toLeft targetLeft: PaneCamera,
         toRight targetRight: PaneCamera,
         animated: Bool,
+        response: CGFloat = 0.32,
+        dampingRatio: CGFloat = 0.88,
         deferStoreSync: Bool = false
     ) {
         let shouldAnimate = animated && (store?.animationsEnabled ?? true) && bounds.width > 20 && bounds.height > 20
@@ -535,17 +552,19 @@ public final class CompareViewportNSView: NSView {
             return
         }
 
+        let prev = cameraAnimation
         cameraAnimation = DualCameraAnimation(
-            startLeft: leftCamera,
-            targetLeft: targetLeft,
-            startRight: rightCamera,
-            targetRight: targetRight,
-            startTime: CACurrentMediaTime(),
-            duration: zoomAnimationDuration,
+            leftLogZoom: AppleSpring1D(value: log(max(leftCamera.zoomMultiplier, 0.05)), target: log(max(targetLeft.zoomMultiplier, 0.05)), velocity: prev?.leftLogZoom.velocity ?? 0, response: response, dampingRatio: dampingRatio),
+            leftPanX: AppleSpring1D(value: leftCamera.pan.x, target: targetLeft.pan.x, velocity: prev?.leftPanX.velocity ?? 0, response: response, dampingRatio: dampingRatio),
+            leftPanY: AppleSpring1D(value: leftCamera.pan.y, target: targetLeft.pan.y, velocity: prev?.leftPanY.velocity ?? 0, response: response, dampingRatio: dampingRatio),
+            rightLogZoom: AppleSpring1D(value: log(max(rightCamera.zoomMultiplier, 0.05)), target: log(max(targetRight.zoomMultiplier, 0.05)), velocity: prev?.rightLogZoom.velocity ?? 0, response: response, dampingRatio: dampingRatio),
+            rightPanX: AppleSpring1D(value: rightCamera.pan.x, target: targetRight.pan.x, velocity: prev?.rightPanX.velocity ?? 0, response: response, dampingRatio: dampingRatio),
+            rightPanY: AppleSpring1D(value: rightCamera.pan.y, target: targetRight.pan.y, velocity: prev?.rightPanY.velocity ?? 0, response: response, dampingRatio: dampingRatio),
+            lastTimestamp: CACurrentMediaTime(),
             deferStoreSync: deferStoreSync
         )
         if cameraAnimationTimer == nil {
-            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            let timer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.stepCameraAnimation()
                 }
@@ -555,30 +574,26 @@ public final class CompareViewportNSView: NSView {
         }
     }
 
-    private func interpolateCamera(from start: PaneCamera, to target: PaneCamera, u: CGFloat) -> PaneCamera {
-        let sZ = max(start.zoomMultiplier, 0.01)
-        let tZ = max(target.zoomMultiplier, 0.01)
-        let currZ = CGFloat(exp(log(Double(sZ)) * (1.0 - Double(u)) + log(Double(tZ)) * Double(u)))
-        let sRX = start.pan.x / sZ
-        let sRY = start.pan.y / sZ
-        let tRX = target.pan.x / tZ
-        let tRY = target.pan.y / tZ
-        return PaneCamera(
-            zoomMultiplier: currZ,
-            pan: CGPoint(
-                x: (sRX + (tRX - sRX) * u) * currZ,
-                y: (sRY + (tRY - sRY) * u) * currZ
-            )
-        )
-    }
-
     private func stepCameraAnimation() {
-        guard let anim = cameraAnimation else {
+        guard var anim = cameraAnimation else {
             cancelCameraAnimation()
             return
         }
-        let rawT = (CACurrentMediaTime() - anim.startTime) / max(anim.duration, 0.001)
-        if rawT >= 1.0 {
+        let now = CACurrentMediaTime()
+        let dt = CGFloat(min(max(now - anim.lastTimestamp, 1.0 / 240.0), 0.04))
+        anim.lastTimestamp = now
+
+        anim.leftLogZoom.step(dt: dt)
+        anim.leftPanX.step(dt: dt)
+        anim.leftPanY.step(dt: dt)
+        anim.rightLogZoom.step(dt: dt)
+        anim.rightPanX.step(dt: dt)
+        anim.rightPanY.step(dt: dt)
+
+        leftCamera = PaneCamera(zoomMultiplier: exp(anim.leftLogZoom.value), pan: CGPoint(x: anim.leftPanX.value, y: anim.leftPanY.value))
+        rightCamera = PaneCamera(zoomMultiplier: exp(anim.rightLogZoom.value), pan: CGPoint(x: anim.rightPanX.value, y: anim.rightPanY.value))
+
+        if anim.isSettled {
             leftCamera = anim.targetLeft
             rightCamera = anim.targetRight
             let deferSync = anim.deferStoreSync
@@ -587,12 +602,21 @@ public final class CompareViewportNSView: NSView {
             needsDisplay = true
             return
         }
-        let t = min(max(rawT, 0.0), 1.0)
-        let u = CGFloat(1.0 - pow(1.0 - t, 3.0))
-        leftCamera = interpolateCamera(from: anim.startLeft, to: anim.targetLeft, u: u)
-        rightCamera = interpolateCamera(from: anim.startRight, to: anim.targetRight, u: u)
+        cameraAnimation = anim
         syncZoomPercentToStore(deferToNextRunLoop: anim.deferStoreSync, force: false)
         needsDisplay = true
+    }
+
+    private func bounceBackCompareIfNeeded() {
+        let clampedL = min(max(leftCamera.zoomMultiplier, 1.0), maxZoomMult)
+        let clampedR = min(max(rightCamera.zoomMultiplier, 1.0), maxZoomMult)
+        let needL = abs(leftCamera.zoomMultiplier - clampedL) > 0.004
+        let needR = abs(rightCamera.zoomMultiplier - clampedR) > 0.004
+        if needL || needR {
+            let targetL = PaneCamera(zoomMultiplier: clampedL, pan: clampedL <= 1.01 ? .zero : leftCamera.pan)
+            let targetR = PaneCamera(zoomMultiplier: clampedR, pan: clampedR <= 1.01 ? .zero : rightCamera.pan)
+            animateCameras(toLeft: targetL, toRight: targetR, animated: true, response: 0.34, dampingRatio: 0.85)
+        }
     }
 
     private func resetView(deferStoreSync: Bool = false, animated: Bool = true) {
@@ -604,27 +628,42 @@ public final class CompareViewportNSView: NSView {
         )
     }
 
-    private func applyZoom(factor: CGFloat, at viewPoint: CGPoint) {
+    private func applyZoom(factor: CGFloat, at viewPoint: CGPoint, allowRubberBand: Bool = false) {
         guard factor.isFinite, factor > 0 else { return }
         cancelCameraAnimation()
 
         if isSynced {
             let pane = isPointInLeftPane(viewPoint) ? leftPaneRect() : rightPaneRect()
-            zoomCamera(&leftCamera, in: pane, at: viewPoint, factor: factor)
+            zoomCamera(&leftCamera, rawPinch: &rawPinchZoomLeft, in: pane, at: viewPoint, factor: factor, allowRubberBand: allowRubberBand)
             rightCamera = leftCamera
+            rawPinchZoomRight = rawPinchZoomLeft
         } else if isPointInLeftPane(viewPoint) {
-            zoomCamera(&leftCamera, in: leftPaneRect(), at: viewPoint, factor: factor)
+            zoomCamera(&leftCamera, rawPinch: &rawPinchZoomLeft, in: leftPaneRect(), at: viewPoint, factor: factor, allowRubberBand: allowRubberBand)
         } else {
-            zoomCamera(&rightCamera, in: rightPaneRect(), at: viewPoint, factor: factor)
+            zoomCamera(&rightCamera, rawPinch: &rawPinchZoomRight, in: rightPaneRect(), at: viewPoint, factor: factor, allowRubberBand: allowRubberBand)
         }
 
         syncZoomPercentToStore(force: false)
         needsDisplay = true
     }
 
-    private func zoomCamera(_ camera: inout PaneCamera, in pane: CGRect, at viewPoint: CGPoint, factor: CGFloat) {
+    private func zoomCamera(
+        _ camera: inout PaneCamera,
+        rawPinch: inout CGFloat,
+        in pane: CGRect,
+        at viewPoint: CGPoint,
+        factor: CGFloat,
+        allowRubberBand: Bool
+    ) {
         let oldZoom = camera.zoomMultiplier
-        let newZoom = min(max(oldZoom * factor, minZoomMult), maxZoomMult)
+        let newZoom: CGFloat
+        if allowRubberBand {
+            rawPinch = max(rawPinch * factor, 0.2)
+            newZoom = AppleSpringViewportPhysics.rubberBandZoom(rawZoom: rawPinch, minZoom: 1.0, maxZoom: maxZoomMult)
+        } else {
+            newZoom = min(max(oldZoom * factor, minZoomMult), maxZoomMult)
+            rawPinch = newZoom
+        }
         let ratio = newZoom / max(oldZoom, 0.0001)
 
         let relX = viewPoint.x - pane.midX
@@ -633,9 +672,9 @@ public final class CompareViewportNSView: NSView {
         camera.pan.y = relY - (relY - camera.pan.y) * ratio
         camera.zoomMultiplier = newZoom
 
-        if abs(newZoom - 1.0) < 0.01 && factor < 1.0 {
-            camera.pan.x *= 0.85
-            camera.pan.y *= 0.85
+        if newZoom <= 1.02 && factor < 1.0 {
+            camera.pan.x *= 0.82
+            camera.pan.y *= 0.82
         }
     }
 
@@ -681,8 +720,9 @@ public final class CompareViewportNSView: NSView {
         let targetZoom = min(max(actualPixelScale / max(fitS, 0.001), 2.2), maxZoomMult)
 
         var nextCam = activeCamera
+        var dummyRaw = nextCam.zoomMultiplier
         let factor = targetZoom / max(activeCamera.zoomMultiplier, 0.001)
-        zoomCamera(&nextCam, in: pane, at: viewPoint, factor: factor)
+        zoomCamera(&nextCam, rawPinch: &dummyRaw, in: pane, at: viewPoint, factor: factor, allowRubberBand: false)
 
         if isSynced {
             animateCameras(toLeft: nextCam, toRight: nextCam, animated: true)
@@ -1015,8 +1055,16 @@ public final class CompareViewportNSView: NSView {
         let invert = store?.settings.invertZoom ?? false
         let sign: CGFloat = invert ? -1.0 : 1.0
         let cursor = convert(event.locationInWindow, from: nil)
-        applyZoom(factor: exp(event.magnification * sign), at: cursor)
+        if event.phase == .began || !isPinchingCompare {
+            isPinchingCompare = true
+            rawPinchZoomLeft = leftCamera.zoomMultiplier
+            rawPinchZoomRight = rightCamera.zoomMultiplier
+            cancelCameraAnimation()
+        }
+        applyZoom(factor: exp(event.magnification * sign), at: cursor, allowRubberBand: true)
         if event.phase == .ended || event.phase == .cancelled {
+            isPinchingCompare = false
+            bounceBackCompareIfNeeded()
             syncZoomPercentToStore(force: true)
         }
     }

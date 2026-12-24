@@ -43,6 +43,7 @@ public final class AppStore: ObservableObject {
     public let retouchEngine: RetouchEngine
     public let magicEraserEngine: MagicEraserEngine
     public let magicEraserModelManager: MagicEraserModelManager
+    public let visionService: VisionStudioService
     public let isPrimaryWindow: Bool
 
     // MARK: - Decoupled High-Frequency Live State (Never forwarded into AppStore.objectWillChange)
@@ -86,6 +87,21 @@ public final class AppStore: ObservableObject {
     @Published public var previewResetFitTrigger: Int = 0
     @Published public var previewRotateCWTrigger: Int = 0
     @Published public var previewRotateCCWTrigger: Int = 0
+    @Published public var previewZoomStepTrigger: (id: Int, factor: CGFloat) = (0, 1.0)
+    // Preview Mirror Flip, Precision Loupe, Slideshow, Animation Controls & Inline Rename (v2.0.0)
+    @Published public var previewFlipHorizontal: Bool = false
+    @Published public var previewFlipVertical: Bool = false
+    @Published public var previewLoupeActive: Bool = false
+    @Published public var isSlideshowRunning: Bool = false
+    @Published public var slideshowIntervalSeconds: Double = 3.0
+    @Published public var slideshowShuffle: Bool = false
+    @Published public var renameTargetItem: MediaItem?
+    @Published public var animationTogglePlayTrigger: Int = 0
+    @Published public var animationStepTrigger: (id: Int, delta: Int) = (0, 0)
+    @Published public var animationSeekTrigger: (id: Int, frame: Int) = (0, 0)
+    @Published public var animationSpeedMultiplier: Double = 1.0
+    @Published public var animationExportFrameTrigger: Int = 0
+    @Published public var isVisionProcessing: Bool = false
     @Published public var currentContainerURL: URL? {
         didSet {
             if currentContainerURL != oldValue {
@@ -101,6 +117,8 @@ public final class AppStore: ObservableObject {
     @Published public var activeItemID: String? {
         didSet {
             if activeItemID != oldValue {
+                previewFlipHorizontal = false
+                previewFlipVertical = false
                 scheduleActiveItemSideEffects()
                 scheduleSessionSave()
                 if isPreviewMode && previewOrigin == .finderLaunch && settings.previewAutoResizeWindowOnNavigate {
@@ -254,6 +272,7 @@ public final class AppStore: ObservableObject {
     private var activeItemSideEffectTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
     private var previewFlashTask: Task<Void, Never>?
+    private var slideshowTask: Task<Void, Never>?
     private var sessionSaveTask: Task<Void, Never>?
     private var canvasAutosaveTask: Task<Void, Never>?
     private var containerLoadTask: Task<Void, Never>?
@@ -389,6 +408,7 @@ public final class AppStore: ObservableObject {
         self.retouchEngine = retouchEngine
         self.magicEraserEngine = magicEraserEngine
         self.magicEraserModelManager = resolvedEraserModelManager
+        self.visionService = VisionStudioService.shared
         self.isPrimaryWindow = isPrimaryWindow
         self.settings = resolvedSettingsStore.settings
 
@@ -515,6 +535,8 @@ public final class AppStore: ObservableObject {
     }
 
     public func exitPreviewMode() {
+        stopSlideshow()
+        previewLoupeActive = false
         guard isPreviewMode else { return }
         if previewOrigin == .finderLaunch {
             previewCloseWindowTrigger += 1
@@ -526,11 +548,472 @@ public final class AppStore: ObservableObject {
     }
 
     public func expandPreviewToWorkspace() {
+        stopSlideshow()
+        previewLoupeActive = false
         isPreviewMode = false
         previewOrigin = .browserGrid
         showPreviewFilmstrip = false
         showPreviewInfoHUD = false
         workspaceMode = .browser
+    }
+
+    // MARK: - Preview Zoom, Flip, Loupe & Slideshow (v2.0.0)
+
+    public func triggerPreviewZoomIn() {
+        previewZoomStepTrigger = (previewZoomStepTrigger.id + 1, 1.35)
+    }
+
+    public func triggerPreviewZoomOut() {
+        previewZoomStepTrigger = (previewZoomStepTrigger.id + 1, 1.0 / 1.35)
+    }
+
+    public func togglePreviewFlipHorizontal() {
+        previewFlipHorizontal.toggle()
+        if isPreviewMode {
+            showPreviewReviewFlash(PreviewReviewFlash(
+                id: UUID(),
+                symbolName: "arrow.left.and.right.righttriangle.left.righttriangle.right",
+                labelKey: "preview.flipHorizontal",
+                accentHex: "#38BDF8"
+            ))
+        }
+    }
+
+    public func togglePreviewFlipVertical() {
+        previewFlipVertical.toggle()
+        if isPreviewMode {
+            showPreviewReviewFlash(PreviewReviewFlash(
+                id: UUID(),
+                symbolName: "arrow.up.and.down.righttriangle.up.righttriangle.down",
+                labelKey: "preview.flipVertical",
+                accentHex: "#38BDF8"
+            ))
+        }
+    }
+
+    public func resetPreviewFlip() {
+        previewFlipHorizontal = false
+        previewFlipVertical = false
+    }
+
+    public func togglePreviewLoupe() {
+        previewLoupeActive.toggle()
+        if previewLoupeActive && isColorPickerActive {
+            isColorPickerActive = false
+        }
+    }
+
+    public func startSlideshow() {
+        guard !filteredItems.isEmpty else { return }
+        if !isPreviewMode {
+            enterPreviewMode(for: activeItem ?? filteredItems.first, origin: .browserGrid)
+        }
+        isSlideshowRunning = true
+        scheduleSlideshowLoop()
+    }
+
+    public func stopSlideshow() {
+        slideshowTask?.cancel()
+        slideshowTask = nil
+        if isSlideshowRunning {
+            isSlideshowRunning = false
+        }
+    }
+
+    public func toggleSlideshow() {
+        if isSlideshowRunning {
+            stopSlideshow()
+        } else {
+            startSlideshow()
+        }
+    }
+
+    public func setSlideshowInterval(_ seconds: Double) {
+        slideshowIntervalSeconds = min(max(seconds, 1.0), 15.0)
+        if isSlideshowRunning {
+            scheduleSlideshowLoop()
+        }
+    }
+
+    public func toggleSlideshowShuffle() {
+        slideshowShuffle.toggle()
+    }
+
+    private func scheduleSlideshowLoop() {
+        slideshowTask?.cancel()
+        slideshowTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.isSlideshowRunning else { return }
+                let delayNs = UInt64(max(self.slideshowIntervalSeconds, 1.0) * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: delayNs)
+                guard !Task.isCancelled, self.isSlideshowRunning else { return }
+                guard self.filteredItems.count > 1 else {
+                    self.stopSlideshow()
+                    return
+                }
+                if self.slideshowShuffle {
+                    let candidates = self.filteredItems.filter { $0.id != self.activeItemID }
+                    if let next = candidates.randomElement() {
+                        self.selectItem(next, mode: .replace)
+                    }
+                } else {
+                    let currentIdx = self.filteredItems.firstIndex(where: { $0.id == self.activeItemID }) ?? -1
+                    let nextIdx = (currentIdx + 1) % self.filteredItems.count
+                    self.selectItem(self.filteredItems[nextIdx], mode: .replace)
+                }
+            }
+        }
+    }
+
+    // MARK: - Preview Context Menu Actions: Copy, Convert, EXIF Strip, Vision AI, Wallpaper, Open With & Rename (v2.0.0)
+
+    public func copyImageBitmap(for item: MediaItem) {
+        let loader = imageLoader
+        let source = item.source
+        Task {
+            guard let cg = await loader.loadCGImage(for: source, maxPixelSize: nil) else {
+                showToast(l10n.t("toast.actionFailed"))
+                return
+            }
+            _ = VisionStudioService.copyImageToPasteboard(cg)
+            showToast(l10n.t("toast.copiedImage"))
+        }
+    }
+
+    public func copyFileReference(for item: MediaItem) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        if let url = item.source.fileURL {
+            pb.writeObjects([url as NSURL])
+            showToast(l10n.t("toast.copiedFile"))
+        } else {
+            copyImageBitmap(for: item)
+        }
+    }
+
+    public func copyFilePath(for item: MediaItem) {
+        let path: String
+        switch item.source {
+        case .file(let url):
+            path = url.path
+        case .archiveEntry(let archiveURL, let entryPath):
+            path = "\(archiveURL.path) :: \(entryPath)"
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(path, forType: .string)
+        showToast(l10n.t("toast.copiedPath"))
+    }
+
+    public func copySubjectCutout(for item: MediaItem) {
+        guard !isVisionProcessing else { return }
+        isVisionProcessing = true
+        let loader = imageLoader
+        let vision = visionService
+        let source = item.source
+        Task {
+            defer { isVisionProcessing = false }
+            do {
+                guard let cg = await loader.loadCGImage(for: source, maxPixelSize: nil) else {
+                    throw VisionStudioError.failedToLoadImage
+                }
+                let subject = try await vision.extractSubject(from: cg)
+                _ = VisionStudioService.copyImageToPasteboard(subject)
+                soundService.play(.approve)
+                showToast(l10n.t("toast.subjectCopied"))
+            } catch {
+                showToast(l10n.t("toast.subjectNotFound"))
+            }
+        }
+    }
+
+    public func exportSubjectCutoutPNG(for item: MediaItem) {
+        guard !isVisionProcessing else { return }
+        isVisionProcessing = true
+        let loader = imageLoader
+        let vision = visionService
+        let edit = editService
+        let source = item.source
+        Task {
+            defer { isVisionProcessing = false }
+            do {
+                guard let cg = await loader.loadCGImage(for: source, maxPixelSize: nil) else {
+                    throw VisionStudioError.failedToLoadImage
+                }
+                let subject = try await vision.extractSubject(from: cg)
+                let outURL = try edit.saveSubjectCutoutPNG(for: item, subjectImage: subject)
+                soundService.play(.approve)
+                insertSavedSiblingFileIfInCurrentFolder(outURL)
+                showToast(
+                    l10n.t("toast.savedCopy", outURL.lastPathComponent),
+                    canUndo: true,
+                    undoLabel: l10n.t("browser.context.revealInFinder")
+                ) {
+                    NSWorkspace.shared.activateFileViewerSelecting([outURL])
+                }
+            } catch {
+                showToast(l10n.t("toast.subjectNotFound"))
+            }
+        }
+    }
+
+    public func copyRecognizedTextOCR(for item: MediaItem) {
+        guard !isVisionProcessing else { return }
+        isVisionProcessing = true
+        let loader = imageLoader
+        let vision = visionService
+        let source = item.source
+        Task {
+            defer { isVisionProcessing = false }
+            do {
+                guard let cg = await loader.loadCGImage(for: source, maxPixelSize: nil) else {
+                    throw VisionStudioError.failedToLoadImage
+                }
+                let text = try await vision.recognizeText(in: cg)
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(text, forType: .string)
+                soundService.play(.approve)
+                showToast(l10n.t("toast.ocrCopied", text.count))
+            } catch {
+                showToast(l10n.t("toast.ocrNoText"))
+            }
+        }
+    }
+
+    public func quickConvertItem(_ item: MediaItem, to format: ImageExportFormat, promptSaveAs: Bool = false) {
+        var explicitDest: URL?
+        if promptSaveAs {
+            let suggested = editService.uniqueSiblingURL(for: item, newExtension: format.fileExtension)
+            let panel = NSSavePanel()
+            panel.directoryURL = suggested.deletingLastPathComponent()
+            panel.nameFieldStringValue = suggested.lastPathComponent
+            panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff]
+            panel.prompt = l10n.t("context.convert.saveAs")
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            explicitDest = url
+        }
+
+        let edit = editService
+        Task {
+            do {
+                let outURL = try await edit.quickConvert(item: item, to: format, destinationURL: explicitDest)
+                soundService.play(.approve)
+                insertSavedSiblingFileIfInCurrentFolder(outURL)
+                showToast(
+                    l10n.t("toast.convertedFile", outURL.lastPathComponent),
+                    canUndo: true,
+                    undoLabel: l10n.t("browser.context.revealInFinder")
+                ) {
+                    NSWorkspace.shared.activateFileViewerSelecting([outURL])
+                }
+            } catch {
+                showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    public func stripMetadataForItem(_ item: MediaItem) {
+        let edit = editService
+        Task {
+            do {
+                let outURL = try await edit.stripMetadataCopy(item: item)
+                soundService.play(.approve)
+                insertSavedSiblingFileIfInCurrentFolder(outURL)
+                showToast(
+                    l10n.t("toast.metadataStripped", outURL.lastPathComponent),
+                    canUndo: true,
+                    undoLabel: l10n.t("browser.context.revealInFinder")
+                ) {
+                    NSWorkspace.shared.activateFileViewerSelecting([outURL])
+                }
+            } catch {
+                showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    public func exportAnimationFrame(for item: MediaItem, frameIndex: Int, image: CGImage) {
+        do {
+            let outURL = try editService.saveAnimationFramePNG(for: item, frameIndex: frameIndex, frameImage: image)
+            soundService.play(.approve)
+            insertSavedSiblingFileIfInCurrentFolder(outURL)
+            showToast(
+                l10n.t("toast.savedCopy", outURL.lastPathComponent),
+                canUndo: true,
+                undoLabel: l10n.t("browser.context.revealInFinder")
+            ) {
+                NSWorkspace.shared.activateFileViewerSelecting([outURL])
+            }
+        } catch {
+            showToast(error.localizedDescription)
+        }
+    }
+
+    public func setAsDesktopWallpaper(_ item: MediaItem) {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        if let fileURL = item.source.fileURL {
+            do {
+                try NSWorkspace.shared.setDesktopImageURL(fileURL, for: screen, options: [:])
+                soundService.play(.approve)
+                showToast(l10n.t("toast.wallpaperSet"))
+            } catch {
+                showToast(error.localizedDescription)
+            }
+            return
+        }
+
+        // Archive entry: export clean PNG into Application Support/LoopView/Wallpapers first
+        let loader = imageLoader
+        let edit = editService
+        let source = item.source
+        Task {
+            guard let cg = await loader.loadCGImage(for: source, maxPixelSize: nil) else {
+                showToast(l10n.t("toast.actionFailed"))
+                return
+            }
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? URL(fileURLWithPath: NSHomeDirectory())
+            let dir = appSupport.appendingPathComponent("LoopView/Wallpapers", isDirectory: true)
+            let dest = dir.appendingPathComponent("wallpaper_\(Int(Date().timeIntervalSince1970)).png")
+            do {
+                try edit.saveImage(cg, to: dest, format: .png, quality: 1.0)
+                try NSWorkspace.shared.setDesktopImageURL(dest, for: screen, options: [:])
+                soundService.play(.approve)
+                showToast(l10n.t("toast.wallpaperSet"))
+            } catch {
+                showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    public func openItem(_ item: MediaItem, withApplicationAt appURL: URL) {
+        guard let fileURL = item.source.fileURL else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        NSWorkspace.shared.open([fileURL], withApplicationAt: appURL, configuration: config)
+    }
+
+    public func openRenameSheet(for item: MediaItem? = nil) {
+        let target = item ?? inspectedMediaItem ?? activeItem
+        guard let target, !target.source.isArchiveEntry else { return }
+        renameTargetItem = target
+    }
+
+    public enum RenameError: LocalizedError, Sendable {
+        case notAFile
+        case invalidName
+        case alreadyExists(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .notAFile: return "Archive entries cannot be renamed in place."
+            case .invalidName: return "Invalid filename."
+            case .alreadyExists(let name): return "A file named \"\(name)\" already exists."
+            }
+        }
+    }
+
+    @discardableResult
+    public func renameItem(_ item: MediaItem, toNewFilename rawName: String) throws -> MediaItem {
+        guard let oldURL = item.source.fileURL else {
+            throw RenameError.notAFile
+        }
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.contains("/"),
+              !trimmed.contains(":"),
+              trimmed != ".",
+              trimmed != ".." else {
+            throw RenameError.invalidName
+        }
+
+        let oldExt = oldURL.pathExtension
+        let finalFilename: String
+        if (trimmed as NSString).pathExtension.isEmpty && !oldExt.isEmpty {
+            finalFilename = "\(trimmed).\(oldExt)"
+        } else {
+            finalFilename = trimmed
+        }
+
+        let newURL = oldURL.deletingLastPathComponent().appendingPathComponent(finalFilename)
+        if newURL.standardizedFileURL == oldURL.standardizedFileURL {
+            return item
+        }
+
+        let fm = FileManager.default
+        if fm.fileExists(atPath: newURL.path) {
+            throw RenameError.alreadyExists(finalFilename)
+        }
+
+        try fm.moveItem(at: oldURL, to: newURL)
+
+        let newSource = MediaSource.file(newURL)
+        let oldMeta = item.review
+        if !oldMeta.isEmpty {
+            if oldMeta.status != .none {
+                _ = reviewStore.setStatus(oldMeta.status, forIDs: [newSource.canonicalKey])
+            }
+            if oldMeta.rating > 0 {
+                _ = reviewStore.setRating(oldMeta.rating, forIDs: [newSource.canonicalKey])
+            }
+            if oldMeta.colorTag != .none {
+                _ = reviewStore.setColorTag(oldMeta.colorTag, forIDs: [newSource.canonicalKey])
+            }
+        }
+
+        let updated = MediaItem(
+            source: newSource,
+            name: finalFilename,
+            fileSize: item.fileSize,
+            modifiedDate: Date(),
+            pixelSize: item.pixelSize,
+            review: oldMeta
+        )
+
+        if let idx = allItems.firstIndex(where: { $0.id == item.id }) {
+            allItems[idx] = updated
+        }
+        if selectedItemIDs.remove(item.id) != nil {
+            selectedItemIDs.insert(updated.id)
+        }
+        if activeItemID == item.id {
+            activeItemID = updated.id
+        }
+        if selectionAnchorID == item.id {
+            selectionAnchorID = updated.id
+        }
+        if compareLeftItem?.id == item.id {
+            compareLeftItem = updated
+        }
+        if compareRightItem?.id == item.id {
+            compareRightItem = updated
+        }
+        applyFilters()
+        showToast(l10n.t("toast.renamedFile", finalFilename))
+        return updated
+    }
+
+    private func insertSavedSiblingFileIfInCurrentFolder(_ url: URL) {
+        guard !isArchiveContainer,
+              let container = currentContainerURL,
+              url.deletingLastPathComponent().standardizedFileURL == container.standardizedFileURL else {
+            return
+        }
+        let source = MediaSource.file(url)
+        guard !allItems.contains(where: { $0.id == source.canonicalKey }) else { return }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attrs?[.size] as? Int64) ?? 0
+        let mod = attrs?[.modificationDate] as? Date
+        let item = MediaItem(
+            source: source,
+            name: url.lastPathComponent,
+            fileSize: size,
+            modifiedDate: mod,
+            pixelSize: imageLoader.probePixelSize(for: source),
+            review: reviewStore.metadata(for: source)
+        )
+        allItems.append(item)
+        applyFilters()
     }
 
     private func showPreviewReviewFlash(_ flash: PreviewReviewFlash) {

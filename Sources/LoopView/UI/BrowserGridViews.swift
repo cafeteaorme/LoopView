@@ -467,6 +467,18 @@ struct BrowserGridContainerView: View {
             onRevealInFinder: {
                 store.revealInFinder(item)
             },
+            onRename: {
+                store.openRenameSheet(for: item)
+            },
+            onCopySubject: {
+                store.copySubjectCutout(for: item)
+            },
+            onCopyOCR: {
+                store.copyRecognizedTextOCR(for: item)
+            },
+            onStripMetadata: {
+                store.stripMetadataForItem(item)
+            },
             onMoveToTrash: {
                 if !store.selectedItemIDs.contains(item.id) {
                     store.selectItem(item, mode: .replace)
@@ -599,6 +611,10 @@ private struct BrowserThumbnailCard: View {
     let onCropSaveAs: () -> Void
     let onBatchExport: () -> Void
     let onRevealInFinder: () -> Void
+    let onRename: () -> Void
+    let onCopySubject: () -> Void
+    let onCopyOCR: () -> Void
+    let onStripMetadata: () -> Void
     let onMoveToTrash: () -> Void
     let dragItemsProvider: () -> NSItemProvider
 
@@ -754,6 +770,33 @@ private struct BrowserThumbnailCard: View {
             } label: {
                 Label(l10n.t("browser.context.batchExport"), systemImage: "square.and.arrow.up")
             }
+
+            Button {
+                onCopySubject()
+            } label: {
+                Label(l10n.t("context.vision.copySubject"), systemImage: "person.and.background.dotted")
+            }
+
+            Button {
+                onCopyOCR()
+            } label: {
+                Label(l10n.t("context.vision.copyText"), systemImage: "text.viewfinder")
+            }
+
+            Button {
+                onStripMetadata()
+            } label: {
+                Label(l10n.t("context.privacy.stripMetadata"), systemImage: "hand.raised.shield")
+            }
+
+            Divider()
+
+            Button {
+                onRename()
+            } label: {
+                Label(l10n.t("context.rename"), systemImage: "pencil")
+            }
+            .disabled(item.source.isArchiveEntry)
 
             Button {
                 onRevealInFinder()

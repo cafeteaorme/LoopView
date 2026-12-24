@@ -122,6 +122,10 @@ public struct MainWindowView: View {
             LargeFolderGuardSheet(summary: summary, store: store)
                 .preferredColorScheme(resolvedColorScheme)
         }
+        .sheet(item: $store.renameTargetItem) { item in
+            RenameItemSheet(store: store, item: item)
+                .preferredColorScheme(resolvedColorScheme)
+        }
         .onAppear {
             installKeyboardMonitor()
         }
@@ -472,7 +476,7 @@ public struct MainWindowView: View {
             return event
         }
 
-        if store.showSettingsSheet || store.cropTargetItem != nil || store.showBatchExportSheet
+        if store.showSettingsSheet || store.cropTargetItem != nil || store.renameTargetItem != nil || store.showBatchExportSheet
             || store.showHelpGuideSheet || store.showAboutUpdateSheet || store.pendingLargeFolderAlert != nil {
             return event
         }
@@ -600,6 +604,41 @@ public struct MainWindowView: View {
             }
         }
 
+        // Cmd+= / Cmd++ / Cmd+-: Smooth Apple Photos spring zoom in Browser split preview
+        if store.workspaceMode == .browser && mods == .command {
+            let ch = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            if ch == "=" || ch == "+" {
+                store.triggerPreviewZoomIn()
+                return nil
+            }
+            if ch == "-" {
+                store.triggerPreviewZoomOut()
+                return nil
+            }
+        }
+
+        // F2: Inline Rename active image (non-archive)
+        if event.keyCode == 120 && mods.isEmpty && store.workspaceMode == .browser {
+            store.openRenameSheet()
+            return nil
+        }
+
+        // H / V / Z in Browser split preview: Flip Horizontal, Flip Vertical, Loupe Magnifier
+        if store.workspaceMode == .browser && mods.isEmpty, let ch = event.charactersIgnoringModifiers?.lowercased() {
+            if ch == "h" {
+                store.togglePreviewFlipHorizontal()
+                return nil
+            }
+            if ch == "v" {
+                store.togglePreviewFlipVertical()
+                return nil
+            }
+            if ch == "z" {
+                store.togglePreviewLoupe()
+                return nil
+            }
+        }
+
         if store.workspaceMode == .compare && mods.isEmpty,
            event.charactersIgnoringModifiers?.lowercased() == "f" {
             store.compareResetViewTrigger += 1
@@ -621,15 +660,26 @@ public struct MainWindowView: View {
         mods: NSEvent.ModifierFlags,
         store: AppStore
     ) -> NSEvent? {
-        // Esc: Eyedropper off -> Info HUD off -> exit Preview Mode
+        // Esc: Slideshow stop -> Loupe off -> Eyedropper off -> Info HUD off -> exit Preview Mode
         if event.keyCode == 53 && mods.isEmpty {
-            if store.isColorPickerActive {
+            if store.isSlideshowRunning {
+                store.stopSlideshow()
+            } else if store.previewLoupeActive {
+                store.previewLoupeActive = false
+            } else if store.isColorPickerActive {
                 store.isColorPickerActive = false
             } else if store.showPreviewInfoHUD {
                 store.showPreviewInfoHUD = false
             } else {
                 store.exitPreviewMode()
             }
+            return nil
+        }
+
+        // F2: Rename active image cleanly from Preview Mode
+        if event.keyCode == 120 && mods.isEmpty {
+            store.stopSlideshow()
+            store.openRenameSheet()
             return nil
         }
 
@@ -643,13 +693,19 @@ public struct MainWindowView: View {
         if mods.isEmpty {
             switch event.keyCode {
             case 123, 126: // Left / Up
+                store.stopSlideshow()
                 store.selectPreviousItem()
                 return nil
             case 124, 125: // Right / Down
+                store.stopSlideshow()
                 store.selectNextItem()
                 return nil
-            case 49: // Space: toggle 100% <-> Fit
-                store.previewToggle100Trigger += 1
+            case 49: // Space: toggle animation play/pause if animated, otherwise toggle 100% <-> Fit
+                if store.hudState.animationFrameCount > 1 {
+                    store.animationTogglePlayTrigger += 1
+                } else {
+                    store.previewToggle100Trigger += 1
+                }
                 return nil
             default:
                 break
@@ -664,10 +720,20 @@ public struct MainWindowView: View {
             return nil
         }
 
-        // Cmd+0: Fit to Window
-        if mods == .command, event.charactersIgnoringModifiers == "0" {
-            store.previewResetFitTrigger += 1
-            return nil
+        // Cmd+0: Fit to Window; Cmd+=/Cmd++: Spring Zoom In; Cmd+-: Spring Zoom Out
+        if mods == .command, let ch = event.charactersIgnoringModifiers?.lowercased() {
+            if ch == "0" {
+                store.previewResetFitTrigger += 1
+                return nil
+            }
+            if ch == "=" || ch == "+" {
+                store.triggerPreviewZoomIn()
+                return nil
+            }
+            if ch == "-" {
+                store.triggerPreviewZoomOut()
+                return nil
+            }
         }
 
         // Cmd+N: new independent window
@@ -732,6 +798,18 @@ public struct MainWindowView: View {
                 return nil
             case "t":
                 store.toggleAlwaysOnTop()
+                return nil
+            case "h":
+                store.togglePreviewFlipHorizontal()
+                return nil
+            case "v":
+                store.togglePreviewFlipVertical()
+                return nil
+            case "z":
+                store.togglePreviewLoupe()
+                return nil
+            case "s":
+                store.toggleSlideshow()
                 return nil
             default:
                 // Consume all unhandled bare keys in Preview Mode -> ZERO NSBeep!

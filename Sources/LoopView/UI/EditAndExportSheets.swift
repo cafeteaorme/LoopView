@@ -651,3 +651,90 @@ public struct BatchExportSheet: View {
         }
     }
 }
+
+// MARK: - Inline Finder-Grade Rename Sheet (v2.0.0)
+
+public struct RenameItemSheet: View {
+    @ObservedObject public var store: AppStore
+    public let item: MediaItem
+    @ObservedObject private var l10n: L10n
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+
+    @State private var draftBaseName: String
+    @State private var errorMessage: String?
+
+    public init(store: AppStore, item: MediaItem) {
+        self.store = store
+        self.item = item
+        self._l10n = ObservedObject(wrappedValue: store.l10n)
+        self._draftBaseName = State(initialValue: (item.name as NSString).deletingPathExtension)
+    }
+
+    private var fileExtensionSuffix: String {
+        let ext = (item.name as NSString).pathExtension
+        return ext.isEmpty ? "" : ".\(ext)"
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "pencil.line")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(StudioTheme.accentCyan)
+                Text(l10n.t("rename.title"))
+                    .font(.system(size: 14.5, weight: .semibold))
+                Spacer()
+            }
+
+            HStack(spacing: 6) {
+                TextField(l10n.t("rename.placeholder"), text: $draftBaseName)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13))
+                    .onSubmit { commitRename() }
+
+                if !fileExtensionSuffix.isEmpty {
+                    Text(fileExtensionSuffix)
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(StudioTheme.rejectedRed)
+            }
+
+            HStack {
+                Spacer()
+                Button(l10n.t("common.cancel")) {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Button(l10n.t("rename.confirm")) {
+                    commitRename()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(draftBaseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(18)
+        .frame(width: 420)
+        .background(StudioTheme.windowBackground(scheme))
+    }
+
+    private func commitRename() {
+        errorMessage = nil
+        let candidate = draftBaseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !candidate.isEmpty else { return }
+        do {
+            _ = try store.renameItem(item, toNewFilename: candidate)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}

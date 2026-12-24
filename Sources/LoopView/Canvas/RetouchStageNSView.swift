@@ -188,9 +188,22 @@ public final class RetouchStageNSView: NSView {
     var isBrushRemoveMode: Bool = false
     private(set) var isActivelyDrawingStroke: Bool = false
 
-    // Viewport transform (1.0 = Fit inside bounds with 18pt inset)
+    // Viewport transform (1.0 = Fit inside bounds with 20pt inset) + 120Hz Apple Spring Physics
+    private struct SpringStageState {
+        var logZoom: AppleSpring1D
+        var panX: AppleSpring1D
+        var panY: AppleSpring1D
+        var lastTimestamp: CFTimeInterval
+        var targetZoom: CGFloat { exp(logZoom.target) }
+        var targetPan: CGPoint { CGPoint(x: panX.target, y: panY.target) }
+        var isSettled: Bool { logZoom.isSettled && panX.isSettled && panY.isSettled }
+    }
     private var zoomMultiplier: CGFloat = 1.0
     private var pan: CGPoint = .zero
+    private var rawPinchZoom: CGFloat = 1.0
+    private var isPinching: Bool = false
+    private var springState: SpringStageState?
+    private var springTimer: Timer?
     private let minZoomMult: CGFloat = 0.25
     private let maxZoomMult: CGFloat = 8.0
 
@@ -235,6 +248,7 @@ public final class RetouchStageNSView: NSView {
     }
 
     deinit {
+        springTimer?.invalidate()
         for obs in windowObservers {
             NotificationCenter.default.removeObserver(obs)
         }
@@ -354,13 +368,109 @@ public final class RetouchStageNSView: NSView {
         return Self.computeBrushWidthRatio(brushSizePoints: brushSizePoints, drawnImageWidth: imgRect.width)
     }
 
-    // MARK: - Zoom Controls
+    // MARK: - 120Hz Apple Photos Spring Zoom Controls
 
-    func resetToFit() {
-        zoomMultiplier = 1.0
-        pan = .zero
+    private func cancelSpring() {
+        springState = nil
+        springTimer?.invalidate()
+        springTimer = nil
+    }
+
+    private func clampedPan(_ candidate: CGPoint, forZoom targetZoom: CGFloat) -> CGPoint {
+        guard let img = activeDisplayImage, bounds.width > 4, bounds.height > 4 else { return .zero }
+        if targetZoom <= 1.01 { return .zero }
+        let scale = fitScale(for: img) * targetZoom
+        let w = CGFloat(img.width) * scale
+        let h = CGFloat(img.height) * scale
+        let maxPanX = max((w - bounds.width) * 0.5 + 80, 0)
+        let maxPanY = max((h - bounds.height) * 0.5 + 80, 0)
+        return CGPoint(
+            x: min(max(candidate.x, -maxPanX), maxPanX),
+            y: min(max(candidate.y, -maxPanY), maxPanY)
+        )
+    }
+
+    private func animateStage(
+        toZoom targetZoom: CGFloat,
+        toPan targetPan: CGPoint,
+        response: CGFloat = 0.30,
+        dampingRatio: CGFloat = 0.88
+    ) {
+        let safeZoom = min(max(targetZoom, minZoomMult), maxZoomMult)
+        let safePan = clampedPan(targetPan, forZoom: safeZoom)
+        let animate = SettingsStore.shared.settings.enableUIAnimations
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && bounds.width > 20 && bounds.height > 20
+        guard animate else {
+            cancelSpring()
+            zoomMultiplier = safeZoom
+            pan = safePan
+            reportZoom()
+            needsDisplay = true
+            return
+        }
+
+        let prevLogVel = springState?.logZoom.velocity ?? 0
+        let prevPanXVel = springState?.panX.velocity ?? 0
+        let prevPanYVel = springState?.panY.velocity ?? 0
+
+        springState = SpringStageState(
+            logZoom: AppleSpring1D(value: log(max(zoomMultiplier, 0.05)), target: log(safeZoom), velocity: prevLogVel, response: response, dampingRatio: dampingRatio),
+            panX: AppleSpring1D(value: pan.x, target: safePan.x, velocity: prevPanXVel, response: response, dampingRatio: dampingRatio),
+            panY: AppleSpring1D(value: pan.y, target: safePan.y, velocity: prevPanYVel, response: response, dampingRatio: dampingRatio),
+            lastTimestamp: CACurrentMediaTime()
+        )
+        if springTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.stepSpring()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            springTimer = timer
+        }
+    }
+
+    private func stepSpring() {
+        guard var st = springState else {
+            cancelSpring()
+            return
+        }
+        let now = CACurrentMediaTime()
+        let dt = CGFloat(min(max(now - st.lastTimestamp, 1.0 / 240.0), 0.04))
+        st.lastTimestamp = now
+
+        st.logZoom.step(dt: dt)
+        st.panX.step(dt: dt)
+        st.panY.step(dt: dt)
+
+        zoomMultiplier = exp(st.logZoom.value)
+        pan = CGPoint(x: st.panX.value, y: st.panY.value)
+
+        if st.isSettled {
+            zoomMultiplier = st.targetZoom
+            pan = st.targetPan
+            cancelSpring()
+            reportZoom()
+            needsDisplay = true
+            return
+        }
+        springState = st
         reportZoom()
         needsDisplay = true
+    }
+
+    private func bounceBackIfNeeded() {
+        guard !isActivelyDrawingStroke else { return }
+        let clampedZ = min(max(zoomMultiplier, minZoomMult), maxZoomMult)
+        let clampedP = clampedPan(pan, forZoom: clampedZ)
+        if abs(zoomMultiplier - clampedZ) > 0.004 || hypot(pan.x - clampedP.x, pan.y - clampedP.y) > 0.8 {
+            animateStage(toZoom: clampedZ, toPan: clampedP, response: 0.34, dampingRatio: 0.85)
+        }
+    }
+
+    func resetToFit() {
+        animateStage(toZoom: 1.0, toPan: .zero, response: 0.32, dampingRatio: 0.88)
     }
 
     func zoomToActualPixels() {
@@ -368,25 +478,41 @@ public final class RetouchStageNSView: NSView {
         let backing = window?.backingScaleFactor ?? 2.0
         let fs = max(fitScale(for: img), 0.0001)
         let targetMult = min(max(1.0 / (fs * backing), minZoomMult), maxZoomMult)
-        zoomMultiplier = targetMult
-        pan = .zero
-        clampPan()
-        reportZoom()
-        needsDisplay = true
+        animateStage(toZoom: targetMult, toPan: .zero, response: 0.32, dampingRatio: 0.88)
     }
 
-    func applyZoomFactor(_ factor: CGFloat, around anchor: CGPoint) {
+    func applyZoomFactor(_ factor: CGFloat, around anchor: CGPoint, animated: Bool = true) {
+        if animated {
+            let baseZoom = springState?.targetZoom ?? zoomMultiplier
+            let basePan = springState?.targetPan ?? pan
+            let targetZoom = min(max(baseZoom * factor, minZoomMult), maxZoomMult)
+            guard abs(targetZoom - baseZoom) > 0.0001 else { return }
+            let ratio = targetZoom / max(baseZoom, 0.0001)
+            let dx = anchor.x - (bounds.midX + basePan.x)
+            let dy = anchor.y - (bounds.midY + basePan.y)
+            let targetPan = CGPoint(x: basePan.x - dx * (ratio - 1.0), y: basePan.y - dy * (ratio - 1.0))
+            animateStage(toZoom: targetZoom, toPan: targetPan, response: 0.24, dampingRatio: 0.92)
+            return
+        }
+
+        cancelSpring()
         let oldZoom = zoomMultiplier
-        let newZoom = min(max(oldZoom * factor, minZoomMult), maxZoomMult)
+        rawPinchZoom = max(rawPinchZoom * factor, 0.12)
+        let newZoom = AppleSpringViewportPhysics.rubberBandZoom(rawZoom: rawPinchZoom, minZoom: minZoomMult, maxZoom: maxZoomMult)
         guard abs(newZoom - oldZoom) > 0.0001 else { return }
 
-        let ratio = newZoom / oldZoom
+        let ratio = newZoom / max(oldZoom, 0.0001)
         let dx = anchor.x - (bounds.midX + pan.x)
         let dy = anchor.y - (bounds.midY + pan.y)
         pan.x -= dx * (ratio - 1.0)
         pan.y -= dy * (ratio - 1.0)
         zoomMultiplier = newZoom
-        clampPan()
+        if newZoom <= 1.01 {
+            pan.x *= 0.82
+            pan.y *= 0.82
+        } else {
+            clampPan()
+        }
         reportZoom()
         needsDisplay = true
     }
@@ -428,13 +554,22 @@ public final class RetouchStageNSView: NSView {
         super.keyUp(with: event)
     }
 
-    // MARK: - Trackpad Pinch & Scroll Zoom / Pan
+    // MARK: - Trackpad Pinch & Scroll Zoom / Pan (Apple Photos Rubber-Band + Spring)
 
     public override func magnify(with event: NSEvent) {
         guard activeDisplayImage != nil else { return }
         let pt = convert(event.locationInWindow, from: nil)
-        let factor = max(0.5, 1.0 + event.magnification)
-        applyZoomFactor(factor, around: pt)
+        if event.phase == .began || !isPinching {
+            isPinching = true
+            rawPinchZoom = zoomMultiplier
+            cancelSpring()
+        }
+        let factor = exp(event.magnification)
+        applyZoomFactor(factor, around: pt, animated: false)
+        if event.phase == .ended || event.phase == .cancelled {
+            isPinching = false
+            bounceBackIfNeeded()
+        }
     }
 
     public override func scrollWheel(with event: NSEvent) {
@@ -445,21 +580,26 @@ public final class RetouchStageNSView: NSView {
         if event.hasPreciseScrollingDeltas {
             // Trackpad: Cmd/Option+scroll zooms smoothly; bare two-finger scroll pans when zoomed in
             if !mods.isEmpty {
+                if event.phase == .began { rawPinchZoom = zoomMultiplier }
                 let delta = event.scrollingDeltaY
                 let factor = pow(1.008, delta)
-                applyZoomFactor(factor, around: pt)
+                applyZoomFactor(factor, around: pt, animated: false)
+                if event.phase == .ended || event.phase == .cancelled || event.momentumPhase == .ended {
+                    bounceBackIfNeeded()
+                }
             } else if zoomMultiplier > 1.01 {
+                cancelSpring()
                 pan.x += event.scrollingDeltaX
                 pan.y += event.scrollingDeltaY
                 clampPan()
                 needsDisplay = true
             }
         } else {
-            // Traditional mouse wheel zooms smoothly around cursor
+            // Traditional mouse wheel: silky cursor-anchored Apple spring zoom!
             let delta = event.scrollingDeltaY
             if abs(delta) > 0.01 {
-                let factor = delta > 0 ? 1.14 : (1.0 / 1.14)
-                applyZoomFactor(factor, around: pt)
+                let factor = delta > 0 ? 1.18 : (1.0 / 1.18)
+                applyZoomFactor(factor, around: pt, animated: true)
             }
         }
     }

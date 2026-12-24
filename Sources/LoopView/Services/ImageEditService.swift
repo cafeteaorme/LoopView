@@ -268,17 +268,130 @@ public final class ImageEditService: @unchecked Sendable {
     public func suggestedEditedCopyURL(for item: MediaItem, suffix: String = "_edited") -> URL {
         let ext = item.fileExtension.isEmpty ? "png" : item.fileExtension
         let base = (item.name as NSString).deletingPathExtension
-        let directory: URL
-        if let fileURL = item.source.fileURL {
-            directory = fileURL.deletingLastPathComponent()
-        } else if let archiveURL = item.source.archiveContainerURL {
-            directory = archiveURL.deletingLastPathComponent()
-        } else {
-            directory = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-                ?? URL(fileURLWithPath: NSHomeDirectory())
-        }
+        let directory = outputDirectory(for: item)
         let targetFormat = Self.inferFormat(from: URL(fileURLWithPath: "file.\(ext)"))
         return uniqueOutputURL(in: directory, filename: "\(base)\(suffix).\(targetFormat.fileExtension)")
+    }
+
+    /// Computes a non-overwriting sibling output URL next to `item` (or Desktop for non-file sources).
+    public func uniqueSiblingURL(
+        for item: MediaItem,
+        newExtension: String,
+        suffix: String = ""
+    ) -> URL {
+        let base = (item.name as NSString).deletingPathExtension
+        let cleanExt = newExtension.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+        let directory = outputDirectory(for: item)
+        return uniqueOutputURL(in: directory, filename: "\(base)\(suffix).\(cleanExt)")
+    }
+
+    /// One-click format conversion (PNG / JPEG / HEIC / TIFF) saved cleanly next to the original
+    /// (or at an explicit `destinationURL`), never overwriting existing files.
+    @discardableResult
+    public func quickConvert(
+        item: MediaItem,
+        to format: ImageExportFormat,
+        destinationURL: URL? = nil,
+        quality: Double = 0.92
+    ) async throws -> URL {
+        guard let original = await imageLoader.loadCGImage(for: item.source, maxPixelSize: nil) else {
+            throw ImageEditError.failedToLoadSource(item.source)
+        }
+        let targetURL = destinationURL ?? uniqueSiblingURL(for: item, newExtension: format.fileExtension)
+        try saveImage(original, to: targetURL, format: format, quality: quality)
+        return targetURL
+    }
+
+    /// Creates a privacy-safe copy with ALL EXIF, GPS, TIFF, IPTC, and camera maker metadata stripped,
+    /// preserving original pixels and color profile. Never overwrites the original file.
+    @discardableResult
+    public func stripMetadataCopy(
+        item: MediaItem,
+        destinationURL: URL? = nil,
+        quality: Double = 0.94
+    ) async throws -> URL {
+        guard let original = await imageLoader.loadCGImage(for: item.source, maxPixelSize: nil) else {
+            throw ImageEditError.failedToLoadSource(item.source)
+        }
+        let ext = item.fileExtension.isEmpty ? "png" : item.fileExtension
+        let format = Self.inferFormat(from: URL(fileURLWithPath: "file.\(ext)"))
+        let targetURL = destinationURL ?? uniqueSiblingURL(for: item, newExtension: format.fileExtension, suffix: "_clean")
+
+        let dir = targetURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let utType: UTType
+        switch format {
+        case .jpeg: utType = .jpeg
+        case .png: utType = .png
+        case .heic: utType = .heic
+        case .tiff: utType = .tiff
+        }
+
+        guard let destination = CGImageDestinationCreateWithURL(
+            targetURL as CFURL,
+            utType.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw ImageEditError.failedToCreateDestination(targetURL)
+        }
+
+        // Explicitly pass empty metadata dictionaries + null EXIF/GPS/IPTC/TIFF/MakerApple so ImageIO strips all privacy tags
+        var props: [CFString: Any] = [
+            kCGImagePropertyExifDictionary: kCFNull as Any,
+            kCGImagePropertyGPSDictionary: kCFNull as Any,
+            kCGImagePropertyIPTCDictionary: kCFNull as Any,
+            kCGImagePropertyTIFFDictionary: kCFNull as Any,
+            kCGImagePropertyMakerAppleDictionary: kCFNull as Any,
+            kCGImagePropertyExifAuxDictionary: kCFNull as Any
+        ]
+        if format == .jpeg || format == .heic {
+            props[kCGImageDestinationLossyCompressionQuality] = min(max(quality, 0.1), 1.0)
+        }
+
+        CGImageDestinationAddImage(destination, original, props as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else {
+            throw ImageEditError.failedToFinalizeWrite(targetURL)
+        }
+        return targetURL
+    }
+
+    /// Saves a transparent RGBA subject cutout PNG next to `item` (or to an explicit `destinationURL`).
+    @discardableResult
+    public func saveSubjectCutoutPNG(
+        for item: MediaItem,
+        subjectImage: CGImage,
+        destinationURL: URL? = nil
+    ) throws -> URL {
+        let targetURL = destinationURL ?? uniqueSiblingURL(for: item, newExtension: "png", suffix: "_subject")
+        try saveImage(subjectImage, to: targetURL, format: .png, quality: 1.0)
+        return targetURL
+    }
+
+    /// Saves a single decoded animation frame as PNG next to `item`.
+    @discardableResult
+    public func saveAnimationFramePNG(
+        for item: MediaItem,
+        frameIndex: Int,
+        frameImage: CGImage,
+        destinationURL: URL? = nil
+    ) throws -> URL {
+        let suffix = String(format: "_frame_%03d", frameIndex + 1)
+        let targetURL = destinationURL ?? uniqueSiblingURL(for: item, newExtension: "png", suffix: suffix)
+        try saveImage(frameImage, to: targetURL, format: .png, quality: 1.0)
+        return targetURL
+    }
+
+    private func outputDirectory(for item: MediaItem) -> URL {
+        if let fileURL = item.source.fileURL {
+            return fileURL.deletingLastPathComponent()
+        } else if let archiveURL = item.source.archiveContainerURL {
+            return archiveURL.deletingLastPathComponent()
+        } else {
+            return FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+                ?? URL(fileURLWithPath: NSHomeDirectory())
+        }
     }
 
     private func uniqueOutputURL(in directory: URL, filename: String) -> URL {
